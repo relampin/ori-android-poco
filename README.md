@@ -8,6 +8,14 @@ Este repositório privado contém o código de compatibilidade, as ferramentas e
 
 ## Desempenho e entrada na partida
 
+### Versões 0.20.16 e 0.20.17 · Prólogo
+
+A [cena 70 abriu no POCO](build/managed/device-runs/foreground-216-19728-OriAssets.log) com a 0.20.16. O [menu](build/managed/device-runs/foreground-216-19728-menu-perf.json) ficou em 10,98 FPS. O [prólogo](build/managed/device-runs/foreground-216-19728-prologue-perf.json) ficou em 7,94 FPS durante 68,75 segundos. A thread principal usou 93,21 ms de CPU fora de Present por quadro. O tempo ativo de GPU atribuído ao aplicativo foi 29,5% do intervalo medido pelo Android.
+
+A pausa abriu e a opção **Pular prólogo** [interrompeu a execução](build/managed/device-runs/foreground-216-19728-OriUnwind.log) no quadro 7.556. A 0.20.17 preserva os contextos dos dois métodos da pilha sem proteção. No PC, o [teste de exceções ARM64](build/boot/eh217.log) verificou os pontos de retomada, os tratadores e o acesso inicial em cada continuação. A causa da referência nula e o resultado ao sair do prólogo no aparelho ainda precisam de confirmação.
+
+Para repetir uma medição, use `tools/poco_timing.py` com a versão abreviada, o PID e os limites de uma janela na mesma cena. A opção `--gpu` recebe o CSV capturado por `tools/poco_gpu_work.py`. O cálculo considera apenas intervalos completos e separa tempo de CPU, duração dos quadros e trabalho de GPU por aplicativo.
+
 ### Versão 0.20.15 · Medições no POCO X6 Pro
 
 O [relatório da biblioteca ARM64](build/managed/coverage-0.20.15.json) confirma 158.504 entradas de GameAssembly, 60.964 de UnityPlayer e 331 do lançador no APK instalado. Alguns caminhos contêm [instruções sem suporte](build/managed/opcodes.json), e o [motor de áudio](build/managed/ak-offline.json) segue sem inicialização.
@@ -18,7 +26,7 @@ O [relatório da biblioteca ARM64](build/managed/coverage-0.20.15.json) confirma
 | [Menu principal](build/managed/device-runs/foreground-215-7625-menu-perf.json) | 11,00 | 30,57% | 60,1 ms |
 | [Cenário após escolher Normal](build/managed/device-runs/foreground-215-7625-after-normal-perf.json) | 8,23 | 30,43% | 89,7 ms |
 
-Cada linha combina janelas próximas de duração ligeiramente diferente. A thread principal excedeu sozinha o orçamento de 33,3 ms de um quadro a 30 FPS no menu. A [câmera avançou](build/managed/device-runs/foreground-215-7625-transition.png) e o jogo consultou `level70` sem sair da cena 8. A integração de 14 arquivos na versão 0.20.16 resolveu as pendências da [auditoria de pré-carregamento](build/managed/audit-216-full70.json). O próximo teste precisa verificar a abertura da cena no aparelho.
+Cada linha combina janelas próximas de duração ligeiramente diferente. A thread principal excedeu sozinha o orçamento de 33,3 ms de um quadro a 30 FPS no menu. A [câmera avançou](build/managed/device-runs/foreground-215-7625-transition.png) e o jogo consultou `level70` sem sair da cena 8. A integração de 14 arquivos na versão 0.20.16 resolveu as pendências da [auditoria de pré-carregamento](build/managed/audit-216-full70.json).
 
 ### Versão 0.20.14 · Seleção de dificuldade
 

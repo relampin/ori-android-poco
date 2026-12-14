@@ -118,6 +118,9 @@ EH_FRAME(F_162a412e0)
 EH_FRAME(F_1628a0680)
 EH_FRAME(F_16289fd80)
 EH_FRAME(F_1651381c0)
+// Preserve both original handlers encountered while leaving the prologue.
+EH_FRAME(F_1624c5fe0)
+EH_FRAME(F_1632ae9e0)
 #undef EH_FRAME
 #ifdef MANAGED_EH
 static void count_catch(uint64_t pc,uint64_t beg,uint64_t method){

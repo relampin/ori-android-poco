@@ -3,7 +3,7 @@ import mmap, re, struct
 from build import OUT, ROOT
 
 frames=re.findall(r"^EH_FRAME\(F_([0-9a-f]+)\)$",(ROOT/"android/eh_probe.h").read_text(),re.M)
-assert {"1629bf610","163b6b440","1650ee1b0","16357b4d0","16383bf40","1634bb4c0","162a412e0","1628a0680","16289fd80","1651381c0"}<=set(frames) and len(frames)==len(set(frames))
+assert {"1629bf610","163b6b440","1650ee1b0","16357b4d0","16383bf40","1634bb4c0","162a412e0","1628a0680","16289fd80","1651381c0","1624c5fe0","1632ae9e0"}<=set(frames) and len(frames)==len(set(frames))
 with (OUT/"managed/apk/libunityboot.so").open("rb") as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as image:
     def unpack(fmt,at):return struct.unpack_from("<"+fmt,image,at)
     assert image[:6]==b"\x7fELF\x02\x01" and unpack("H",18)==(183,)
@@ -23,7 +23,7 @@ with (OUT/"managed/apk/libunityboot.so").open("rb") as f, mmap.mmap(f.fileno(),0
     symbols={}
     for name,_,_,_,address,_ in entries(dyn,"<IBBHQQ"):
         key=text(names,name)
-        if key.startswith((b"__wrap_F_",b"F_162",b"F_163",b"F_164",b"F_165138",b"F_1651ce",b"F_165256",b"F_1651d0400",b"F_1651ddd60",b"F_1651d0950",b"F_1651ef860",b"F_1650ee",b"F_165255ca0",b"F_1651ded",b"F_1651e60b0",b"F_1651e6102",b"gmod_gameassembly")):
+        if key.startswith((b"__wrap_F_",b"F_162",b"F_163",b"F_164",b"F_165138",b"F_1651c6570",b"F_1651db0e0",b"F_1651ce",b"F_165256",b"F_1651d0400",b"F_1651ddd60",b"F_1651d0950",b"F_1651ef860",b"F_1650ee",b"F_165255ca0",b"F_1651ded",b"F_1651e60b0",b"F_1651e6102",b"gmod_gameassembly")):
             symbols[key.decode()]=address
     rel={offset:value for offset,kind,value in entries(byname[b".rela.dyn"],"<QQq") if kind==1027}
     data=byname[b".data.rel.ro"]
@@ -50,9 +50,14 @@ with (OUT/"managed/apk/libunityboot.so").open("rb") as f, mmap.mmap(f.fileno(),0
     from unicorn import Uc,UC_ARCH_ARM64,UC_MODE_ARM,UC_HOOK_MEM_INVALID,UcError,UC_MEM_READ_UNMAPPED
     from unicorn.arm64_const import UC_ARM64_REG_SP,UC_ARM64_REG_X0
     text_section=byname[b".text"]
-    for target in ENTRIES:
-        assert entry(int(target,16))==symbols["__wrap_F_"+target]!=symbols["F_"+target]
+    # The scene 70 continuations are straight-line translations. Check their
+    # actual first access as well, without applying a loop-entry correction.
+    for target in (*ENTRIES, "1624c6194", "1632aeac1"):
         address=entry(int(target,16))
+        if target in ENTRIES:
+            assert address==symbols["__wrap_F_"+target]!=symbols["F_"+target]
+        else:
+            assert address==symbols["F_"+target]
         offset=text_section[4]+address-text_section[3]
         emulator=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         emulator.mem_map(0x10000,0x10000)
@@ -71,8 +76,9 @@ with (OUT/"managed/apk/libunityboot.so").open("rb") as f, mmap.mmap(f.fileno(),0
             assert accesses in ([(UC_MEM_READ_UNMAPPED,0x90,8)],[(UC_MEM_READ_UNMAPPED,0xa8,4)]),accesses
         else:
             assert accesses==[(UC_MEM_READ_UNMAPPED,0x1667640f8,8)],accesses
-        print(target,"ARM64 catch continuation starts at the recovery block, before the next loop iteration")
+        print(target,"ARM64 catch continuation starts at the expected recovery block")
     # The handler remains the original translation and receives the original exception.
-    for handler in (0x1651ceb30,0x1651cea77,0x1652560c2,0x1628a077b,0x165138553,0x1651d0400,0x1651ef860,0x165255ca0,0x1650ee26a,0x1651ded60,0x1651dedb6,0x16357b84c,0x16357b8b0,0x1651e60b0,0x1651e6102,0x16383c0b2,0x16383c189,0x1651ddd60,0x1651d0950):
+    for handler in (0x1651ceb30,0x1651cea77,0x1652560c2,0x1628a077b,0x165138553,0x1651d0400,0x1651ef860,0x165255ca0,0x1650ee26a,0x1651ded60,0x1651dedb6,0x16357b84c,0x16357b8b0,0x1651e60b0,0x1651e6102,0x16383c0b2,0x16383c189,0x1651ddd60,0x1651d0950,
+                    0x1651c6570,0x1651db0e0,0x1622f6530):
         assert entry(handler)==symbols[f"F_{handler:x}"]
-    print("Verified",len(frames),"ARM64 exception wrappers in the relocated function table and original scene 2, 5 and 8 handlers including the offline continuation")
+    print("Verified",len(frames),"ARM64 exception wrappers in the relocated function table and original handlers for scenes 2, 5, 8 and 70 including the offline continuation")
