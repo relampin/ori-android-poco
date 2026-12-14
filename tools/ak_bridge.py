@@ -55,6 +55,14 @@ def inspect():
             result[name]=value
     assert result["CSharp_PostEvent__SWIG_0"]==0 and result["CSharp_RenderAudio__SWIG_0"]==2
     assert result["CSharp_RegisterGameObjInternal"]==result["CSharp_RegisterGameObjInternal_WithName"]==2
+    # This ABI query is a constant even before the audio engine starts.
+    size_name="CSharp_AkAuxSendValue_GetSizeOf"
+    seq=ops(entries[size_name])
+    if seq[0].mnemonic=="jmp" and target(seq[0]):
+        seq=ops(target(seq[0]))
+    if [(i.mnemonic,i.op_str) for i in seq[:2]]!=[("mov","eax, 0x10"),("ret","")]:
+        raise ValueError("Unexpected AkAuxSendValue size query")
+    result[size_name]=int(seq[0].op_str.split(", ")[1],16)
     result["CSharp_IsInitialized"]=0
     # No native Wwise backend yet. AK_Fail is an explicit failure, never a successful initialization.
     assert "CSharp_Init" in entries

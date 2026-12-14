@@ -85,6 +85,13 @@ static const char *const scene_paths[SCENE_COUNT]={
     "c:\\games\\oriwotw_data\\sharedassets288.assets.ress",
     "c:\\games\\oriwotw_data\\sharedassets296.assets.ress",
     "c:\\games\\oriwotw_data\\sharedassets266.assets.ress",
+    "c:\\games\\oriwotw_data\\sharedassets36.assets.ress",
+    "c:\\games\\oriwotw_data\\sharedassets42.assets.ress",
+    "c:\\games\\oriwotw_data\\sharedassets44.assets.ress",
+    "c:\\games\\oriwotw_data\\sharedassets47.assets.ress",
+    "c:\\games\\oriwotw_data\\sharedassets78.assets.ress",
+    "c:\\games\\oriwotw_data\\sharedassets243.assets.ress",
+    "c:\\games\\oriwotw_data\\sharedassets267.assets.ress",
 };
 unsigned config_opens,config_bytes,info_bytes;
 char last_lookup[260];
@@ -128,8 +135,33 @@ static unsigned part_number(uint64_t name,int wide){
     return n;
 }
 static int scene_index(uint64_t name,int wide,ScenePart *out){
-    for(unsigned i=0;i<SCENE_COUNT;i++) if(scene_paths[i] &&
-        (match_path(name,scene_paths[i],wide) || match_path(name,scene_paths[i]+9,wide))){
+    if(!name)return -1;
+    // Validate the common root once, then compare the leaf in local memory.
+    // Both Win64 absolute and game-relative paths use the same scene table.
+    static const char root[]="c:\\games\\oriwotw_data\\";
+    unsigned step=wide?2:1;
+    unsigned first=wide?rd16(name):rd8(name);
+    uint64_t addr=name;
+    for(unsigned j=(first=='o'||first=='O')?9:0;root[j];j++,addr+=step){
+        unsigned ch=wide?rd16(addr):rd8(addr);
+        if(ch=='/')ch='\\';
+        if(ch>='A' && ch<='Z')ch+=32;
+        if(ch!=(unsigned)root[j])return -1;
+    }
+    char leaf[64];
+    for(unsigned j=0;;j++,addr+=step){
+        if(j>=sizeof leaf)return -1;
+        unsigned ch=wide?rd16(addr):rd8(addr);
+        if(ch>127 || ch=='/' || ch=='\\')return -1;
+        if(ch>='A' && ch<='Z')ch+=32;
+        leaf[j]=(char)ch;
+        if(!ch)break;
+    }
+    for(unsigned i=0;i<SCENE_COUNT;i++) if(scene_paths[i]){
+        const char *p=scene_paths[i]+sizeof(root)-1;
+        unsigned j=0;
+        while(leaf[j] && leaf[j]==p[j])j++;
+        if(leaf[j]!=p[j])continue;
         scene_queries[i/SCENE_WORD_BITS]|=scene_bit(i);
         *out=(ScenePart){0,scene_sizes[i]};
         return i;

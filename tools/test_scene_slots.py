@@ -11,14 +11,19 @@ for row in native.splitlines():
     if row.strip().startswith("NULL,"):
         paths.append("shared307.bin")
     else:
-        paths.append(row.split('"')[1].split("\\")[-1])
+        path=row.split('"')[1].replace("\\\\","/")
+        assert path.startswith("c:/games/oriwotw_data/")
+        leaf=path[len("c:/games/oriwotw_data/"):]
+        assert 0<len(leaf)<64 and leaf.isascii() and "/" not in leaf
+        paths.append(leaf)
 count=int(re.search(r"#define SCENE_COUNT (\d+)",(SRC/"scene.h").read_text())[1])
 assert count==len(OPTIONAL)==len(paths),(count,len(OPTIONAL),len(paths))
 assert list(map(str.lower,OPTIONAL))==paths
 assert len(set(paths))==count
 assert not set(paths).intersection(n.lower() for n,*_ in manifest())
 assert set(["level288","level288.resS","level296","level296.resS","sharedassets10.assets","sharedassets101.assets","sharedassets129.assets","sharedassets266.assets","sharedassets276.assets","sharedassets281.assets.resS","sharedassets288.assets","sharedassets288.assets.resS","sharedassets296.assets.resS","sharedassets266.assets.resS"]) <= set(OPTIONAL)
-from managed_inputs import POST_INPUTS,decode_scene_stats
+from managed_inputs import POST_INPUTS, MESH_STREAMS, decode_scene_stats
+assert all(f"sharedassets{i}.assets.resS" in MESH_STREAMS for i in (36,42,44,47,78,243,267))
 for size in (59,63,64,72,126,127,count):
     expected_bits={0, size-1, *(i for i in [61,62,63,64,71,125,126] if i<size)}
     words=[0]*((size+62)//63)
@@ -29,7 +34,7 @@ for bad in ([0]*77,[0]*4+[-1,0]+[0]*72,[0]*4+[0,512]+[0]*72):
     try:decode_scene_stats(bad,72)
     except ValueError:pass
     else:raise AssertionError("Invalid mask or size accepted")
-for name in LEVEL70_INPUTS+POST_INPUTS:
+for name in LEVEL70_INPUTS+POST_INPUTS+MESH_STREAMS:
     path,sha=SUPPLIED[name]
     assert name in OPTIONAL and digest(GAME/path)==sha,name
-print(f"{count} read-only Android slots match the ARM64 paths. All {len(POST_INPUTS)} post-prologue inputs verified.")
+print(f"{count} read-only Android slots match the ARM64 paths. All {len(POST_INPUTS)+len(MESH_STREAMS)} post-prologue inputs verified.")

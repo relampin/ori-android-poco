@@ -4,10 +4,11 @@ from scene_bundle import manifest
 from managed_inputs import SUPPLIED
 
 known={n.lower() for n in SUPPLIED}|{n.lower() for n,*_ in manifest()}
-def external_requests(text,op="open"):
+def external_requests(text,op="open",*,registered=None):
+    if registered is None:registered=known
     if op not in ("open","stat"):raise ValueError("Unexpected operation")
     names=re.findall(r"\b"+op+r" ((?:sharedassets[0-9]{1,5}\.assets|resources\.assets|level[0-9]{1,5})(?:\.res[sg]?)?|sharedassets[0-9]{1,5}\.resource)\s*$",text,re.M|re.I)
-    return list(dict.fromkeys(n for n in names if n.lower() not in known))
+    return list(dict.fromkeys(n for n in names if n.lower() not in registered))
 
 def prologue_result(console,assets):
     """Identify requested levels separately from observed file opens and key delivery."""

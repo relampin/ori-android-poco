@@ -13,15 +13,23 @@ LEVEL70_INPUTS=["level70","level70.resS","sharedassets65.assets"]+LEVEL70_STREAM
 POST_STREAMS=[f"sharedassets{i}.assets.resS" for i in (281,288,296,266)]
 POST_INPUTS=["level288","level288.resS","level296","level296.resS"]+[
     f"sharedassets{i}.assets" for i in (10,101,129,266,276,288)]+POST_STREAMS
+MESH_STREAMS=[f"sharedassets{i}.assets.resS" for i in (36, 42, 44, 47, 78, 243, 267)]
 OPTIONAL=["level0","sharedassets0.assets","globalgamemanagers.assets.resS","sharedassets0.assets.resS",
           "resources.assets","resources.assets.resS","level307","sharedassets307.assets","shared307.bin",
           "level2","level304","level305","sharedassets304.assets",effect_inputs.NAME]+ATLAS_STREAMS+NEXT_SCENES+LEVEL1_STREAM+["level3","level4","level5","sharedassets3.assets.resS","sharedassets4.assets",
           "level4.resS","level5.resS","sharedassets4.assets.resS",
           "level302","level302.resS","level303","sharedassets24.assets.resS","sharedassets77.assets.resS",
           "sharedassets88.assets.resS","sharedassets240.assets.resS","sharedassets303.assets.resS",
-          "level8","level8.resS","sharedassets6.assets.resS","sharedassets7.assets.resS"]+LEVEL70_INPUTS+POST_INPUTS
+          "level8","level8.resS","sharedassets6.assets.resS","sharedassets7.assets.resS"]+LEVEL70_INPUTS+POST_INPUTS+MESH_STREAMS
 # Only the documents supplied for this session are eligible for staging.
 SUPPLIED={
+    "sharedassets36.assets.resS": ("oriwotw_Data/sharedassets36.assets.resS","05dbfaa98367ad1671a9f788b1c6814402eafa8ae554e04ea88268c3122d7df5"),
+    "sharedassets42.assets.resS": ("oriwotw_Data/sharedassets42.assets.resS","5c372ac4914b76e4d0af58b518c8cf392c2cdf46761e7ddcb96897ac43c913d9"),
+    "sharedassets44.assets.resS": ("oriwotw_Data/sharedassets44.assets.resS","df537980bc5f3bbf8b37aff136c68425747ab7c5c9a41082ddcd5f73eb617529"),
+    "sharedassets47.assets.resS": ("oriwotw_Data/sharedassets47.assets.resS","8ef3f546bcfec190e270a98a8ad01cf9e6ef04596efeb7c39110b4054b0466f4"),
+    "sharedassets78.assets.resS": ("oriwotw_Data/sharedassets78.assets.resS","8dafa5c2622c3a2035c772a15f74f2b3c9cd5c144b33d7d420c33a556d4a5d83"),
+    "sharedassets243.assets.resS": ("oriwotw_Data/sharedassets243.assets.resS","79d5915672557fe7e8d5ce19e29ad5c1b35d93f9c45a6efdeef23c0094668786"),
+    "sharedassets267.assets.resS": ("oriwotw_Data/sharedassets267.assets.resS","1e6d8f9d262f31793c86e48077e5489f247b02f3b344d43e32aeab43ba0e6bf7"),
     "sharedassets266.assets.resS": ("oriwotw_Data/sharedassets266.assets.resS","9aaf7cb79136df5e82f6bbc4a939e491f37535657154c3858ef56e0887a5050c"),
     "level288": ("oriwotw_Data/level288","f70b5696687a586c4a79fe43fa3592a2e60ee14edda232faae0534501b7a4fe6"),
     "level288.resS": ("oriwotw_Data/level288.resS","4fae151e2d908bde438203f596ff6c7437bcaf48d2ad780c5b9713ea6fe93fed"),

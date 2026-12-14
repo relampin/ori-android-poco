@@ -302,7 +302,9 @@ if "--managed" in sys.argv:
     ak=json.loads((OUT/"managed/ak-offline.json").read_text())
     assert ak["managed_exports"]==1110 and ak["available"]>=307 and not ak["backend_initialized"]
     assert ak["results"]["CSharp_Init"]==2 and ak["results"]["CSharp_IsInitialized"]==0
+    assert ak["results"].get("CSharp_AkAuxSendValue_GetSizeOf")==16
     for name in ("CSharp_Init","CSharp_IsInitialized","CSharp_RenderAudio__SWIG_0",
+                 "CSharp_AkAuxSendValue_GetSizeOf",
                  "CSharp_RegisterGameObjInternal","CSharp_RegisterGameObjInternal_WithName",
                  "CSharp_PostEvent__SWIG_0","CSharp_GetIDFromString__SWIG_0"):
         uc.mem_write(label,name.encode()+b"\0")
@@ -1468,6 +1470,15 @@ if elf.get_symbol("scene_inputs"):
         assert call("ReadFile",h,out,64,ansi) and read_int(ansi)==len(marker)
         assert uc.mem_read(out,len(marker))==marker
         assert call("CloseHandle",h)
+        if i==len(slots)-1:
+            write_wide("OriWotW_Data/"+file.upper())
+            alias=call("CreateFileW",wide,0x80000000,1,0,(3,0))
+            assert alias!=2**64-1 and call("GetFileSize",alias)==len(marker)
+            assert call("CloseHandle",alias)
+            for bad in ("C:/Games/oriwotw_Data/sub/"+file, "oriwotw_Data/../"+file,
+                        "oriwotw_Data/"+file+"x"*64, "oriwotw_Data/"+chr(ord(file[0])+256)+file[1:]):
+                write_wide(bad)
+                assert call("CreateFileW",wide,0x80000000,1,0,(3,0))==2**64-1
         if file=="sharedassets2.resource" and "--effects" in sys.argv:
             import effect_inputs as fx,hashlib
             original,sha=fx.registered()[file]

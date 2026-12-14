@@ -8,6 +8,16 @@ Este repositório privado contém o código de compatibilidade, as ferramentas e
 
 ## Desempenho e entrada na partida
 
+### Versão 0.20.19 · Primeiro lote de malhas
+
+O [primeiro lote](build/managed/batch-219-1.json) acrescenta sete arquivos externos. A [nova auditoria](build/managed/audit-219-receipt.json) conferiu os limites dos dados de malha declarados nas três cenas. Na 288 há 327 referências de malhas externas com arquivos disponíveis. Na 296 ainda faltam 115 referências em 41 arquivos. O [leitor do formato estendido](build/managed/audit-219-skin.json) validou os 59 vínculos de SkinnedMeshRenderer das três listas de pré-carga. Todos apontam para malhas com dados disponíveis, inclusive na [instalação anterior](build/managed/audit-218-receipt.json). Isso deixa em aberto a ativação dos objetos e sua exibição na tela. A opção `--receipt` de `tools/audit_mesh_streams.py` limita os arquivos externos aos de uma instalação verificada.
+
+A busca de arquivos agora valida uma vez a pasta comum e compara o nome localmente. O [teste ARM64](build/boot/compat219fix.log) passou com o limite original de 50.000 instruções por chamada, inclusive para as 253 entradas do pacote de cenas. O carregador reconhece a consulta de tamanho `CSharp_AkAuxSendValue_GetSizeOf`. A função do plugin fornecido devolve 16 bytes mesmo antes da inicialização. A ponte verifica as instruções e o hash da biblioteca antes de registrar esse valor. O backend Wwise continua desligado.
+
+A [instalação verificada](build/managed/apk-0.20.19-install.json) produziu [10,95 FPS no menu](build/managed/device-runs/foreground-219-15527-menu-perf.json), [8,51 FPS no prólogo](build/managed/device-runs/foreground-219-15527-prologue-perf.json) e [7,96 FPS depois de Pular prólogo](build/managed/device-runs/foreground-219-15527-post-perf.json). Após o comando, a thread principal consumiu 91,31 ms de CPU por quadro fora da apresentação. O Android atribuiu ao aplicativo 29,84% do intervalo medido como trabalho ativo da GPU. Cada versão teve uma medição por etapa.
+
+No quadro 6.745, dois [tratadores](build/managed/device-runs/foreground-219-15527-OriUnwind.log) registraram referências nulas. O primeiro registro antecedeu a consulta da cena 296 em 1,261 s e o pedido de abertura de `sharedassets76.assets.resS` em 2,809 s. Essa [ordem](build/managed/device-runs/skip-order-217-219.json) se repetiu em quatro execuções. Houve consultas de arquivos já na inicialização, por isso a ordem dos eventos não basta para atribuir uma causa. A [auditoria do processo 15527](build/managed/audit-219-device.json) confirma 41 pedidos de malhas sem arquivo no pacote. Após receber direita e espaço, a [imagem do aparelho](build/managed/device-runs/foreground-219-15527-movement.png) ainda mostra o cenário do prólogo sem o personagem visível.
+
 ### Versão 0.20.18 · Cenas 296 e 288
 
 O carregador ARM64, a ponte JNI e o diagnóstico em Java agora agrupam os indicadores dos arquivos em blocos de 63 bits. O [APK instalado](build/managed/apk-0.20.18-install.json) usa 73 arquivos externos, incluindo os 14 novos. A [auditoria de pré-carga](build/managed/audit-218-complete.json) conferiu 47.039 referências da cena 296 e 42.379 da cena 288. A inclusão de `sharedassets266.assets.resS` resolveu as duas últimas referências de textura em cada cena. Essa verificação cobre as referências diretas disponíveis antes da execução.
@@ -16,9 +26,11 @@ Com o APK instalado e o aplicativo fechado, `tools/test_surface.py --inspect-pro
 
 A auditoria de objetos e de Texture2D não detectava os dados externos de geometria. O [cruzamento das malhas com os pedidos do POCO](build/managed/audit-218-mesh.json) encontrou 139 referências pendentes na 296 e 16 na 288. São 149 malhas distintas em 48 arquivos, com cinco arquivos em comum. As 375 referências externas de malhas na 70 têm dados disponíveis. A leitura dos componentes SkinnedMeshRenderer foi inconclusiva, portanto ainda não se sabe quais malhas pertencem ao personagem.
 
-Para repetir essa análise, passe o arquivo OriAssets.log do teste para [audit_mesh_streams.py](tools/audit_mesh_streams.py). O [seletor de malhas](tools/select_meshes218.ps1) confere nomes e tamanhos antes de selecionar os arquivos no Explorador. Use `-Lote 1` para os sete da 288, 2 a 5 para os demais da 296 ou 0 para todos. A opção `-Verificar` apenas confere o lote.
+Para repetir essa análise, passe o arquivo OriAssets.log do teste para [audit_mesh_streams.py](tools/audit_mesh_streams.py) e escolha um novo relatório com `--out`. O [seletor de malhas](tools/select_meshes218.ps1) confere nomes e tamanhos antes de selecionar os arquivos no Explorador. Use `-Lote 1` para os sete da 288, 2 a 5 para os demais da 296 ou 0 para todos. A opção `-Verificar` apenas confere o lote.
 
 O teste isolado consumiu os sete comandos e registrou tentativas de abertura de 296 e 288. O registro de `open` antecede a validação do arquivo. A [última captura da fila](build/managed/device-runs/surface-0.20.18-prologue-12552-frame-10012.png) ainda mostra o cenário do prólogo sem personagem visível. A coleta terminou no quadro 7.532 por limite de diagnóstico.
+
+Na tela física, o [menu e a seleção](build/managed/device-runs/foreground-218-12209-menu-perf.json) rodaram a 10,89 FPS e o [prólogo](build/managed/device-runs/foreground-218-12209-prologue-perf.json) a 7,76 FPS. Após **Pular prólogo**, o [processo 12209](build/managed/device-runs/foreground-218-12209-post-perf.json) apresentou 7,90 FPS por 44,46 segundos. O [contador](build/managed/device-runs/foreground-218-12209-frames.json) passou de 7 a 9 após direita e espaço. A [captura](build/managed/device-runs/foreground-218-12209-movement.png) ainda mostra o cenário do prólogo sem movimento de personagem confirmado.
 
 ### Versões 0.20.16 e 0.20.17 · Prólogo
 
