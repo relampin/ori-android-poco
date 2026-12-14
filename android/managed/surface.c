@@ -1,0 +1,253 @@
+#include <jni.h>
+#include <android/native_window_jni.h>
+#include <stdint.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <stdio.h>
+#include <string.h>
+#include <android/log.h>
+#include "engine_files.h"
+#include "scene_sizes.h"
+
+#include <unistd.h>
+#include <stdatomic.h>
+extern unsigned keys_consumed;
+extern _Atomic uint64_t ori_bc7_blocks __attribute__((weak));
+extern void push_key(unsigned,unsigned,unsigned);
+JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_key(JNIEnv *env,jclass cls,
+    jint vk,jboolean down,jint ms){
+    push_key(vk,down,ms);
+}
+extern void push_pointer(unsigned,unsigned,unsigned,unsigned);
+JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_pointer(JNIEnv *env,jclass cls,
+    jint x,jint y,jint action,jint ms){
+    push_pointer(x,y,action,ms);
+}
+static _Atomic int requested_level=-1;
+static _Atomic uint64_t scene_bytes;
+#include "../scene.h"
+#include "scene_window.h"
+#include "scene_mips.h"
+// Trace only the virtual scene namespace, never Android documents or URIs.
+void host_lookup(const char *op,uint64_t addr,int wide) {
+    if(addr && !wide && (!strcmp(op,"ak-offline") || !strcmp(op,"ak-missing"))){
+        static unsigned reports;
+        const char *s=(const char *)addr;
+        if(reports<80 && !strncmp(s,"CSharp_",7)){
+            unsigned n=7;
+            while(n<100 && ((s[n]>='a' && s[n]<='z') || (s[n]>='A' && s[n]<='Z') ||
+                  (s[n]>='0' && s[n]<='9') || s[n]=='_'))n++;
+            if(n<100 && !s[n]){
+                reports++;
+                __android_log_print(ANDROID_LOG_INFO,"OriAudio","%s %s",op,s);
+            }
+        }
+        return;
+    }
+    int denied=!strcmp(op,"denied-dir") || !strcmp(op,"denied-file") || !strcmp(op,"readonly");
+    if(!addr || (!denied && strcmp(op,"open") && strcmp(op,"stat") && strcmp(op,"library")))return;
+    char path[140]={0};
+    for(unsigned i=0;i<sizeof(path)-1;i++){
+        unsigned ch=wide?((const uint16_t*)addr)[i]:((const unsigned char*)addr)[i];
+        if(!ch)break;
+        if(ch<32 || ch>126)return;
+        path[i]=(char)(ch=='/'?'\\':ch);
+    }
+    char *file=strrchr(path,'\\');
+    const char *base=file?file+1:path;
+    if(denied){
+        static unsigned reports;
+        if(reports++>=16)return;
+        const char *category="unrecognized";
+        const char *relative="";
+        if(!strncasecmp(path,"C:\\Games\\",9)){category="game";relative=path+9;}
+        else if(!strncasecmp(path,"C:\\Users\\Player\\",16)){category="profile";relative=path+16;}
+        size_t n=strspn(relative,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ _.-\\");
+        if(relative[n] || n>=100)relative="(redacted)";
+        __android_log_print(ANDROID_LOG_INFO,"OriProfile","op=%s root=%s relative=%s",op,category,relative);
+        return;
+    }
+    if(!strcmp(op,"library")){
+        static unsigned noted;
+        if(!noted && (!strncasecmp(base,"AkSoundEngine",13) ||
+            !strncasecmp(base,"Wwise",5) || !strncasecmp(base,"AkUnity",7))){
+            noted=1;
+            __android_log_print(ANDROID_LOG_INFO,"OriAudio","Guest requested Wwise library");
+        }
+        return;
+    }
+    const char *suffix=strrchr(base,'.');
+    if(suffix && (!strcasecmp(suffix,".bnk") || !strcasecmp(suffix,".wem") || !strcasecmp(suffix,".resource"))){
+        static unsigned logged;
+        if(logged<32){
+            unsigned i=0;
+            for(;i<90 && base[i];i++){
+                char ch=base[i];
+                if(!(ch>='0' && ch<='9') && !(ch>='A' && ch<='Z') && !(ch>='a' && ch<='z') &&
+                   ch!='_' && ch!='-' && ch!='.' && ch!=' ')return;
+            }
+            if(i && i<90){
+                __android_log_print(ANDROID_LOG_INFO,"OriAudio","Guest %s %s",op,base);
+                logged++;
+            }
+        }
+        return;
+    }
+    if(!file || (strncasecmp(path,"C:\\Games\\oriwotw_Data\\",22) && strncasecmp(path,"oriwotw_Data\\",13)))return;
+    file++;
+    if(strncasecmp(file,"level",5) && strncasecmp(file,"sharedassets",12) && strncasecmp(file,"resources.assets",16))return;
+    static char last[140];
+    static int opened;
+    int open_now=!strcmp(op,"open");
+    if(open_now && !strncasecmp(file,"level",5)){
+        const char *p=file+5;
+        int id=0;
+        while(*p>='0' && *p<='9' && p-file<9)id=id*10+(*p++-'0');
+        if(p>file+5 && !*p)atomic_store(&requested_level,id);
+    }
+    if(open_now==opened && !strcmp(file,last))return;
+    strcpy(last,file);
+    opened=open_now;
+    __android_log_print(ANDROID_LOG_INFO,"OriAssets","%s %s",op,file);
+}
+// Report only fixed categories. Do not forward the actual Unity text, file
+// names, local account details, URLs or other payloads to the Android log.
+void engine_categories(const uint8_t *buf,unsigned size){
+    const char *const keys[]={"Steam","Wwise","AkSoundEngine","FMOD","missing script",
+        "could not load","not found","failed to load","not supported","unsupported shader",
+        "Failed to initialize","D3D11","invalid texture","out of memory","shader error",
+        "type initialization","XInput","GDK","no camera","is missing","NullReferenceException",
+        "unavailable","Xbox","Failed to create","Rewired","No such file","InputManager"};
+    static unsigned seen;
+    for(unsigned i=0;i<sizeof keys/sizeof *keys;i++){
+        if(seen&(1u<<i))continue;
+        size_t n=strlen(keys[i]);
+        for(unsigned j=0;j+n<=size;j++){
+            if(!strncasecmp((const char*)buf+j,keys[i],n)){
+                seen|=1u<<i;
+                __android_log_print(ANDROID_LOG_INFO,"OriUnwind","Unity keyword=%s",keys[i]);
+                break;
+            }
+        }
+    }
+}
+static ANativeWindow *screen;
+static _Atomic unsigned sample_state, preview_enabled;
+extern void oriGpuBytes(uint64_t *);
+extern uint64_t oriCachedShaderBytes(void);
+JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_enablePreview(JNIEnv *env,jclass cls){
+    atomic_store(&preview_enabled,1);
+}
+JNIEXPORT jlongArray JNICALL Java_com_poiopro_orinative_MainActivity_graphicsMemory(JNIEnv *env,jclass cls){
+    uint64_t bytes[4]={0};
+    oriGpuBytes(bytes);
+    jlong values[9]={bytes[0]>>10,bytes[1]>>10,bytes[2]>>10,bytes[3]>>10,oriCachedShaderBytes()>>10,
+                     atomic_load(&requested_level),atomic_load(&scene_bytes)>>10,
+                     &ori_bc7_blocks?atomic_load(&ori_bc7_blocks):0,
+                     __atomic_load_n(&keys_consumed,__ATOMIC_RELAXED)};
+    jlongArray out=(*env)->NewLongArray(env,9);
+    if(out)(*env)->SetLongArrayRegion(env,out,0,9,values);
+    return out;
+}
+// Publish one consistent progress snapshot from the rendering thread.
+static _Atomic uint64_t progress;
+extern unsigned graphics_shaders;
+JNIEXPORT jlong JNICALL Java_com_poiopro_orinative_MainActivity_loadingProgress(JNIEnv *env,jclass cls){
+    uint64_t value=atomic_load(&progress);
+#ifdef MANAGED_EH
+    extern void stall_poll(unsigned);
+    stall_poll((unsigned)value);
+#endif
+    return (jlong)value;
+}
+void inspect_frame(unsigned number){
+#ifdef MANAGED_EH
+    extern void cpu_cost_frame(unsigned);
+    cpu_cost_frame(number);
+#endif
+    uint64_t total=0;
+    for(unsigned i=0;i<SCENE_COUNT;i++)total+=scene_read[i];
+    atomic_store(&scene_bytes,total);
+    atomic_store(&progress,((uint64_t)graphics_shaders<<32)|number);
+    // An offscreen ImageReader has its own listener and never calls PixelCopy.
+    if(!atomic_load(&preview_enabled))return;
+    int during_load=number>=4248 && number<=4300 && (number%4)==0 || (number>4300 && number<=4600 && number%16==0);
+    if(!during_load && number!=1 && number!=20 && number%100!=0)return;
+    atomic_store(&sample_state,1);
+    // Once the foreground app sees color, let PixelCopy sample asynchronously.
+    if(atomic_load(&preview_enabled)>1)return;
+    for(int i=0;i<100 && atomic_load(&sample_state)==1;i++) usleep(10000);
+}
+JNIEXPORT jboolean JNICALL Java_com_poiopro_orinative_MainActivity_previewReady(JNIEnv *env,jclass cls){
+    return atomic_load(&sample_state)==1;
+}
+JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_previewDone(JNIEnv *env,jclass cls,jboolean hasColor){
+    if(hasColor)atomic_store(&preview_enabled,2);
+    atomic_store(&sample_state,2);
+}
+_Static_assert(sizeof(expected_sizes)/sizeof(expected_sizes[0])==SCENE_COUNT,"scene index mismatch");
+extern unsigned caught_exceptions;
+JNIEXPORT jint JNICALL Java_com_poiopro_orinative_MainActivity_exceptionsHandled(JNIEnv *env,jclass cls){
+    return caught_exceptions;
+}
+extern char guest_debug[1024];
+JNIEXPORT jstring JNICALL Java_com_poiopro_orinative_MainActivity_errorDetail(JNIEnv *env,jclass cls){
+    char detail[256];
+    unsigned n=0;
+    while(n<sizeof(detail)-1 && guest_debug[n]){
+        unsigned char ch=guest_debug[n];
+        detail[n++]=ch>=32 && ch<127?ch:' ';
+    }
+    detail[n]=0;
+    return (*env)->NewStringUTF(env,detail);
+}
+extern unsigned graphics_presents,graphics_draws,graphics_failed,graphics_shaders;
+void *guest_surface(unsigned width,unsigned height) {
+    if(!screen || width>4096 || height>4096) return NULL;
+    if(width && height && ANativeWindow_setBuffersGeometry(screen,width,height,0)) return NULL;
+    return screen;
+}
+JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_closeDisplay(JNIEnv *env,jclass cls) {
+    for(int i=0;i<SCENE_COUNT;i++) if(scene_inputs[i]) {
+        munmap((void*)scene_inputs[i],scene_sizes[i]);
+        scene_inputs[i]=NULL;
+        memset(windows_by_scene+i,0,sizeof(SceneWindow));
+    }
+    atomic_store(&preview_enabled,0);
+    if(screen) ANativeWindow_release(screen);
+    screen=NULL;
+}
+JNIEXPORT jboolean JNICALL Java_com_poiopro_orinative_MainActivity_attachDisplay(
+    JNIEnv *env,jclass cls,jobject surface,jintArray descriptors) {
+    if(screen || !surface || !descriptors || (*env)->GetArrayLength(env,descriptors)!=SCENE_COUNT) return JNI_FALSE;
+    screen=ANativeWindow_fromSurface(env,surface);
+    if(!screen) return JNI_FALSE;
+    jint fd[SCENE_COUNT];(*env)->GetIntArrayRegion(env,descriptors,0,SCENE_COUNT,fd);
+    for(int i=0;i<SCENE_COUNT;i++) if(fd[i]>=0){
+        struct stat st;
+        if(fstat(fd[i],&st) || st.st_size!=expected_sizes[i]) goto fail;
+        const int adjust=has_mips(i);
+        int access=PROT_READ | (adjust?PROT_WRITE:0);
+        void *base=mmap(NULL,st.st_size,access,MAP_PRIVATE,fd[i],0);
+        if(base==MAP_FAILED) goto fail;
+        scene_inputs[i]=base;scene_sizes[i]=st.st_size;
+        if(adjust){
+            int fields=select_mips(i,base,st.st_size);
+            if(fields<=0 || mprotect(base,st.st_size,PROT_READ)!=0) goto fail;
+            for(unsigned j=0;j<sizeof(mip_fields)/sizeof(*mip_fields);j++)
+                if(mip_fields[j].id==i)preserve_scene_tile(i,mip_fields[j].offset);
+            __android_log_print(ANDROID_LOG_INFO,"OriTextures","Atlas slot=%d textures=%d preload=512 other=1024",i,fields/6);
+        }
+    }
+    return JNI_TRUE;
+fail:
+    Java_com_poiopro_orinative_MainActivity_closeDisplay(env,cls);
+    return JNI_FALSE;
+}
+JNIEXPORT jlongArray JNICALL Java_com_poiopro_orinative_MainActivity_counts(JNIEnv *env,jclass cls) {
+    jlong counters[5+SCENE_COUNT]={graphics_presents,graphics_draws,graphics_shaders,graphics_failed,scene_queries};
+    for(int i=0;i<SCENE_COUNT;i++) counters[5+i]=scene_read[i];
+    jlongArray result=(*env)->NewLongArray(env,5+SCENE_COUNT);
+    if(result) (*env)->SetLongArrayRegion(env,result,0,5+SCENE_COUNT,counters);
+    return result;
+}

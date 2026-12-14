@@ -1,0 +1,103 @@
+"""Package the ARM64 diagnostic APK using a separate local test key."""
+from build import LOCAL,ROOT,OUT
+from boot import B,SRC,CC
+import re, subprocess, zipfile, struct, secrets, sys
+from xml.etree.ElementTree import parse
+
+BT=LOCAL/"android-15"
+JAR=LOCAL/"android-35/android.jar"
+managed="--managed" in sys.argv
+source=SRC/"managed" if managed else SRC
+basis=B
+dx=OUT/"dx-android"
+if managed:
+    if B!=OUT/"coverage": raise SystemExit("Use ORI_COVERAGE=1")
+    B=OUT/"managed/apk"
+    dx=dx/"trial"
+classes=B/"classes"
+classes.mkdir(parents=True,exist_ok=True)
+version=parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]
+apk=OUT/f"Ori-Diagnostico-{version}.apk"
+if "--staged" in sys.argv:
+    apk=B/apk.name
+key=LOCAL/"ori-test.jks"
+secret=LOCAL/"ori-test.secret"
+def run(*cmd):
+    subprocess.run(cmd,check=True)
+
+u=basis/"unity"
+unity_code=OUT/"managed/unity-opt/code.o" if managed and "--optimized" in sys.argv else u/"code.o"
+if "--mobile" in sys.argv:
+    from mobile_unity import mobile
+    import json,hashlib
+    if not managed or "--optimized" in sys.argv:raise SystemExit("Use --managed --mobile")
+    unity_code=mobile/"code.o"
+    with unity_code.open("rb") as stream:
+        digest=hashlib.sha256()
+        for data in iter(lambda:stream.read(1048576),b""):digest.update(data)
+    if json.loads((mobile/"report.json").read_text())["sha256"]!=digest.hexdigest():
+        raise RuntimeError("Unity mobile object does not match its build report")
+if "--optimized" in sys.argv and not managed: raise SystemExit("Requires --managed")
+if managed and "--mobile" in sys.argv:
+    import mobile_textures
+    unity_code=mobile_textures.build()
+extra_java=[]
+extra_native=[]
+assembly=basis/"assembly/assembly.o"
+module=basis/"module.o"
+if managed:
+    from unity_boot import compile_module
+    from managed_inputs import generate
+    generate(B)
+    import mobile_mips
+    mobile_mips.generate(B)
+    compile_module("module-managed.o")
+    module=basis/"module-managed.o"
+    assembly=OUT/"managed/assembly.o"
+    if "--profiled" in sys.argv:
+        if "--mobile" not in sys.argv:raise SystemExit("Use --managed --mobile --profiled")
+        from mobile_assembly import dest,digest as digest_file
+        assembly=dest/"assembly.o"
+        if json.loads((dest/"report.json").read_text())["sha256"]!=digest_file(assembly):
+            raise RuntimeError("Profiled object does not match its build report")
+    extra_java=[B/"Inputs.java",source/"PadState.java",source/"GamePad.java"]
+    frames=re.findall(r"^EH_FRAME\((F_[a-f0-9]+)\)$",(SRC/"eh_probe.h").read_text(),re.M)
+    if not frames or len(set(frames))!=len(frames):raise RuntimeError("Invalid catch frame list")
+    extra_native=[source/"surface.c",source/"profile_store.c",source/"android_sound.c","-laaudio","-llog","-DMANAGED_EH",*["-Wl,--wrap="+f for f in frames]]
+    import mobile_continuations
+    extra_native.extend(mobile_continuations.build(B))
+shaders=LOCAL/"android-ndk-r27d/shader-tools/windows-x86_64"
+with (B/"monitor.h").open("w",encoding="ascii") as f:
+    for stage in ("vert","frag"):
+        binary=B/f"monitor.{stage}.spv"
+        run(shaders/"glslc.exe","-O","--target-env=vulkan1.0",SRC/f"monitor.{stage}","-o",binary)
+        run(shaders/"spirv-val.exe","--target-env","vulkan1.0",binary)
+        words=[f"0x{n:x}" for n, in struct.iter_unpack("<I",binary.read_bytes())]
+        f.write("static const uint32_t "+stage+"[]={"+",".join(words)+"};\n")
+run(*CC, "-shared","-DLOAD_UNITY","-I",u,"-I",B,"-Wl,-z,max-page-size=16384","-Wl,--no-undefined",
+    "-Wl,-Bsymbolic","-Wl,-soname,libboot.so","-Wl,--strip-all",module,basis/"launcher.o",
+    u/"tables.o",unity_code,assembly,*extra_native,SRC/"host.c",SRC/"display.c","-Wl,--no-as-needed","-L",dx,"-ldxandroid","-lvulkan","-landroid","-lm","-o",B/"libunityboot.so")
+if "--link-only" in sys.argv: raise SystemExit(0)
+run("javac","-encoding","UTF-8","--release","8","-classpath",JAR,"-d",classes,source/"MainActivity.java",*extra_java)
+run("java","-cp",BT/"lib/d8.jar","com.android.tools.r8.D8","--min-api","28","--lib",JAR,
+    "--output",B,*classes.rglob("*.class"))
+run(BT/"aapt2.exe","link","-I",JAR,"--manifest",source/"AndroidManifest.xml","-o",B/"base.apk")
+with zipfile.ZipFile(B/"base.apk","a",zipfile.ZIP_DEFLATED,compresslevel=1 if managed else 6) as z:
+    z.write(B/"classes.dex","classes.dex")
+    if managed and "--mobile" in sys.argv:
+        z.write(SRC/"third_party/bcdec/LICENSE","assets/licenses/bcdec.txt")
+    z.write(dx/"libdxandroid.so","lib/arm64-v8a/libdxandroid.so")
+    z.write(LOCAL/"dxvk-native"/"LICENSE","assets/licenses/DXVK-Native.txt")
+    z.writestr("assets/licenses/Android-port.txt","Based on DXVK Native 1.9.2b, modified for Android ARM64. Android WSI, NEON, combined DXGI/D3D11 and a limited RGBA test path.")
+    z.write(B/"libunityboot.so","lib/arm64-v8a/libboot.so")
+run(BT/"zipalign.exe","-f","-P","16","4",B/"base.apk",B/"aligned.apk")
+if not key.exists():
+    if not secret.exists():
+        secret.write_text(secrets.token_hex(24),encoding="ascii")
+    run("keytool","-genkeypair","-keystore",key,"-storepass:file",secret,"-keypass:file",secret,
+        "-alias","ori-local","-keyalg","RSA","-keysize","3072","-validity","3650","-dname","CN=Android Local Test")
+signer=BT/"lib/apksigner.jar"
+run("java","-jar",signer,"sign","--ks",key,"--ks-pass","file:"+str(secret),"--out",apk,B/"aligned.apk")
+run("java","-jar",signer,"verify","--verbose",apk)
+print(apk)
+
