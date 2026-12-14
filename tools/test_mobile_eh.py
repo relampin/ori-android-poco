@@ -7,6 +7,8 @@ assert {"1629bf610","163b6b440","1650ee1b0","16357b4d0","16383bf40","1634bb4c0",
 with (OUT/"managed/apk/libunityboot.so").open("rb") as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as image:
     def unpack(fmt,at):return struct.unpack_from("<"+fmt,image,at)
     assert image[:6]==b"\x7fELF\x02\x01" and unpack("H",18)==(183,)
+    for tag in (b"SkipTrace frame=%u catch=", b"Read frame=%u slot=%u bytes="):
+        assert image.find(tag)>=0,tag
     start,=unpack("Q",40)
     stride,count,strings=unpack("HHH",58)
     sections=[unpack("IIQQQQIIQQ",start+i*stride) for i in range(count)]

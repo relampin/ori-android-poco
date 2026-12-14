@@ -8,6 +8,16 @@ Este repositório privado contém o código de compatibilidade, as ferramentas e
 
 ## Desempenho e entrada na partida
 
+### Versão 0.20.20 · Cinco lotes de malhas
+
+Os [48 arquivos recebidos](build/managed/batch-220.json) somam 682.569.180 bytes. A [auditoria anterior à instalação](build/managed/audit-220-mesh.json) conferiu os intervalos de leitura de 1.406 referências externas de malhas, distribuídas em 375 na cena 70, 704 na 296 e 327 na 288. O lote inclui os dados de 149 malhas distintas que estavam ausentes na 0.20.18. O [teste dos índices](build/boot/slots220.log) verificou as 121 entradas da instalação.
+
+Para analisar uma execução, passe o arquivo `*-OriAssets.log` do processo e o recibo de instalação da mesma versão a [scene_reads.py](tools/scene_reads.py). A ferramenta procura o arquivo `*-OriUnwind.log` do mesmo processo, verifica a ordem das entradas e gera um resumo `*-first-reads.json`. O evento `Read` informa o primeiro total de bytes positivo observado ao apresentar um quadro. O total não comprova o desenho do objeto. Para os dois tratadores de exceção observados ao pular o prólogo, `SkipTrace` registra os identificadores das primeiras 24 funções encontradas no desenrolamento da pilha. O relatório marca pilhas truncadas como incompletas.
+
+No POCO, a [instalação](build/managed/apk-0.20.20-install.json) abriu o [menu](build/managed/device-runs/foreground-220-4787-menu-perf.json) a 10,75 FPS e o [prólogo](build/managed/device-runs/foreground-220-4787-prologue-perf.json) a 8,76 FPS. Após **Pular prólogo**, a [medição de 44,52 s](build/managed/device-runs/foreground-220-4787-post-perf.json) registrou 8,02 FPS e 91,76 ms de CPU por quadro fora da apresentação. O [registro de entradas](build/managed/device-runs/foreground-220-4787-post-diagnostics.json) chegou a nove comandos. A [captura](build/managed/device-runs/foreground-220-4787-movement.png) ainda mostra o cenário inicial sem o personagem.
+
+Os [contadores do processo 4787](build/managed/device-runs/foreground-220-4787-first-reads.json) registraram leitura dos 48 arquivos de malhas e as duas pilhas completas. Os dois tratadores de referência nula executaram no quadro 6.863. A primeira leitura observada de `level296` ocorreu no quadro 6.865 e a de `level288` no 6.881. As primeiras leituras dos 48 arquivos de malhas ocorreram entre 6.866 e 6.901. A hipótese de falta desses arquivos perdeu força. Investigar a chamada de `0x16470cf60` próxima a `0x16470d055` no primeiro caminho e verificar se a segunda passagem retransmite o mesmo erro.
+
 ### Versão 0.20.19 · Primeiro lote de malhas
 
 O [primeiro lote](build/managed/batch-219-1.json) acrescenta sete arquivos externos. A [nova auditoria](build/managed/audit-219-receipt.json) conferiu os limites dos dados de malha declarados nas três cenas. Na 288 há 327 referências de malhas externas com arquivos disponíveis. Na 296 ainda faltam 115 referências em 41 arquivos. O [leitor do formato estendido](build/managed/audit-219-skin.json) validou os 59 vínculos de SkinnedMeshRenderer das três listas de pré-carga. Todos apontam para malhas com dados disponíveis, inclusive na [instalação anterior](build/managed/audit-218-receipt.json). Isso deixa em aberto a ativação dos objetos e sua exibição na tela. A opção `--receipt` de `tools/audit_mesh_streams.py` limita os arquivos externos aos de uma instalação verificada.

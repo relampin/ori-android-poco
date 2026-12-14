@@ -23,7 +23,9 @@ assert len(set(paths))==count
 assert not set(paths).intersection(n.lower() for n,*_ in manifest())
 assert set(["level288","level288.resS","level296","level296.resS","sharedassets10.assets","sharedassets101.assets","sharedassets129.assets","sharedassets266.assets","sharedassets276.assets","sharedassets281.assets.resS","sharedassets288.assets","sharedassets288.assets.resS","sharedassets296.assets.resS","sharedassets266.assets.resS"]) <= set(OPTIONAL)
 from managed_inputs import POST_INPUTS, MESH_STREAMS, decode_scene_stats
-assert all(f"sharedassets{i}.assets.resS" in MESH_STREAMS for i in (36,42,44,47,78,243,267))
+assert len(MESH_STREAMS)==len(set(MESH_STREAMS))==48
+assert all(f"sharedassets{i}.assets.resS" in MESH_STREAMS for i in (36,42,44,47,78,243,267,290))
+assert OPTIONAL[73:121]==MESH_STREAMS
 for size in (59,63,64,72,126,127,count):
     expected_bits={0, size-1, *(i for i in [61,62,63,64,71,125,126] if i<size)}
     words=[0]*((size+62)//63)

@@ -200,6 +200,9 @@ void probe_exception(CPU *c,uint64_t obj,uint64_t ti){
 #ifdef MANAGED_EH
     // Measure through the native catch transfer, excluding resumed game code.
     pending_throw=(ThrowStart){thread_clock_100ns(),worker_switches,graphics_presents};
+    // Only keep identifiers from validated unwind records, never stack data.
+    struct {uint64_t function,pc;} path[24];
+    unsigned used=0;
 #endif
     Ctx x;
     memcpy(x.gpr,&c->rax,sizeof x.gpr);
@@ -213,11 +216,28 @@ void probe_exception(CPU *c,uint64_t obj,uint64_t ti){
         }
         uint64_t fi=fh3_funcinfo(base,ui),tb=0,ht=0,ct=0;
         int state=fi?fh3_state(base,fi,x.pc):-1;
+#ifdef MANAGED_EH
+        if(used<24){
+            path[used].function=beg;
+            path[used++].pc=x.pc;
+        }
+#endif
         rt_log("[eh] %d pc=%lx function=%lx state=%d\n",i,x.pc,beg,state);
         if(fi && fh3_match(base,fi,state,module_base(ti),ti,&tb,&ht,&ct)){
             uint64_t handler=base+rd32(ht+12);
 #ifdef MANAGED_EH
             count_catch(x.pc,beg,x.gpr[3]);
+            // Two distinct catches occur when confirming Skip Prologue. Retain
+            // the first trace for each even after the generic log rate limit.
+            static unsigned traced;
+            unsigned bit=beg==0x1624c5fe0ull?1:beg==0x1632ae9e0ull?2:0;
+            if(bit && !(traced&bit)){
+                traced|=bit;
+                for(unsigned k=0;k<used;k++)
+                    __android_log_print(ANDROID_LOG_INFO,"OriUnwind",
+                        "SkipTrace frame=%u catch=%lx index=%u depth=%d fn=%lx pc=%lx",
+                        graphics_presents,beg,k,i+1,path[k].function,path[k].pc);
+            }
 #endif
             rt_log("[eh] caught at %lx handler=%lx translated=%d\n",beg,handler,!!rt_find_func(handler));
             Ctx caller=x;

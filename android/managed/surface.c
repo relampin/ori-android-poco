@@ -166,7 +166,19 @@ void inspect_frame(unsigned number){
     cpu_cost_frame(number);
 #endif
     uint64_t total=0;
-    for(unsigned i=0;i<SCENE_COUNT;i++)total+=scene_read[i];
+    for(unsigned i=0;i<SCENE_COUNT;i++){
+        unsigned bytes=scene_read[i];
+        total+=bytes;
+#ifdef MANAGED_EH
+        // The guest thread owns these counters. Report each first positive read
+        // once, without collecting file names, contents or profile data.
+        static uint64_t seen[SCENE_WORDS];
+        if(bytes && !(seen[i/SCENE_WORD_BITS]&scene_bit(i))){
+            seen[i/SCENE_WORD_BITS]|=scene_bit(i);
+            __android_log_print(ANDROID_LOG_INFO,"OriAssets","Read frame=%u slot=%u bytes=%u",number,i,bytes);
+        }
+#endif
+    }
     atomic_store(&scene_bytes,total);
     atomic_store(&progress,((uint64_t)graphics_shaders<<32)|number);
     // An offscreen ImageReader has its own listener and never calls PixelCopy.
