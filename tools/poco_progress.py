@@ -100,7 +100,7 @@ def read_probe_stream(stream,path,started):
     return path.read_text(encoding="utf8").strip()+"\n"
 
 def save_probe_logs(folder,run,pid,raw):
-    if not re.fullmatch(r"[1-9]\d{0,7}",pid) or not re.fullmatch(r"\d+\.\d+\.\d+(?:-(?:fade|blur))?",run):
+    if not re.fullmatch(r"[1-9]\d{0,7}",pid) or not re.fullmatch(r"\d+\.\d+\.\d+(?:-(?:fade|blur|prologue))?",run):
         raise ValueError("Invalid probe identifier")
     lines={tag:[] for tag in PROBE_TAGS}
     for line in raw.splitlines():

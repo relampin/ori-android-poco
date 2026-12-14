@@ -234,21 +234,26 @@ static void guest_graphics(CPU *c,uint64_t addr) {
         // Keep collecting real frames after a scene lookup so the diagnostic
         // distinguishes a transient loading screen from a missing level.
         static unsigned absent_since;
-        uint64_t missing=0;
-        for(unsigned i=STARTUP_LEVEL;i<SCENE_COUNT;i++)
-            if(i!=EFFECT_STREAM && (scene_queries & (1ull<<i)) && !scene_inputs[i])missing|=1ull<<i;
-        static uint64_t previous_missing;
-        if(missing!=previous_missing){
-            previous_missing=missing;
-            absent_since=0;
+        uint64_t missing[SCENE_WORDS]={0};
+        static uint64_t previous_missing[SCENE_WORDS];
+        for(unsigned i=STARTUP_LEVEL;i<SCENE_COUNT;i++){
+            unsigned word=i/SCENE_WORD_BITS;
+            if(i!=EFFECT_STREAM && !scene_inputs[i])
+                missing[word]|=scene_queries[word] & scene_bit(i);
         }
-        if(missing){
+        unsigned first=SCENE_WORDS;
+        for(unsigned w=0;w<SCENE_WORDS;w++){
+            if(missing[w]!=previous_missing[w])absent_since=0;
+            previous_missing[w]=missing[w];
+            if(missing[w] && first==SCENE_WORDS)first=w;
+        }
+        if(first!=SCENE_WORDS){
             if(!absent_since)absent_since=graphics_presents;
             if(graphics_presents-absent_since>=120)
-                boot_stop(BAD_STATE,"scene data unavailable",c->fn,scene_queries);
+                boot_stop(BAD_STATE,"scene data unavailable",c->fn,scene_queries[first]);
         }
-        if(graphics_presents>=120 && !graphics_draws && (scene_queries&1) && !scene_inputs[0])
-            boot_stop(BAD_STATE,"level0 unavailable",c->fn,scene_queries);
+        if(graphics_presents>=120 && !graphics_draws && (scene_queries[0]&1) && !scene_inputs[0])
+            boot_stop(BAD_STATE,"level0 unavailable",c->fn,scene_queries[0]);
     }
     if(slot==1) obj->refs++;
     if(slot==2 && !--obj->refs) dx_retire(c,obj);

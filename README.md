@@ -8,6 +8,18 @@ Este repositório privado contém o código de compatibilidade, as ferramentas e
 
 ## Desempenho e entrada na partida
 
+### Versão 0.20.18 · Cenas 296 e 288
+
+O carregador ARM64, a ponte JNI e o diagnóstico em Java agora agrupam os indicadores dos arquivos em blocos de 63 bits. O [APK instalado](build/managed/apk-0.20.18-install.json) usa 73 arquivos externos, incluindo os 14 novos. A [auditoria de pré-carga](build/managed/audit-218-complete.json) conferiu 47.039 referências da cena 296 e 42.379 da cena 288. A inclusão de `sharedassets266.assets.resS` resolveu as duas últimas referências de textura em cada cena. Essa verificação cobre as referências diretas disponíveis antes da execução.
+
+Com o APK instalado e o aplicativo fechado, `tools/test_surface.py --inspect-prologue` usa o ImageReader do Android e um perfil temporário para enviar sete comandos ao jogo. O [relatório](build/managed/apk-0.20.18-prologue-offscreen.json) separa consultas de caminho, pedidos de abertura de arquivo e teclas consumidas. Para validar a partida, ainda é preciso observar o personagem responder aos controles na tela física.
+
+A auditoria de objetos e de Texture2D não detectava os dados externos de geometria. O [cruzamento das malhas com os pedidos do POCO](build/managed/audit-218-mesh.json) encontrou 139 referências pendentes na 296 e 16 na 288. São 149 malhas distintas em 48 arquivos, com cinco arquivos em comum. As 375 referências externas de malhas na 70 têm dados disponíveis. A leitura dos componentes SkinnedMeshRenderer foi inconclusiva, portanto ainda não se sabe quais malhas pertencem ao personagem.
+
+Para repetir essa análise, passe o arquivo OriAssets.log do teste para [audit_mesh_streams.py](tools/audit_mesh_streams.py). O [seletor de malhas](tools/select_meshes218.ps1) confere nomes e tamanhos antes de selecionar os arquivos no Explorador. Use `-Lote 1` para os sete da 288, 2 a 5 para os demais da 296 ou 0 para todos. A opção `-Verificar` apenas confere o lote.
+
+O teste isolado consumiu os sete comandos e registrou tentativas de abertura de 296 e 288. O registro de `open` antecede a validação do arquivo. A [última captura da fila](build/managed/device-runs/surface-0.20.18-prologue-12552-frame-10012.png) ainda mostra o cenário do prólogo sem personagem visível. A coleta terminou no quadro 7.532 por limite de diagnóstico.
+
 ### Versões 0.20.16 e 0.20.17 · Prólogo
 
 A [cena 70 abriu no POCO](build/managed/device-runs/foreground-216-19728-OriAssets.log) com a 0.20.16. O [menu](build/managed/device-runs/foreground-216-19728-menu-perf.json) ficou em 10,98 FPS. O [prólogo](build/managed/device-runs/foreground-216-19728-prologue-perf.json) ficou em 7,94 FPS durante 68,75 segundos. A thread principal usou 93,21 ms de CPU fora de Present por quadro. O tempo ativo de GPU atribuído ao aplicativo foi 29,5% do intervalo medido pelo Android.
@@ -16,7 +28,7 @@ A pausa abriu e a opção **Pular prólogo** [interrompeu a execução](build/ma
 
 No POCO, a [0.20.17](build/managed/apk-0.20.17-install.json) reabriu o perfil 1533. O [menu](build/managed/device-runs/foreground-217-17410-menu-perf.json) ficou em 10,96 FPS e o [prólogo](build/managed/device-runs/foreground-217-17410-prologue-perf.json) em 7,38 FPS. A confirmação de **Pular prólogo** [ativou os dois tratadores](build/managed/device-runs/foreground-217-17410-OriUnwind.log) no quadro 7.075. O processo [avançou até 8.162](build/managed/device-runs/foreground-217-17410-frames.json), ainda na cena 70, quando o teste foi encerrado. O controle do personagem segue sem confirmação.
 
-O [registro de arquivos](build/managed/device-runs/foreground-217-17410-OriAssets.log) mostra consultas a `level296` e `level288`, ambos ausentes no port. A [auditoria](build/managed/audit-217-level296.json) encontrou sete referências a cinco arquivos de metadados ausentes e seis a um arquivo de texturas. O [seletor do primeiro lote](tools/select_scene296.ps1) usa essas evidências locais e inclui três arquivos associados por precaução. A opção `-Verificar` confere o lote sem abrir o Explorador.
+O [registro de arquivos](build/managed/device-runs/foreground-217-17410-OriAssets.log) mostra consultas a `level296` e `level288`, ambos ausentes na 0.20.17. A [auditoria](build/managed/audit-217-level296.json) encontrou sete referências a cinco arquivos de metadados ausentes e seis a um arquivo de texturas. O [seletor do primeiro lote](tools/select_scene296.ps1) usa essas evidências locais e inclui três arquivos associados por precaução. A opção `-Verificar` confere o lote sem abrir o Explorador.
 
 Para repetir uma medição, use `tools/poco_timing.py` com a versão abreviada, o PID e os limites de uma janela na mesma cena. A opção `--gpu` recebe o CSV capturado por `tools/poco_gpu_work.py`. O cálculo considera apenas intervalos completos e separa tempo de CPU, duração dos quadros e trabalho de GPU por aplicativo.
 

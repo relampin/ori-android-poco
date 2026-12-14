@@ -173,8 +173,8 @@ def main():
         raise SystemExit("Inicialização incompleta.")
     missing=re.search(r"Missing ([^\r\n]+)",log)
     exception=re.search(r"Exception ([^\r\n]+)",log)
-    from managed_inputs import OPTIONAL
-    if len(stats)!=5+len(OPTIONAL):raise SystemExit("Contadores incompatíveis com esta versão.")
+    from managed_inputs import OPTIONAL,decode_scene_stats
+    stats=decode_scene_stats(stats,len(OPTIONAL))
     resumed=re.search(r"Resumed (\d+)",log)
     report.update(resumed_handlers=int(resumed[1]) if resumed else None,scene_read_bytes=dict(zip(OPTIONAL,stats[5:])),
         missing_files=missing[1].split(", ") if missing else [],

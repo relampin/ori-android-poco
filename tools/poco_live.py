@@ -9,6 +9,28 @@ def external_requests(text,op="open"):
     names=re.findall(r"\b"+op+r" ((?:sharedassets[0-9]{1,5}\.assets|resources\.assets|level[0-9]{1,5})(?:\.res[sg]?)?|sharedassets[0-9]{1,5}\.resource)\s*$",text,re.M|re.I)
     return list(dict.fromkeys(n for n in names if n.lower() not in known))
 
+def prologue_result(console,assets):
+    """Identify requested levels separately from observed file opens and key delivery."""
+    actions=[list(map(int,m)) for m in re.findall(r"(?m)^RouteKey (\d+) (\d+) (\d+) (\d+)$",console)]
+    sequence=[(i,8 if i<4 else 70,k) for i,k in enumerate([13,13,13,13,27,40,13])]
+    samples=re.findall(r"(?m)^Progress (\d+) .*? gpu=\[([0-9, -]+)\]$",console)
+    frame=int(samples[-1][0]) if samples else -1
+    last=list(map(int,samples[-1][1].split(","))) if samples else []
+    valid=(len(last)==9 and last[8]==len(sequence)
+           and [(i,l,k) for i,_,l,k in actions]==sequence
+           and all(a[1]<b[1] for a,b in zip(actions,actions[1:]))
+           and frame>actions[-1][1])
+    anchor=re.search(r"(?m)\bopen level70$",assets)
+    tail=assets[anchor.end():] if anchor else ""
+    def levels(op):
+        return list(dict.fromkeys(int(k) for k in re.findall(r"(?m)\b"+op+r" level(\d+)$",tail) if k!="70"))
+    opened=levels("open")
+    return dict(guest_keys=actions,commands_consumed=valid,last_sample_frame=frame,
+                last_requested_level=last[5] if len(last)==9 else None,
+                level_open_requests_after_70=opened,levels_checked_only=[n for n in levels("stat") if n not in opened],
+                both_levels_requested={288,296}<=set(opened),unregistered_opens=external_requests(tail),
+                gameplay_verified=False)
+
 def final_passes(log):
     """Keep readbacks tied to one draw. Missing or unsupported input stays unknown."""
     groups={}

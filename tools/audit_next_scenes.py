@@ -1,4 +1,4 @@
-"""Direct preload object and named texture dependencies for scenes 305, 2, 3, 4 and 5."""
+"""Direct preload and texture dependencies for supplied scenes."""
 import collections, json, gc
 from audit_preloads import GAME, OUT, PARTS, SUPPLIED, BOOTSTRAP, references, serialized, normalize
 
@@ -51,8 +51,9 @@ if __name__=="__main__":
     group.add_argument("--menu",action="store_true",help="Audit the menu scene and scenes 4 and 5")
     group.add_argument("--scene3",action="store_true",help="Inspect direct references from the supplied sharedassets3.assets")
     group.add_argument("--ui",action="store_true",help="Inspect direct references from sharedassets302 and sharedassets303")
+    group.add_argument("--post-prologue",action="store_true",help="Audit scenes 296 and 288 after the prologue")
     args=parser.parse_args()
-    data,streams=scan([302,303] if args.ui else [3,4,5] if args.menu else [3] if args.scene3 else [305,2])
-    name="ui-0196.json" if args.ui else "menu-0194.json" if args.menu else "preload3-0189.json" if args.scene3 else "next-preloads-0170.json"
+    data,streams=scan([296,288] if args.post_prologue else [302,303] if args.ui else [3,4,5] if args.menu else [3] if args.scene3 else [305,2])
+    name="audit-218-complete.json" if args.post_prologue else "ui-0196.json" if args.ui else "menu-0194.json" if args.menu else "preload3-0189.json" if args.scene3 else "next-preloads-0170.json"
     report=dict(scope="Preload references, including direct Texture2D streams of available objects only. Runtime use is not assumed.",scenes=data,texture_streams=streams)
     (OUT/"managed"/name).write_text(json.dumps(report,indent=2),encoding="ascii")

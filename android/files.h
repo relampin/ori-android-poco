@@ -10,7 +10,7 @@ unsigned engine_read[ENGINE_COUNT];
 #include "scene.h"
 const unsigned char *scene_inputs[SCENE_COUNT];
 unsigned scene_read[SCENE_COUNT],scene_sizes[SCENE_COUNT];
-uint64_t scene_queries;
+uint64_t scene_queries[SCENE_WORDS];
 static const char *const scene_paths[SCENE_COUNT]={
     "c:\\games\\oriwotw_data\\level0",
     "c:\\games\\oriwotw_data\\sharedassets0.assets",
@@ -71,6 +71,20 @@ static const char *const scene_paths[SCENE_COUNT]={
     "c:\\games\\oriwotw_data\\sharedassets69.assets.ress",
     "c:\\games\\oriwotw_data\\sharedassets70.assets.ress",
     "c:\\games\\oriwotw_data\\sharedassets65.assets.ress",
+    "c:\\games\\oriwotw_data\\level288",
+    "c:\\games\\oriwotw_data\\level288.ress",
+    "c:\\games\\oriwotw_data\\level296",
+    "c:\\games\\oriwotw_data\\level296.ress",
+    "c:\\games\\oriwotw_data\\sharedassets10.assets",
+    "c:\\games\\oriwotw_data\\sharedassets101.assets",
+    "c:\\games\\oriwotw_data\\sharedassets129.assets",
+    "c:\\games\\oriwotw_data\\sharedassets266.assets",
+    "c:\\games\\oriwotw_data\\sharedassets276.assets",
+    "c:\\games\\oriwotw_data\\sharedassets288.assets",
+    "c:\\games\\oriwotw_data\\sharedassets281.assets.ress",
+    "c:\\games\\oriwotw_data\\sharedassets288.assets.ress",
+    "c:\\games\\oriwotw_data\\sharedassets296.assets.ress",
+    "c:\\games\\oriwotw_data\\sharedassets266.assets.ress",
 };
 unsigned config_opens,config_bytes,info_bytes;
 char last_lookup[260];
@@ -116,14 +130,14 @@ static unsigned part_number(uint64_t name,int wide){
 static int scene_index(uint64_t name,int wide,ScenePart *out){
     for(unsigned i=0;i<SCENE_COUNT;i++) if(scene_paths[i] &&
         (match_path(name,scene_paths[i],wide) || match_path(name,scene_paths[i]+9,wide))){
-        scene_queries|=1ull<<i;
+        scene_queries[i/SCENE_WORD_BITS]|=scene_bit(i);
         *out=(ScenePart){0,scene_sizes[i]};
         return i;
     }
     unsigned n=part_number(name,wide);
     if(!n)return -1;
     *out=shared307[n];
-    scene_queries|=1ull<<SHARED_307;
+    scene_queries[SHARED_307/SCENE_WORD_BITS]|=scene_bit(SHARED_307);
     return SHARED_307;
 }
 static int scene_ready(int index,ScenePart part){

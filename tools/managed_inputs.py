@@ -10,15 +10,32 @@ NEXT_SCENES=["sharedassets1.assets","sharedassets41.assets.resS","sharedassets68
 LEVEL1_STREAM=["sharedassets1.assets.resS"]
 LEVEL70_STREAMS=[f"sharedassets{i}.assets.resS" for i in (16,17,22,37,52,56,59,66,69,70,65)]
 LEVEL70_INPUTS=["level70","level70.resS","sharedassets65.assets"]+LEVEL70_STREAMS
+POST_STREAMS=[f"sharedassets{i}.assets.resS" for i in (281,288,296,266)]
+POST_INPUTS=["level288","level288.resS","level296","level296.resS"]+[
+    f"sharedassets{i}.assets" for i in (10,101,129,266,276,288)]+POST_STREAMS
 OPTIONAL=["level0","sharedassets0.assets","globalgamemanagers.assets.resS","sharedassets0.assets.resS",
           "resources.assets","resources.assets.resS","level307","sharedassets307.assets","shared307.bin",
           "level2","level304","level305","sharedassets304.assets",effect_inputs.NAME]+ATLAS_STREAMS+NEXT_SCENES+LEVEL1_STREAM+["level3","level4","level5","sharedassets3.assets.resS","sharedassets4.assets",
           "level4.resS","level5.resS","sharedassets4.assets.resS",
           "level302","level302.resS","level303","sharedassets24.assets.resS","sharedassets77.assets.resS",
           "sharedassets88.assets.resS","sharedassets240.assets.resS","sharedassets303.assets.resS",
-          "level8","level8.resS","sharedassets6.assets.resS","sharedassets7.assets.resS"]+LEVEL70_INPUTS
+          "level8","level8.resS","sharedassets6.assets.resS","sharedassets7.assets.resS"]+LEVEL70_INPUTS+POST_INPUTS
 # Only the documents supplied for this session are eligible for staging.
 SUPPLIED={
+    "sharedassets266.assets.resS": ("oriwotw_Data/sharedassets266.assets.resS","9aaf7cb79136df5e82f6bbc4a939e491f37535657154c3858ef56e0887a5050c"),
+    "level288": ("oriwotw_Data/level288","f70b5696687a586c4a79fe43fa3592a2e60ee14edda232faae0534501b7a4fe6"),
+    "level288.resS": ("oriwotw_Data/level288.resS","4fae151e2d908bde438203f596ff6c7437bcaf48d2ad780c5b9713ea6fe93fed"),
+    "level296": ("oriwotw_Data/level296","a86858f6158cb7aec93f8546d8678edbdeb0f7967701fc8d5ffadeb95fd37386"),
+    "level296.resS": ("oriwotw_Data/level296.resS","eefd44246028ae3a3b44c08d6c47b7844d5bc19c480642bda04e98124354d7cf"),
+    "sharedassets10.assets": ("oriwotw_Data/sharedassets10.assets","358cd811ecf396f80a37ca28b061f0d98bd72a0e6b3de70a592bf3b7a9a97aee"),
+    "sharedassets101.assets": ("oriwotw_Data/sharedassets101.assets","76e3f8a8095f901a17c3ef6b4364b40ba0cb2e68d6ad89133a16a2ff67a7a6d6"),
+    "sharedassets129.assets": ("oriwotw_Data/sharedassets129.assets","0313a93622ed7627731576d2788153cf7006bdc57efcc3f194f7cf429bb2db04"),
+    "sharedassets266.assets": ("oriwotw_Data/sharedassets266.assets","102f00c0be6ce3036d8696dea1551a059d363a4e86bf9a94f60b610f9c4ee158"),
+    "sharedassets276.assets": ("oriwotw_Data/sharedassets276.assets","21f7383b1b12cec9ab81ae2b8ab7eece5c1a2f087beb69b16bb4d3fd43c27c86"),
+    "sharedassets281.assets.resS": ("oriwotw_Data/sharedassets281.assets.resS","df6b6a72342472c9c6534485469750af9f217eed7940cf0a60a44a128a945aec"),
+    "sharedassets288.assets": ("oriwotw_Data/sharedassets288.assets","2dfd8f76165c4ae1a2feb757a99058f63ba708046088bbedb4d8818c1a5d96e7"),
+    "sharedassets288.assets.resS": ("oriwotw_Data/sharedassets288.assets.resS","1fc96421d84a3e20425479f6606dc9ce5d3e05accbb6def26cc186fee1066044"),
+    "sharedassets296.assets.resS": ("oriwotw_Data/sharedassets296.assets.resS","dc2ccc63212ce76f25ee66511a46db02598787b5c178944431fb95fb38461cf7"),
     "sharedassets65.assets.resS": ("oriwotw_Data/sharedassets65.assets.resS","6eab0ce787726cd8bddca2d31f48349e358c35c71216fd1dfdca456de1253f46"),
     "level70": ("oriwotw_Data/level70","a877b499e4a0b5dcfcdd4d39004f442a810a2927262fd3b744859ca5b86e8aa4"),
     "level70.resS": ("oriwotw_Data/level70.resS","7781d475e50be6d5c0fc6f952822e8f09850e9b880458cb9807ba6c406613761"),
@@ -106,6 +123,18 @@ def supplied_paths(phone):
         phone("push",path,target)
         if phone("shell","sha256sum",target).split()[0]!=sha:raise RuntimeError("Transfer mismatch: "+target)
     return result
+
+def decode_scene_stats(stats,count):
+    """Restore a single Python mask from the positive 63-bit JNI words."""
+    words=(count+62)//63
+    if count<=0 or len(stats)!=4+words+count:
+        raise ValueError("Scene counter count mismatch")
+    mask=0
+    for i,word in enumerate(stats[4:4+words]):
+        if not 0<=word<1<<min(63,count-i*63):
+            raise ValueError("Invalid scene mask")
+        mask|=word<<(63*i)
+    return stats[:4]+[mask]+stats[4+words:]
 
 def check_compiled_inputs(out):
     # An added effect file requires both DEX metadata and a matching native size table.

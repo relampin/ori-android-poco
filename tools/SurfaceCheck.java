@@ -19,9 +19,32 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class SurfaceCheck {
     private static final AtomicInteger images=new AtomicInteger(),lit=new AtomicInteger(),varied=new AtomicInteger();
     // Opt-in, local previews of the private test queue. Never read the device display.
-    private static boolean previews;
+    private static boolean previews,route;
+    private static int capture;
+    private static boolean variedNow;
+    // This probe never opens the Android app profile or injects system input.
+    // Frame intervals, scene IDs and consumed keys guard each guest-only press.
+    private static final int[] keys={13,13,13,13,27,40,13};
+    private static int step,nextFrame=5650,first70=-1,skipFrame=-1;
+    private static void advance(Handler h,int frame,long[] memory) throws Exception{
+        int level=(int)memory[5];
+        if(step==4 && level==70 && first70<0)first70=frame;
+        if(step>=keys.length || frame<nextFrame || !variedNow || memory[8]!=step)return;
+        if(step<4 ? level!=8 : level!=70 || first70<0 || frame-first70<370)return;
+        int key=keys[step];
+        Method send=method("key",int.class,boolean.class,int.class);
+        send.invoke(null,key,true,(int)android.os.SystemClock.uptimeMillis());
+        h.postDelayed(()->{
+            try{send.invoke(null,key,false,(int)android.os.SystemClock.uptimeMillis());}
+            catch(Exception e){System.err.println(e);System.exit(2);}
+        },190);
+        System.out.println("RouteKey "+step+" "+frame+" "+level+" "+key);
+        capture=10001+step;
+        nextFrame=frame+(step<4?100:50);
+        if(++step==keys.length)skipFrame=frame;
+    }
     private static void preview(Image frame,int index){
-        if(!previews || !(index==1 || index==2600 || index==3500 || index==4200 || index==5250 || index==5800))return;
+        if(!previews || !(route ? index>=10001 : index==1 || index==2600 || index==3500 || index==4200 || index==5250 || index==5800))return;
         try{
             String dir=android.system.Os.getenv("ORI_ARENA_CACHE_DIR");
             if(dir==null || !dir.matches("/data/local/tmp/ori-surface-[0-9a-f]{32}\\.dex\\.cache"))return;
@@ -62,29 +85,36 @@ public final class SurfaceCheck {
             if(colors!=0)lit.incrementAndGet();
             if(changes!=0)varied.incrementAndGet();
             int index=images.incrementAndGet();
-            if(changes!=0 && varied.get()==1)preview(frame,1);
-            if(index>1)preview(frame,index);
+            variedNow=changes!=0;
+            if(route){
+                if(capture!=0){preview(frame,capture);capture=0;}
+            }else{
+                if(changes!=0 && varied.get()==1)preview(frame,1);
+                if(index>1)preview(frame,index);
+            }
         }
     }
     static void check(String[] args) throws Exception {
         String dir=args[0];
         final boolean fade=args.length==3 && args[2].equals("fade");
         final boolean blur=args.length==3 && args[2].equals("blur");
-        previews=args.length==3 && args[2].equals("frames");
+        route=args.length==3 && args[2].equals("prologue");
+        previews=route || (args.length==3 && args[2].equals("frames"));
         final boolean bounded=previews || blur || fade || (args.length==3 && args[2].equals("inspect"));
         if(blur)android.system.Os.setenv("ORI_BLUR_PROBE","1",true);
-        if(bounded)android.system.Os.setenv("ORI_PASS_INPUTS","1",true);
+        if(bounded && !route)android.system.Os.setenv("ORI_PASS_INPUTS","1",true);
         System.out.println("ProbePID "+android.os.Process.myPid());
         ParcelFileDescriptor[] fds=new ParcelFileDescriptor[Inputs.names.length];
         byte[][] bytes=new byte[8][];
         int[] extra=new int[Inputs.names.length-8];
+        java.math.BigInteger selected=new java.math.BigInteger(args[1]);
         Arrays.fill(extra,-1);
         HandlerThread dispatch=new HandlerThread("Sample frames");
         dispatch.start();
         try(ImageReader queue=ImageReader.newInstance(1280,720,PixelFormat.RGBA_8888,4)){
             queue.setOnImageAvailableListener(SurfaceCheck::receive,new Handler(dispatch.getLooper()));
             for(int i=0;i<Inputs.names.length;i++){
-                if(i>=8 && (Long.parseLong(args[1])&(1L<<(i-8)))==0)continue;
+                if(i>=8 && !selected.testBit(i-8))continue;
                 File source=new File(dir,Inputs.names[i]);
                 if(source.length()!=Inputs.sizes[i])throw new Exception("Size "+Inputs.names[i]);
                 if(i<8 && i!=2 && i!=3)bytes[i]=Files.readAllBytes(source.toPath());
@@ -102,6 +132,7 @@ public final class SurfaceCheck {
                 throw new Exception("Surface setup failed");
             Handler observer=new Handler(dispatch.getLooper());
             observer.postDelayed(new Runnable(){
+                private int postCaptures;
                 public void run(){
                     try{
                         long snapshot=(Long)method("loadingProgress").invoke(null);
@@ -111,7 +142,14 @@ public final class SurfaceCheck {
                         System.out.println(progress);
                         android.util.Log.i("OriSurface",progress);
                         System.out.flush();
-                        if(bounded && (snapshot&0xffffffffL)>=6050){
+                        int frame=(int)snapshot;
+                        if(route){
+                            advance(observer,frame,memory);
+                            if(skipFrame>=0 && frame-skipFrame>=100 && postCaptures<5 &&
+                                frame-skipFrame>=100+postCaptures*160 && capture==0)capture=10008+postCaptures++;
+                            if(frame>=8000 && skipFrame<0)throw new IllegalStateException("Prologue route incomplete");
+                        }
+                        if(bounded && (route ? skipFrame>=0 && frame-skipFrame>=900 : frame>=6050)){
                             String limit="Bounded "+(snapshot&0xffffffffL)+" "+(snapshot>>>32);
                             String counts="Samples "+images.get()+" "+lit.get()+" "+varied.get();
                             android.util.Log.i("OriSurface",limit);
@@ -122,8 +160,8 @@ public final class SurfaceCheck {
                             System.exit(0);
                             return;
                         }
-                        observer.postDelayed(this,bounded ? 3000 : 10000);
-                    }catch(Exception e){System.err.println(e);}
+                        observer.postDelayed(this,route && frame>=5400 ? 1500 : bounded ? 3000 : 10000);
+                    }catch(Exception e){System.err.println(e);if(route)System.exit(2);}
                 }
             },10000);
             try{

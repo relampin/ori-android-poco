@@ -1487,5 +1487,7 @@ if elf.get_symbol("scene_inputs"):
                 assert uc.mem_read(dest,length)==raw[offset:offset+length]
             assert call("CloseHandle",h)
             print("ARM64 read all seven supplied FSB5 sections byte-for-byte in reverse order")
-    assert int.from_bytes(uc.mem_read(elf.get_symbol("scene_queries").value,8),"little")== (1<<len(slots))-1
+    for j in range(0,len(slots),63):
+        word=elf.get_symbol("scene_queries").value+(j//63)*8
+        assert int.from_bytes(uc.mem_read(word,8),"little")== (1<<min(63,len(slots)-j))-1
     print("Read-only external scene slots: absent, selected, bounds, and deny-write passed")

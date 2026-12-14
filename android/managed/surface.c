@@ -245,9 +245,11 @@ fail:
     return JNI_FALSE;
 }
 JNIEXPORT jlongArray JNICALL Java_com_poiopro_orinative_MainActivity_counts(JNIEnv *env,jclass cls) {
-    jlong counters[5+SCENE_COUNT]={graphics_presents,graphics_draws,graphics_shaders,graphics_failed,scene_queries};
-    for(int i=0;i<SCENE_COUNT;i++) counters[5+i]=scene_read[i];
-    jlongArray result=(*env)->NewLongArray(env,5+SCENE_COUNT);
-    if(result) (*env)->SetLongArrayRegion(env,result,0,5+SCENE_COUNT,counters);
+    enum { total=4+SCENE_WORDS+SCENE_COUNT };
+    jlong counters[total]={graphics_presents,graphics_draws,graphics_shaders,graphics_failed};
+    for(int i=0;i<SCENE_WORDS;i++) counters[4+i]=scene_queries[i];
+    for(int i=0;i<SCENE_COUNT;i++) counters[4+SCENE_WORDS+i]=scene_read[i];
+    jlongArray result=(*env)->NewLongArray(env,total);
+    if(result) (*env)->SetLongArrayRegion(env,result,0,total,counters);
     return result;
 }

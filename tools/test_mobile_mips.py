@@ -7,7 +7,7 @@ from unicorn import Uc,UC_ARCH_ARM64,UC_MODE_ARM
 from unicorn.arm64_const import UC_ARM64_REG_X0,UC_ARM64_REG_X1,UC_ARM64_REG_X2,UC_ARM64_REG_LR,UC_ARM64_REG_SP,UC_ARM64_REG_PC
 from build import BIN,ROOT,OUT
 from managed_inputs import GAME,SUPPLIED,OPTIONAL,digest
-from mobile_mips import FILES,LEVEL70_FILES,location,UnityPy,io
+from mobile_mips import FILES,LEVEL70_FILES,POST_FILES,location,UnityPy,io
 
 code=r"""
 #include <stddef.h>
@@ -17,9 +17,9 @@ int apply(unsigned id,void *base,size_t length){
 }
 """
 out=OUT/"managed/apk"
-report=json.loads((OUT/"managed/mip-selection-0216.json").read_text())
+report=json.loads((OUT/"managed/mip-selection-0218.json").read_text())
 rows=[tuple(map(int,row)) for row in re.findall(r"\{(\d+),(\d+)u,(\d+)u,(\d+)u\}",(out/"mip_selection.inc").read_text())]
-assert len(rows)==report["edits"]==2040 and report["atlas_count"]==341 and report["reduced"]==340
+assert len(rows)==report["edits"]==2094 and report["atlas_count"]==350 and report["reduced"]==349
 ui=[row for row in report["textures"] if row["stage"]=="302/303"]
 assert len(ui)==78 and sum(row["rgba8_bytes"] for row in ui if row["file"]=="sharedassets1.assets")==49_152_296
 assert len([t for t in ui if t["file"]=="sharedassets24.assets" and t["mobile"]==[512,512]])==4
@@ -35,7 +35,14 @@ assert Counter(t["file"] for t in scene70)=={
     "sharedassets16.assets":1,"sharedassets17.assets":14,"sharedassets22.assets":1,"sharedassets66.assets":4,"sharedassets65.assets":11}
 assert all(t["skip"]>0 and t["before_bytes"]>t["after_bytes"] for t in scene70)
 assert sum(t["rgba8_bytes"] for t in scene70)==39_845_860
-assert report["rgba8_bytes"]==379_191_668
+post=[row for row in report["textures"] if row["stage"]=="296/288"]
+assert Counter(t["file"] for t in post)=={"sharedassets281.assets":6,"sharedassets288.assets":1,"sharedassets266.assets":2}
+assert all(t["skip"]>0 and t["after_bytes"]<t["before_bytes"] for t in post)
+assert report["rgba8_bytes"]-sum(t["rgba8_bytes"] for t in post)==379_191_668
+for name in POST_FILES:
+    slot,_,start,length,_=location(name)
+    assert slot==OPTIONAL.index(name if name in ("sharedassets288.assets","sharedassets266.assets") else "shared307.bin")
+    assert sum(i==slot and start<=at<start+length for i,at,_,_ in rows)==6*sum(t["file"]==name for t in post)
 for name in LEVEL70_FILES:
     slot,_,start,length,_=location(name)
     assert slot==OPTIONAL.index(name if name=="sharedassets65.assets" else "shared307.bin")
@@ -64,7 +71,7 @@ with tempfile.TemporaryDirectory() as d:
         assert u.reg_read(UC_ARM64_REG_PC)==stop
         return u.reg_read(UC_ARM64_REG_X0)&0xffffffff
     assert run(5,0)==0
-    assert {r[0] for r in rows}=={1,4,8,OPTIONAL.index("sharedassets1.assets"),OPTIONAL.index("sharedassets65.assets")}
+    assert {r[0] for r in rows}=={1,4,8,OPTIONAL.index("sharedassets1.assets"),OPTIONAL.index("sharedassets65.assets"),OPTIONAL.index("sharedassets288.assets"),OPTIONAL.index("sharedassets266.assets")}
     for slot in sorted({r[0] for r in rows}):
         changes=[r for r in rows if r[0]==slot]
         path,sha=SUPPLIED[OPTIONAL[slot]]

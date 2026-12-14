@@ -30,7 +30,7 @@ typedef struct {uint64_t a[16], rax, fn; struct {uint32_t u[4];}xmm[4];} CPU;
 #define wr32(a,v) (*(uint32_t*)(a)=(v))
 #define wr64(a,v) (*(uint64_t*)(a)=(v))
 const unsigned char *scene_inputs[SCENE_COUNT];
-uint64_t scene_queries;
+uint64_t scene_queries[SCENE_WORDS];
 __attribute__((noinline)) _Noreturn void boot_stop(unsigned code,const char *detail,uint64_t at,uint64_t extra){asm volatile(""::"r"(code):"memory");__builtin_trap();}
 void *memset(void *p,int c,size_t n){volatile char *d=p;while(n--)*d++=c;return p;}
 '''

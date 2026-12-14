@@ -38,7 +38,7 @@ void inspect_frame(unsigned number){
         char note[200];
         snprintf(note,sizeof note,"frame=%u draws=%u shaders=%u lit=%u varied=%u queries=%" PRIx64,
                  number,graphics_draws,graphics_shaders,__atomic_load_n(&frames_lit,__ATOMIC_ACQUIRE),
-                 __atomic_load_n(&frames_varied,__ATOMIC_ACQUIRE),scene_queries);
+                 __atomic_load_n(&frames_varied,__ATOMIC_ACQUIRE),scene_queries[0]);
         progress_note(note);
     }
     if(number<=10 || number%10==0)
@@ -397,7 +397,9 @@ int main(int argc,char **argv) {
     extern unsigned log_size;
     extern unsigned char engine_log[];
     extern char last_lookup[260],load_names[512];
-    printf("Scene requests=%" PRIx64 " read=",scene_queries);
+    printf("Scene requests=%" PRIx64,scene_queries[0]);
+    for(int i=1;i<SCENE_WORDS;i++) printf(",%" PRIx64,scene_queries[i]);
+    printf(" read=");
     for(int i=0;i<SCENE_COUNT;i++) printf("%s%u",i?",":"",scene_read[i]);
     printf("\n");
     for(int i=0;i<scene_count;i++) if(scene_inputs[i]) munmap((void*)scene_inputs[i],scene_sizes[i]);
