@@ -79,6 +79,12 @@ with (OUT/"managed/apk/libunityboot.so").open("rb") as f, mmap.mmap(f.fileno(),0
         else:
             assert accesses==[(UC_MEM_READ_UNMAPPED,0x1667640f8,8)],accesses
         print(target,"ARM64 catch continuation starts at the expected recovery block")
+    from mobile_audio_check import check_reset_guard
+    plt={}
+    for index,(_,info,_) in enumerate(entries(byname[b".rela.plt"],"<QQq")):
+        name,=unpack("I",dyn[4]+(info>>32)*dyn[9])
+        plt[text(names,name)]=byname[b".plt"][3]+32+index*16
+    check_reset_guard(image, text_section, entry, plt[b"memcpy"])
     # The handler remains the original translation and receives the original exception.
     for handler in (0x1651ceb30,0x1651cea77,0x1652560c2,0x1628a077b,0x165138553,0x1651d0400,0x1651ef860,0x165255ca0,0x1650ee26a,0x1651ded60,0x1651dedb6,0x16357b84c,0x16357b8b0,0x1651e60b0,0x1651e6102,0x16383c0b2,0x16383c189,0x1651ddd60,0x1651d0950,
                     0x1651c6570,0x1651db0e0,0x1622f6530):

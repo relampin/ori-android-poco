@@ -8,6 +8,20 @@ Este repositório privado contém o código de compatibilidade, as ferramentas e
 
 ## Desempenho e entrada na partida
 
+### Versão 0.20.22 · Validação da entrada em Unity
+
+A [0.20.21 no Poco](build/managed/device-runs/foreground-221-24029-OriUnwind.log) parou em `WinMain arguments` no quadro zero. A rotina de inicialização do executável remove o nome do programa e entrega o restante a Unity. O port exigia que esse texto estivesse vazio. A 0.20.22 confere o valor UTF-16 exato, incluindo o terminador. O [teste de entrada](build/boot/compat222.log) rejeitou argumento nulo, comando inteiro, texto vazio, argumento incompleto, valor falso e sufixo indevido no modo sem áudio.
+
+O [teste de UnityMain](build/boot/compat222entry.log) chamou a função ARM64 com o texto correto e chegou à verificação do cabeçalho de Unity. Uma página vazia encerra o teste nesse ponto. Com a linha completa, o código reproduziu a recusa da 0.20.21.
+
+O [teste de áudio](build/boot/eh222guardfinal.log) usa as funções ARM64 de `libunityboot.so` e registros IL2CPP simulados. Com a opção desligada, `SoundListener.ResetTracking` leu o campo nulo e chegou ao mesmo endereço de retorno do quadro 6.863, `0x16470d055`. Com `WwiseDisabled` ativo, o método retornou sem ler esse campo. O teste chama o setter diretamente. Ainda falta confirmar no Poco se o jogo aplica a opção e se a transição funciona. A [primeira instalação](build/boot/poco222install.log) foi interrompida por perda da conexão USB antes da troca do APK.
+
+### Versão 0.20.21 · Inicialização com áudio desativado
+
+No [quadro 6.863 da versão anterior](build/managed/device-runs/foreground-220-4787-skip-methods.json), a ação Pular prólogo chegou a `SoundListener.ResetTracking` e encontrou uma referência nula ao consultar a sincronização de áudio. [A ferramenta de diagnóstico](tools/audit_skip.py) usa os dois arquivos IL2CPP enviados para identificar métodos e conferir o caminho condicional. Para repetir, execute `python tools/audit_skip.py` com o relatório `*-first-reads.json` produzido por `tools/scene_reads.py`. Os hashes limitam a análise à edição testada.
+
+Quando o port é compilado com `AK_OFFLINE`, a linha de comando inclui a opção `disableAudio=true` reconhecida pelo jogo. O [teste ARM64](build/boot/compat221b.log) conferiu as APIs ANSI e UTF-16, os parâmetros do processo e a separação dos argumentos. O som continua desativado nesta configuração.
+
 ### Versão 0.20.20 · Cinco lotes de malhas
 
 Os [48 arquivos recebidos](build/managed/batch-220.json) somam 682.569.180 bytes. A [auditoria anterior à instalação](build/managed/audit-220-mesh.json) conferiu os intervalos de leitura de 1.406 referências externas de malhas, distribuídas em 375 na cena 70, 704 na 296 e 327 na 288. O lote inclui os dados de 149 malhas distintas que estavam ausentes na 0.20.18. O [teste dos índices](build/boot/slots220.log) verificou as 121 entradas da instalação.
@@ -16,7 +30,7 @@ Para analisar uma execução, passe o arquivo `*-OriAssets.log` do processo e o 
 
 No POCO, a [instalação](build/managed/apk-0.20.20-install.json) abriu o [menu](build/managed/device-runs/foreground-220-4787-menu-perf.json) a 10,75 FPS e o [prólogo](build/managed/device-runs/foreground-220-4787-prologue-perf.json) a 8,76 FPS. Após **Pular prólogo**, a [medição de 44,52 s](build/managed/device-runs/foreground-220-4787-post-perf.json) registrou 8,02 FPS e 91,76 ms de CPU por quadro fora da apresentação. O [registro de entradas](build/managed/device-runs/foreground-220-4787-post-diagnostics.json) chegou a nove comandos. A [captura](build/managed/device-runs/foreground-220-4787-movement.png) ainda mostra o cenário inicial sem o personagem.
 
-Os [contadores do processo 4787](build/managed/device-runs/foreground-220-4787-first-reads.json) registraram leitura dos 48 arquivos de malhas e as duas pilhas completas. Os dois tratadores de referência nula executaram no quadro 6.863. A primeira leitura observada de `level296` ocorreu no quadro 6.865 e a de `level288` no 6.881. As primeiras leituras dos 48 arquivos de malhas ocorreram entre 6.866 e 6.901. A hipótese de falta desses arquivos perdeu força. Investigar a chamada de `0x16470cf60` próxima a `0x16470d055` no primeiro caminho e verificar se a segunda passagem retransmite o mesmo erro.
+Os [contadores do processo 4787](build/managed/device-runs/foreground-220-4787-first-reads.json) registraram leitura dos 48 arquivos de malhas e as duas pilhas completas. Os dois tratadores de referência nula executaram no quadro 6.863. A primeira leitura observada de `level296` ocorreu no quadro 6.865 e a de `level288` no 6.881. As primeiras leituras dos 48 arquivos de malhas ocorreram entre 6.866 e 6.901. A hipótese de falta desses arquivos perdeu força. A análise da 0.20.21 identificou o primeiro caminho em `SoundListener.ResetTracking`.
 
 ### Versão 0.20.19 · Primeiro lote de malhas
 

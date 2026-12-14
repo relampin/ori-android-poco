@@ -24,8 +24,19 @@ static uint8_t *host_arena;
 #define heap_limit (host_arena ? (4ull<<30) : sizeof state.heap)
 extern uintptr_t host_heap(size_t) __attribute__((weak));
 extern int host_clear_pages(uintptr_t,size_t) __attribute__((weak));
+// Report the managed port's actual audio state through the game's own
+// WwiseBootstrap option. ResetTracking then takes its offline return path.
+#ifdef AK_OFFLINE
+#define AUDIO_ARG "disableAudio=true"
+static char cmd[] = "oriwotw.exe " AUDIO_ARG;
+static uint16_t wcmd[] = u"oriwotw.exe " AUDIO_ARG;
+static const uint16_t winmain_tail[] = u"" AUDIO_ARG;
+#else
 static char cmd[] = "oriwotw.exe";
-static uint16_t wcmd[] = u"oriwotw.exe", env[] = u"\0";
+static uint16_t wcmd[] = u"oriwotw.exe";
+static const uint16_t winmain_tail[] = u"";
+#endif
+static uint16_t env[] = u"\0";
 static const uint64_t api_base = 0x7ff000000000ull;
 #ifdef LOAD_UNITY
 #include "layout.h"
@@ -974,8 +985,16 @@ K(UnhandledExceptionFilter) {
 K(SetUnhandledExceptionFilter) { static uint64_t old; uint64_t last=old; old=A0; RET(last); }
 K(ExitProcess) { boot_stop(EXIT_EARLY,"ExitProcess",c->fn,A0); }
 
+// The CRT removes the executable and leading space before calling WinMain.
+// Require the exact configured UTF-16 tail, including the terminator.
+static __attribute__((noinline)) int matches_winmain_tail(uint64_t arg) {
+    if (!arg) return 0;
+    for (size_t i=0; i<sizeof winmain_tail/sizeof *winmain_tail; ++i)
+        if (rd16(arg+2*i)!=winmain_tail[i]) return 0;
+    return 1;
+}
 void I_unityplayer_dll_UnityMain(CPU *c) {
-    if (A0!=gimage_base || A1 || !A2 || rd16(A2)!=0 || c->rsp<c->stack_lo || c->rsp>=c->stack_hi)
+    if (A0!=gimage_base || A1 || !matches_winmain_tail(A2) || c->rsp<c->stack_lo || c->rsp>=c->stack_hi)
         boot_stop(BAD_STATE,"WinMain arguments",A0,A2);
 #ifdef LOAD_UNITY
     activate(c);

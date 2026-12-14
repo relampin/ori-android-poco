@@ -26,6 +26,16 @@ if "--managed" in sys.argv:
 #include "scene.h"
 #include "managed/scene_window.h"
 const uint64_t test_cpu_size=sizeof(CPU);
+extern void I_unityplayer_dll_UnityMain(CPU *);
+void test_unity_entry(uint64_t arg) {
+    CPU c={0};
+    c.rcx=0x140000000ull;
+    c.r8=arg;
+    c.stack_lo=0xf008000;
+    c.stack_hi=0xf00a000;
+    c.rsp=0xf009000;
+    I_unityplayer_dll_UnityMain(&c);
+}
 unsigned hint_count,invalid_hint;
 // Synthetic clock-polling worker local to the ARM64 test binary.
 extern void I_kernel32_dll_GetTickCount64(void *);
@@ -224,7 +234,50 @@ if "--managed" in sys.argv:
     assert word_at(peb+0x10)==0x140000000 and word_at(peb+0x30)==call("GetProcessHeap")
     assert params and not params%16 and word_at(params+8)==1
     assert word_at(params+0x78)==call("GetCommandLineW")
-    for off,path in [(0x38,"C:\\Games\\"),(0x60,"C:\\Games\\oriwotw.exe"),(0x70,"oriwotw.exe")]:
+    command="oriwotw.exe" + (" disableAudio=true" if "--managed" in sys.argv else "")
+    assert uc.mem_read(call("GetCommandLineA"),len(command)+1)==command.encode()+b"\0"
+    if "--managed" in sys.argv:
+        argc_ptr=ptr+128
+        argv=call("CommandLineToArgvW",call("GetCommandLineW"),argc_ptr,dll="shell32")
+        assert argv and struct.unpack("<I",uc.mem_read(argc_ptr,4))[0]==2 and word_at(argv+16)==0
+        audio_arg="disableAudio=true\0".encode("utf-16le")
+        assert uc.mem_read(word_at(argv+8),len(audio_arg))==audio_arg
+        assert not call("LocalFree",argv)
+        print("Offline Android request delivered as a separate WwiseBootstrap argument")
+        def valid_tail(addr):
+            uc.reg_write(UC_ARM64_REG_SP,0xfffffe0)
+            uc.reg_write(UC_ARM64_REG_LR,stop)
+            uc.reg_write(UC_ARM64_REG_X0,addr)
+            uc.emu_start(elf.get_symbol("matches_winmain_tail").value,stop,count=500)
+            assert uc.reg_read(UC_ARM64_REG_PC)==stop
+            return uc.reg_read(UC_ARM64_REG_X0)
+        raw_cmd=call("GetCommandLineW")
+        tail=raw_cmd+len("oriwotw.exe ".encode("utf-16le"))
+        assert valid_tail(tail) and not valid_tail(0) and not valid_tail(raw_cmd)
+        for invalid in ("", "disableAudio", "disableAudio=false", "disableAudio=true extra"):
+            uc.mem_write(ptr+256,(invalid+"\0").encode("utf-16le"))
+            assert not valid_tail(ptr+256)
+        print("WinMain accepts only the configured UTF-16 tail after the executable")
+        # A blank first page stands in for Unity. Reaching its image check proves
+        # that the real entry accepted the CRT tail without starting the engine.
+        from unicorn.arm64_const import UC_ARM64_REG_X1
+        def entry_result(arg):
+            uc.reg_write(UC_ARM64_REG_SP,0xfffffe0)
+            uc.reg_write(UC_ARM64_REG_LR,stop)
+            uc.reg_write(UC_ARM64_REG_X0,arg)
+            halt=elf.get_symbol("boot_stop").value
+            uc.emu_start(elf.get_symbol("test_unity_entry").value,halt,count=5000)
+            assert uc.reg_read(UC_ARM64_REG_PC)==halt
+            detail=bytes(uc.mem_read(uc.reg_read(UC_ARM64_REG_X1),64)).split(b"\0",1)[0]
+            return uc.reg_read(UC_ARM64_REG_X0),detail
+        uc.mem_map(0x160000000,4096)
+        try:
+            assert entry_result(raw_cmd)==(6,b"WinMain arguments")
+            assert entry_result(tail)==(5,b"UnityPlayer")
+        finally:
+            uc.mem_unmap(0x160000000,4096)
+        print("UnityMain accepts the CRT tail up to the simulated image boundary, rejects the full command")
+    for off,path in [(0x38,"C:\\Games\\"),(0x60,"C:\\Games\\oriwotw.exe"),(0x70,command)]:
         raw=(path+"\0").encode("utf-16le")
         assert struct.unpack("<HH",uc.mem_read(params+off,4))==(len(raw)-2,len(raw))
         assert uc.mem_read(word_at(params+off+8),len(raw))==raw
