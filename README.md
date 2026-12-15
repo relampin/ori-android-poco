@@ -1,12 +1,30 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**Tela de título e menu funcionando no Poco X6 Pro.** O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. A movimentação e o salto em uma partida ainda precisam ser confirmados.
+**A 0.20.24 retomou uma partida no Pântano Tinteiro no Poco X6 Pro.** O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. O cenário e a interface aparecem, mas o corpo de Ori continua invisível. O áudio Wwise está desativado.
 
 [Retomar no Obsidian](../../obsidian/primeiro/Projetos/Ori/Ori%20-%20Retomada%20do%20port.md) · [Diário de testes](../../obsidian/primeiro/Projetos/Ori/Ori%20-%20Di%C3%A1rio%20de%20testes.md)
 
 Este repositório privado contém o código de compatibilidade, as ferramentas e os testes. As referências ao diretório `build/` e ao Obsidian abrem evidências locais. Os APKs, arquivos de cena e som, bibliotecas compiladas e chaves ficam fora do Git.
 
 ## Desempenho e entrada na partida
+
+### Versão 0.20.24 · Cenas 301 e 299
+
+Após a transição da 0.20.23, o POCO consultou `level301`, `level299` e dois arquivos de metadados e solicitou a abertura de 30 arquivos de dados sem registro. O [lote recebido](build/managed/batch-224.json) reúne 38 arquivos, incluindo os complementos das cenas e uma malha de `sharedassets71.assets.resS` identificada na primeira auditoria. As [verificações de pré-carga](build/managed/audit-224-full.json) cobrem 92.556 referências nas duas cenas. A auditoria de malhas conferiu 1.300 referências externas. As 121 entradas existentes foram mantidas na mesma ordem. Os 38 índices novos elevam o total a 159.
+
+O processo 28607 retomou a [partida da versão anterior](build/managed/device-runs/foreground-224-28607-save-options.png) no Pântano Tinteiro. O [registro de leitura](build/managed/device-runs/foreground-224-28607-first-reads.json) confirmou os 38 arquivos novos. O [cenário e a interface](build/managed/device-runs/foreground-224-28607-scene299.png) apareceram. A câmera respondeu aos comandos de [direita](build/managed/device-runs/foreground-224-28607-right2.png) e [esquerda](build/managed/device-runs/foreground-224-28607-left-rest.png). A [pausa](build/managed/device-runs/foreground-224-28607-swamp-pause.png) funcionou. O corpo de Ori permaneceu invisível, inclusive ao [manter Espaço pressionado](build/managed/device-runs/foreground-224-28607-space-held.png). O salto ainda precisa de confirmação visual.
+
+O aparelho apresentou [7,23 FPS em 40,398 s](build/managed/device-runs/foreground-224-28607-swamp-perf.json) na partida. Em uma janela de 120 quadros, a thread de renderização consumiu 105,36 ms de CPU por quadro fora de Present. A atividade de GPU atribuída ao aplicativo foi de 25,1% em 37,04 s. O [pico de alocação Vulkan](build/managed/device-runs/foreground-224-28607-memory.json) foi de 2.021 MiB. A retomada direta evitou o prólogo, portanto esse ensaio não comprova que a falha anterior no driver foi resolvida.
+
+### Versão 0.20.23 · Som de aterrissagem na cena 8
+
+O [último erro da 0.20.22](build/managed/device-runs/foreground-222-26865-managed-traces.json) ocorreu durante `PlatformMovement.OnCollisionGround`. O caminho de som de aterrissagem chegou a `WwiseEventSystem.FireAndForget`. A consulta a `DefaultDevSoundHost` devolveu uma referência nula. A [pilha do Poco](build/managed/device-runs/foreground-222-26865-OriUnwind.log) mostrou o tratador de colisão em `0x1651d9a50` sem um contexto ativo para recuperar a execução.
+
+Nesta versão, a camada ARM64 mantém o contexto de `0x16316b210`. Na compilação com áudio desativado, o [pedido de efeito pontual](build/managed/audio-link-223.json) retorna o identificador inválido 0 e retira um endereço de retorno da pilha. O [teste ARM64](tools/test_mobile_eh.py) verifica o contexto, a entrada de recuperação, os demais registradores e o retorno da rotina de áudio.
+
+No POCO, o processo 9079 chegou ao [menu](build/managed/device-runs/foreground-223-9079-menu.png) a [11,59 FPS](build/managed/device-runs/foreground-223-9079-menu-perf.json) e ao [prólogo](build/managed/device-runs/foreground-223-9079-before-pause.png) a [8,79 FPS](build/managed/device-runs/foreground-223-9079-prologue-perf.json). O comando Pular prólogo [não repetiu os dois erros](build/managed/device-runs/foreground-223-9079-comparison.json) da 0.20.20. As cenas 296 e 288 tiveram [leituras confirmadas](build/managed/device-runs/foreground-223-9079-first-reads.json). As capturas mostraram uma [tela preta](build/managed/device-runs/foreground-223-9079-movement.png) seguida de uma [imagem cinza](build/managed/device-runs/foreground-223-9079-resumed.png). O teste não confirmou deslocamento ou salto.
+
+O último registro foi o quadro 8.954. O Android registrou [SIGSEGV no driver Mali](build/managed/device-runs/foreground-223-9079-native-summary.log) durante a vinculação da memória de um buffer no caminho de criação de uma textura. O local da falha é conhecido. A relação com os dados de cena ausentes permanece em investigação.
 
 ### Versão 0.20.22 · Validação da entrada em Unity
 
@@ -15,6 +33,8 @@ A [0.20.21 no Poco](build/managed/device-runs/foreground-221-24029-OriUnwind.log
 O [teste de UnityMain](build/boot/compat222entry.log) chamou a função ARM64 com o texto correto e chegou à verificação do cabeçalho de Unity. Uma página vazia encerra o teste nesse ponto. Com a linha completa, o código reproduziu a recusa da 0.20.21.
 
 O [teste de áudio](build/boot/eh222guardfinal.log) usa as funções ARM64 de `libunityboot.so` e registros IL2CPP simulados. Com a opção desligada, `SoundListener.ResetTracking` leu o campo nulo e chegou ao mesmo endereço de retorno do quadro 6.863, `0x16470d055`. Com `WwiseDisabled` ativo, o método retornou sem ler esse campo. O teste chama o setter diretamente. Ainda falta confirmar no Poco se o jogo aplica a opção e se a transição funciona. A [primeira instalação](build/boot/poco222install.log) foi interrompida por perda da conexão USB antes da troca do APK.
+
+Depois da [reconexão](build/managed/apk-0.20.22-install.json), a 0.20.22 recuperou o perfil 1689. A [animação de carregamento](build/managed/device-runs/foreground-222-26865-startup.png) apareceu e a cena 307 apresentou [26,62 FPS](build/managed/device-runs/foreground-222-26865-loading-perf.json) em 40,5 s. O [diagnóstico no aparelho](build/managed/device-runs/foreground-222-26865-stop.png) registrou a parada no quadro 4.177 da cena 8 antes do menu. O comando Pular prólogo não chegou a ser testado.
 
 ### Versão 0.20.21 · Inicialização com áudio desativado
 

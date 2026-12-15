@@ -195,6 +195,14 @@ static int controller_library(uint64_t p,int wide){
 }
 #define AK_HANDLE 0x7fe000090000ull
 #ifdef AK_OFFLINE
+// WwiseEventSystem.FireAndForget normally posts a one-shot event. This
+// build has no audio host. Return the same invalid playing ID (0) as the
+// method's failed post path, without querying DefaultDevSoundHost.
+// A translated call pushed one Win64 return address before entering here.
+void __wrap_F_164712800(CPU *c) {
+    c->rax=0;
+    c->rsp+=8;
+}
 #define AK_CALL 0x7fc000060000ull
 static const struct {const char *name;unsigned result;} ak_offline[]={
 #include "ak_offline.inc"

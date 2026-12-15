@@ -1,6 +1,6 @@
 #pragma once
 #include <stdint.h>
-#define SCENE_COUNT 121
+#define SCENE_COUNT 159
 // JNI exports positive jlongs. Slot 63 is bit zero in the next word.
 #define SCENE_WORD_BITS 63
 #define SCENE_WORDS ((SCENE_COUNT + SCENE_WORD_BITS - 1) / SCENE_WORD_BITS)

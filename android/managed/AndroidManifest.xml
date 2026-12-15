@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.poiopro.orinative" android:versionCode="85" android:versionName="0.20.22">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.poiopro.orinative" android:versionCode="87" android:versionName="0.20.24">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00400000" android:required="true"/>
     <application android:label="Ori · Diagnóstico" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:extractNativeLibs="true">

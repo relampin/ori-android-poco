@@ -63,7 +63,9 @@ if managed:
     extra_java=[B/"Inputs.java",source/"PadState.java",source/"GamePad.java"]
     frames=re.findall(r"^EH_FRAME\((F_[a-f0-9]+)\)$",(SRC/"eh_probe.h").read_text(),re.M)
     if not frames or len(set(frames))!=len(frames):raise RuntimeError("Invalid catch frame list")
-    extra_native=[source/"surface.c",source/"profile_store.c",source/"android_sound.c","-laaudio","-llog","-DMANAGED_EH",*["-Wl,--wrap="+f for f in frames]]
+    # module-managed.o is compiled with AK_OFFLINE. Only its one-shot
+    # Wwise posts use the offline entry in boot.c.
+    extra_native=[source/"surface.c",source/"profile_store.c",source/"android_sound.c","-laaudio","-llog","-DMANAGED_EH","-Wl,--wrap=F_164712800",*["-Wl,--wrap="+f for f in frames]]
     import mobile_continuations
     extra_native.extend(mobile_continuations.build(B))
 shaders=LOCAL/"android-ndk-r27d/shader-tools/windows-x86_64"

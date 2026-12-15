@@ -22,10 +22,12 @@ assert list(map(str.lower,OPTIONAL))==paths
 assert len(set(paths))==count
 assert not set(paths).intersection(n.lower() for n,*_ in manifest())
 assert set(["level288","level288.resS","level296","level296.resS","sharedassets10.assets","sharedassets101.assets","sharedassets129.assets","sharedassets266.assets","sharedassets276.assets","sharedassets281.assets.resS","sharedassets288.assets","sharedassets288.assets.resS","sharedassets296.assets.resS","sharedassets266.assets.resS"]) <= set(OPTIONAL)
-from managed_inputs import POST_INPUTS, MESH_STREAMS, decode_scene_stats
+from managed_inputs import POST_INPUTS, MESH_STREAMS, NEXT_SWAMP_INPUTS, decode_scene_stats
 assert len(MESH_STREAMS)==len(set(MESH_STREAMS))==48
 assert all(f"sharedassets{i}.assets.resS" in MESH_STREAMS for i in (36,42,44,47,78,243,267,290))
 assert OPTIONAL[73:121]==MESH_STREAMS
+assert len(NEXT_SWAMP_INPUTS)==38 and OPTIONAL[121:159]==NEXT_SWAMP_INPUTS
+assert {"level301","level299","sharedassets71.assets","sharedassets291.assets"}<=set(NEXT_SWAMP_INPUTS)
 for size in (59,63,64,72,126,127,count):
     expected_bits={0, size-1, *(i for i in [61,62,63,64,71,125,126] if i<size)}
     words=[0]*((size+62)//63)
@@ -36,7 +38,7 @@ for bad in ([0]*77,[0]*4+[-1,0]+[0]*72,[0]*4+[0,512]+[0]*72):
     try:decode_scene_stats(bad,72)
     except ValueError:pass
     else:raise AssertionError("Invalid mask or size accepted")
-for name in LEVEL70_INPUTS+POST_INPUTS+MESH_STREAMS:
+for name in LEVEL70_INPUTS+POST_INPUTS+MESH_STREAMS+NEXT_SWAMP_INPUTS:
     path,sha=SUPPLIED[name]
     assert name in OPTIONAL and digest(GAME/path)==sha,name
-print(f"{count} read-only Android slots match the ARM64 paths. All {len(POST_INPUTS)+len(MESH_STREAMS)} post-prologue inputs verified.")
+print(f"{count} read-only Android slots match the ARM64 paths. All {len(POST_INPUTS)+len(MESH_STREAMS)+len(NEXT_SWAMP_INPUTS)} post-prologue inputs verified.")
