@@ -15,8 +15,8 @@ def start(mode):
         raise SystemExit("Para iniciar, o aparelho precisa estar desbloqueado.")
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")
     version=version.strip().removeprefix("versionName=")
-    if version not in ("0.20.33","0.20.34","0.20.35","0.20.37","0.20.38","0.20.39","0.20.40","0.20.41","0.20.42"):
-        raise SystemExit("Use uma das versões 0.20.33 a 0.20.35 ou 0.20.37 a 0.20.42 com reuso.")
+    if version not in ("0.20.33","0.20.34","0.20.35","0.20.37","0.20.38","0.20.39","0.20.40","0.20.41","0.20.42","0.20.43"):
+        raise SystemExit("Use uma das versões 0.20.33 a 0.20.35 ou 0.20.37 a 0.20.43 com reuso.")
     if phone("shell",f"pidof {PACKAGE} || true"):
         raise SystemExit("O jogo já está rodando. A execução atual foi preservada.")
     args=["--ez","autocheck","true","--ez","inspectpasses","false","--ez","inspectactor","false"]
@@ -25,18 +25,22 @@ def start(mode):
     else:
         args+=["--ez","reusepresent","true"]
     if mode in ("workers","textures"):
-        if version not in ("0.20.37","0.20.38","0.20.39","0.20.40","0.20.41","0.20.42"):
-            raise SystemExit("O diagnóstico de tarefas e o teste de texturas requerem as versões 0.20.37 a 0.20.42.")
+        if version not in ("0.20.37","0.20.38","0.20.39","0.20.40","0.20.41","0.20.42","0.20.43"):
+            raise SystemExit("O diagnóstico de tarefas e o teste de texturas requerem as versões 0.20.37 a 0.20.43.")
         args+=["--ez","workercost" if mode=="workers" else "parallelbc7","true"]
     if mode in ("scheduler","pooltextures"):
-        if version not in ("0.20.41","0.20.42"):raise SystemExit("O escalonador requer a 0.20.41 ou 0.20.42.")
+        if version not in ("0.20.41","0.20.42","0.20.43"):raise SystemExit("O escalonador requer a 0.20.41 a 0.20.43.")
         args+=["--es","nativejobs","copy" if mode=="scheduler" else "textures"]
     if mode=="dual":
-        if version!="0.20.42":raise SystemExit("O teste das tarefas 0 e 11 requer a 0.20.42.")
+        if version not in ("0.20.42","0.20.43"):raise SystemExit("O teste das tarefas 0 e 11 requer a 0.20.42 ou 0.20.43.")
         args+=["--es","nativejobs","dual"]
+    if mode in ("logic330","logic426","logic330cost","logic426cost"):
+        if version!="0.20.43":raise SystemExit("O teste de lógica requer a 0.20.43.")
+        args+=["--es","nativejobs",mode.removesuffix("cost")]
+        if mode.endswith("cost"):args+=["--ez","workercost","true"]
     if mode=="profile":
-        if version not in ("0.20.40","0.20.41","0.20.42"):
-            raise SystemExit("O perfil de funções por tarefa requer a 0.20.40 a 0.20.42.")
+        if version not in ("0.20.40","0.20.41","0.20.42","0.20.43"):
+            raise SystemExit("O perfil de funções por tarefa requer a 0.20.40 a 0.20.43.")
         args+=["--ez","samplecpu","true"]
     if mode=="diagnose":
         args+=["--ez","presentprobe","true"]
@@ -49,5 +53,5 @@ def start(mode):
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("compare","diagnose","reuse","workers","textures","profile","scheduler","pooltextures","dual"))
+    parser.add_argument("mode",choices=("compare","diagnose","reuse","workers","textures","profile","scheduler","pooltextures","dual","logic330","logic426","logic330cost","logic426cost"))
     start(parser.parse_args().mode)

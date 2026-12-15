@@ -66,6 +66,9 @@ __attribute__((naked,noinline)) static void swap_worker(uint64_t *old,uint64_t *
         "mov sp,x9\n msr fpcr,x10\n msr fpsr,x11\n ret\n");
 }
 #include "audio_out.h"
+#ifdef ORI_LOGIC_TRIAL
+#include "managed/logic_trial.h"
+#endif
 #ifdef ORI_DUAL_TRIAL
 // The scheduler remains the sole writer of CPU, TLS, errors and event state.
 // A second thread only owns an indivisible native Draw, never guest memory.
@@ -173,6 +176,9 @@ again:
         if(__builtin_expect(worker_meter.active,0))
             worker_cost_switch(&worker_meter,active_worker,old->tid,thread_clock_100ns);
         publish_cpu_owner(id,next->tid);
+#endif
+#ifdef ORI_LOGIC_TRIAL
+        ori_logic_switch(id);
 #endif
         active_worker=id;
         state.host.tid=next->tid;

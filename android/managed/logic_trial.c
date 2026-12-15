@@ -1,0 +1,72 @@
+#include "logic_trial.h"
+#include <android/log.h>
+#include <inttypes.h>
+#include <stdlib.h>
+#include <string.h>
+
+unsigned ori_logic_mask,ori_logic_active,ori_logic_fast;
+static unsigned ori_logic_selected,ori_logic_details;
+LogicCounts ori_logic_counts;
+static unsigned configured,wanted,visit,last,window,owner;
+#define LOGIC(...) __android_log_print(ANDROID_LOG_INFO,"OriJobs",__VA_ARGS__)
+
+static void disable(void){
+    wanted=ori_logic_selected=ori_logic_fast=ori_logic_active=ori_logic_mask=0;
+    ori_logic_counts=(LogicCounts){0};
+}
+void ori_logic_reset(void){
+    disable();
+    configured=visit=last=window=owner=ori_logic_details=0;
+}
+
+void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint64_t presenter){
+    unsigned slot=(unsigned)presenter,tid=(unsigned)(presenter>>32);
+    if(!configured){
+        configured=1;
+        const char *kind=getenv("ORI_LOGIC");
+        if(!kind)return;
+        if(!strcmp(kind,"logic330"))wanted=330;
+        if(!strcmp(kind,"logic426"))wanted=426;
+        const char *meter=getenv("ORI_WORKER_COST");
+        ori_logic_details=meter && !strcmp(meter,"1");
+    }
+    if(!wanted)return;
+    if(scene!=299 || !rcpc){
+        if(ori_logic_selected)goto cancel;
+        visit=0;
+        return;
+    }
+    if(!visit)visit=frame;
+    if(!frame || !tid || slot!=11 || color<visit || color>frame || frame-color>120 ||
+       (ori_logic_selected && (frame!=last+1 || owner!=tid))){
+        if(ori_logic_selected)goto cancel;
+        return;
+    }
+    last=frame;
+    if(frame%120)return;
+    if(!ori_logic_selected){
+        ori_logic_selected=wanted;
+        owner=tid;
+        LOGIC("LogicStart frame=%u unit=%u details=%u owner=%u",frame,wanted,ori_logic_details,owner);
+    }else{
+        LogicCounts s=ori_logic_counts;
+        LOGIC("LogicWindow frame=%u index=%u fast=%u calls=%" PRIu64 " items=%" PRIu64
+              " small=%" PRIu64 " used=%" PRIu64,
+              frame,window,ori_logic_fast,s.calls,s.items,s.short_calls,s.fast_calls);
+        if(++window==12){
+            LOGIC("LogicEnd frame=%u unit=%u",frame,wanted);
+            disable();
+            return;
+        }
+    }
+    // Four 360-frame arms. Zero per-call counters in a clean trial.
+    ori_logic_counts=(LogicCounts){0};
+    ori_logic_fast=window>=3 && window<9;
+    unsigned bit=wanted==330?1u:2u;
+    ori_logic_mask=(ori_logic_fast?bit:0)|(ori_logic_details?bit<<2:0);
+    ori_logic_switch(slot);
+    return;
+cancel:
+    LOGIC("LogicCancel frame=%u unit=%u",frame,wanted);
+    disable();
+}

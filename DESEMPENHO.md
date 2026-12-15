@@ -4,6 +4,55 @@
 
 **O percurso com movimento e saltos no Pântano Tinteiro alcançou 11,15 FPS na 0.20.41 e 11,07 FPS na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 86,13 ms de CPU por quadro nas janelas completas do percurso da 0.20.41. O jogo continua em 720p até atingir a meta durante a partida.
 
+### 0.20.43 · Duas rotinas da tarefa principal em 720p
+
+**Estado em 15/12/2026** · APK ARM64 compilado, assinado e verificado no PC. Sem instalação ou benchmark desta versão no Poco. O último resultado de partida parada no aparelho continua em 11,54 FPS na 0.20.42. O APK local da 0.20.43 tem SHA-256 `4f4ad7ad51c959a84f1a57b7988555d4ed0debab1fbdee7369e3e498e15a27f8`. O hash do DXVK coincide com o da 0.20.42, cuja cópia de recuperação também foi verificada.
+
+O diagnóstico da 0.20.42 atribuiu 55,566 ms de CPU por quadro à tarefa 0 e 28,908 ms à 11 no mesmo executor. Mesmo com sobreposição perfeita e sem outros custos, a principal teria de economizar **pelo menos 22,23 ms** para caber em 33,33 ms. A identificação das funções vem de outro ensaio, na 0.20.40, antes da ativação de RCpc. As duas primeiras funções da tarefa 0 somaram 647 de 2.874 amostras, cerca de 22,5%. O perfil precisa ser repetido após RCpc. Essas duas mudanças, sozinhas, provavelmente serão insuficientes para alcançar a meta.
+
+#### O que mudou
+
+O [gerador](tools/mobile_logic.py) confere hashes das entradas e os símbolos exportados. Ele escolhe uma versão do laço pelo alinhamento da origem e do destino. Os incrementos preservam o alinhamento durante a iteração. A ordem das operações de memória, inclusive quando há sobreposição, continua a mesma.
+
+- Unidade 426, `F_160b0b6b0`, 262 amostras. Lê quatro bytes a cada 16 bytes e grava os valores em sequência. Trata grupos de quatro e os últimos um a três itens. Duas comparações com sinal foram simplificadas. A compilação confere as instruções do caminho original e do chamador. O teste confere as quatro chamadas internas.
+- Unidade 330, `F_1608c3ca0`, 385 amostras na função inteira. A alteração é local ao laço de 16 bytes. A média anterior de 147,35 bytes por chamada e a ausência de lotes de 512 KiB na 0.20.41 motivaram reduzir o trabalho dentro do laço. Os dados permanecem no executor atual.
+
+O [controle de cada ensaio](android/managed/logic_trial.c) ativa uma única alternativa, exclusivamente durante a execução da tarefa 0. A abertura pelo ícone usa as rotinas de referência. As opções de diagnóstico contam chamadas, itens, chamadas de um a três itens e execuções da alternativa. No ensaio de FPS, esses contadores ficam desligados.
+
+#### Comparação no PC
+
+Foram 1.152 casos da 330 e 1.920 da 426. Em cada caso o [teste ARM64](tools/test_mobile_logic.py) comparou cinco configurações com os objetos de referência da 0.20.42 e um cálculo independente dos bytes esperados. Conferiu também os registradores vivos na saída do laço 330, o estado e a pilha da rotina 426 e, em 144 casos, a sequência de acessos e as barreiras. Os três modos sem contadores da rotina sob teste coincidiram com o código da biblioteca empacotada. O [teste de controle](tools/test_logic_gate.py) completou quatro sequências e confirmou 24 cancelamentos simulados.
+
+Contagem de instruções executadas no emulador, com endereços alinhados. Inclui a seleção da rotina na 0.20.43. Na 330 cobre apenas o trecho entre a decisão de usar o laço local e a próxima leitura do jogo. Na 426 cobre a função inteira.
+
+| Unidade | Itens | 0.20.42 | 0.20.43 referência | 0.20.43 experimento |
+|---|---:|---:|---:|---:|
+| 426 | 1 | 56 | 61 | 52 |
+| 426 | 3 | 72 | 77 | 64 |
+| 426 | 9 | 121 | 126 | 100 |
+| 426 | 64 | 471 | 476 | 339 |
+| 330 | 1 | 16 | 20 | 19 |
+| 330 | 2 | 28 | 32 | 29 |
+| 330 | 9 | 112 | 116 | 99 |
+| 330 | 64 | 772 | 776 | 649 |
+
+A primeira versão do seletor acrescentava nove instruções à referência da 330 e oito à da 426. Preparar a decisão na troca de tarefa reduziu o custo a quatro e cinco, respectivamente. Ainda há regressão de contagem para um e dois itens alinhados na 330 frente à 0.20.42. A contagem de instruções não mede ciclos, esperas de memória ou FPS. A comparação dentro da 0.20.43 inclui o seletor nos dois caminhos. Antes de promover qualquer mudança, comparar a versão sem instrumentação com a 0.20.42 nas mesmas condições.
+
+Para reproduzir no PC com as entradas locais já preparadas, usar `python tools/apk.py --managed --mobile --profiled --probe-present`, `python tools/test_managed.py --check`, `python tools/test_mobile_logic.py --linked`, `python tools/test_logic_gate.py` e `python tools/test_poco_logic.py`.
+
+#### Próxima medição no Poco
+
+1. Confirmar a versão instalada e medir a referência na cena 299, save Normal a 0%, em 1280 × 720. Repetir o perfil da tarefa 0 depois da ativação de RCpc. Guardar a identificação da compilação, temperatura, frequências, RAM e estado térmico.
+2. Testar primeiro `python tools/poco_reuse.py logic426cost` e depois `logic426`, em processos distintos. Repetir com `logic330cost` e `logic330`. Evitar comandos durante as medições. Cada execução compara 360 quadros de referência, 720 da alternativa e mais 360 de referência. A ativação requer RCpc, imagem recente e apresentação pela tarefa 11. Um salto na sequência, perda da imagem, troca de cena ou da tarefa de apresentação cancela o ensaio.
+3. Coletar com o mesmo prefixo `OriJobs.log`, `OriTextures.log`, `OriPerf.log`, `OriNative.log` e, nas execuções sem contadores, `sf.jsonl` de [poco_frames.py](tools/poco_frames.py). Usar `python tools/poco_logic.py PREFIXO PID`. O [analisador](tools/poco_logic.py) separa os tempos de CPU por tarefa dos intervalos apresentados pelo SurfaceFlinger e compara as duas referências. O teste de CPU não emite FPS.
+4. Confirmar um eventual ganho em repetições sob condições térmicas semelhantes e depois no percurso com movimento, salto, aterrissagem e transição. Manter as alternativas desligadas por padrão até essa validação.
+
+#### Compilação para Android
+
+O port atual já produz instruções ARM64. A recompilação das unidades do Unity e de GameAssembly a partir da versão Windows conserva a representação do estado de CPU, as tarefas cooperativas, a interface Win64 e a tradução D3D11 para Vulkan. Mudar as flags de todas as unidades pode alterar o custo de funções específicas, mas mantém essa arquitetura.
+
+Com o projeto editável do Unity, seria possível gerar código específico para Android com [IL2CPP](https://docs.unity3d.com/6000.0/Documentation/Manual/il2cpp-introduction.html) e selecionar [Vulkan no player Android](https://docs.unity3d.com/2022.3/Documentation/Manual/class-PlayerSettingsAndroid.html). Seria preciso também adaptar os plugins nativos, os shaders e a integração com a plataforma. A instalação da Steam contém a versão compilada. Os 30 FPS ainda exigiriam validação física.
+
 ### 0.20.42 · Teste de paralelismo entre as tarefas 0 e 11
 
 O APK 720p do commit `eabc7fd` tem SHA-256 `fc07ba0bab07ce919b794f4c840ec30cdb1698209c014141cff83306abfc6bb6`. A biblioteca DXVK mantém o hash da 0.20.41. As duas versões têm cópias locais verificadas. O modo dual é experimental e fica desligado no ícone do aplicativo.

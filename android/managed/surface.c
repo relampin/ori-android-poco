@@ -12,6 +12,10 @@
 #include <inttypes.h>
 #include <stdlib.h>
 #include "worker_cost.h"
+#ifdef ORI_LOGIC_TRIAL
+#include "logic_trial.h"
+#include "cpu_owner.h"
+#endif
 #ifdef ORI_NATIVE_JOBS
 #include "scheduler.h"
 extern unsigned ori_rcpc_enabled(void);
@@ -205,6 +209,10 @@ void inspect_frame(unsigned number){
     ori_trial_frame(number,level,color);
 #ifdef ORI_NATIVE_JOBS
     ori_schedule_frame(number,level,color,ori_rcpc_enabled());
+#ifdef ORI_LOGIC_TRIAL
+    ori_logic_frame(number,level,color,ori_rcpc_enabled(),
+                    atomic_load_explicit(&ori_cpu_owner,memory_order_relaxed));
+#endif
 #ifdef ORI_DUAL_TRIAL
     extern void ori_dual_frame(unsigned,int,unsigned,unsigned);
     ori_dual_frame(number,level,color,ori_rcpc_enabled());
@@ -284,6 +292,9 @@ void *guest_surface(unsigned width,unsigned height) {
 JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_closeDisplay(JNIEnv *env,jclass cls) {
 #ifdef ORI_NATIVE_JOBS
     ori_schedule_stop();
+#ifdef ORI_LOGIC_TRIAL
+    ori_logic_reset();
+#endif
 #endif
     for(int i=0;i<SCENE_COUNT;i++) if(scene_inputs[i]) {
         munmap((void*)scene_inputs[i],scene_sizes[i]);

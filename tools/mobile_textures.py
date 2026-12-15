@@ -28,8 +28,9 @@ def build(rcpc=False):
     names[names.index(name)]="mobile_caller.o"
     expected=exports(mobile/"code.o")+["ori_bc7","ori_bc7_blocks"]
     if rcpc:
-        import mobile_jobs
-        names[names.index(mobile_jobs.UNIT)]=mobile_jobs.build().name
+        import mobile_logic
+        for unit in mobile_logic.LOOPS:
+            names[names.index(f"chunk_{unit:04}.o")]=mobile_logic.build(unit).name
         import mobile_rcpc as trial
         ref,alt=trial.build()
         names[names.index(trial.UNIT)]=ref.name

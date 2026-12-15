@@ -99,7 +99,9 @@ def with_display(report,native,events):
             live[f]=(bc7,keys)
     if not rcpc or len(set(live.values()))!=1:raise ValueError("Unstable scene, controls or RCpc")
     result={}
-    for label,a,b in (("first",0,120),("trial",120,360),("last",360,480),("all",0,480)):
+    q=report["frames"]//4
+    if not q or q%120 or q*4!=report["frames"]:raise ValueError("Invalid ABBA length")
+    for label,a,b in (("first",0,q),("trial",q,3*q),("last",3*q,4*q),("all",0,4*q)):
         bounds=[f for f in live if start+a<f<start+b]
         if len(bounds)<2:raise ValueError("Not enough display samples for "+label)
         r=parse(events,pid,min(bounds),max(bounds))

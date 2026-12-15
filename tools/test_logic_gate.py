@@ -1,0 +1,98 @@
+"""Exercise the actual logic trial state machine offline on emulated ARM64."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import subprocess
+
+import lief
+from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM
+from unicorn.arm64_const import UC_ARM64_REG_LR, UC_ARM64_REG_SP, UC_ARM64_REG_PC, UC_ARM64_REG_X0
+from boot import FLAGS, SRC
+
+HARNESS=r"""
+#include "logic_trial.c"
+static unsigned choice,detail,logs;
+int strcmp(const char *a,const char *b){
+    while(*a && *a==*b){++a;++b;}
+    return (unsigned char)*a-(unsigned char)*b;
+}
+char *getenv(const char *key){
+    if(!strcmp(key,"ORI_LOGIC"))return choice==330?"logic330":choice==426?"logic426":choice?"other":0;
+    return !strcmp(key,"ORI_WORKER_COST") && detail?"1":0;
+}
+int __android_log_print(int prio,const char *tag,const char *fmt,...){++logs;return 0;}
+#define VERIFY(x) if(!(x))return __LINE__
+unsigned check(unsigned mode){
+    choice=(mode & 1)?426:330;
+    detail=(mode>>1)&1;
+    unsigned reason=mode>>2;
+    uint64_t tag=(13ull<<32)|11;
+    for(unsigned i=0;i<2;++i){
+        unsigned old=choice;
+        choice=i;
+        ori_logic_reset();
+        ori_logic_frame(120,299,120,1,tag);
+        VERIFY(!logs && !ori_logic_selected);
+        choice=old;
+    }
+    ori_logic_reset();
+    ori_logic_frame(120,8,120,1,tag);
+    ori_logic_frame(240,299,240,0,tag);
+    ori_logic_frame(360,299,240,1,tag);
+    ori_logic_frame(480,299,481,1,tag);
+    ori_logic_frame(600,299,600,1,11);
+    ori_logic_frame(720,299,720,1,tag-1);
+    VERIFY(!logs && !ori_logic_selected);
+    unsigned start=840;
+    ori_logic_frame(start,299,start,1,tag);
+    VERIFY(logs==1 && ori_logic_selected==choice && !ori_logic_active);
+    for(unsigned f=1;f<=1440;f++){
+        unsigned fast=f>360 && f<=1080;
+        VERIFY(ori_logic_fast==fast && !ori_logic_active);
+        ori_logic_switch(0);
+        VERIFY(!ori_logic_use(choice==330?426:330,9));
+        VERIFY(!!ori_logic_use(choice,9)==fast);
+        VERIFY(!!ori_logic_use(choice,2)==fast);
+        unsigned expected=detail*(1+(f-1)%120);
+        VERIFY(ori_logic_counts.calls==2*expected && ori_logic_counts.items==11*expected);
+        VERIFY(ori_logic_counts.short_calls==expected && ori_logic_counts.fast_calls==fast*2*expected);
+        ori_logic_switch(2);
+        VERIFY(!ori_logic_use(choice,3));
+        ori_logic_switch(11);
+        VERIFY(!ori_logic_use(choice,2));
+        unsigned frame=start+f;
+        if(f==412 && reason){
+            ori_logic_frame(frame+(reason==1),reason==2?8:299,reason==3?frame-121:frame,
+                            reason!=4,tag+(reason==5?1:reason==6?1ull<<32:0));
+            VERIFY(!ori_logic_selected && !ori_logic_mask && logs==5);
+            break;
+        }
+        ori_logic_frame(frame,299,frame-(f%100),1,tag);
+    }
+    ori_logic_frame(2400,299,2400,1,tag);
+    ori_logic_switch(0);
+    VERIFY(!ori_logic_active && !ori_logic_fast && !ori_logic_selected && logs==(reason?5:14));
+    return 0;
+}
+"""
+
+with TemporaryDirectory() as tmp:
+    path=Path(tmp)/"logic-test"
+    subprocess.run([*FLAGS,"-I",SRC/"managed","-static","-nostdlib",
+                    "-Wl,-e,check","-Wl,--image-base=0x4000000","-x","c","-","-o",path],
+                   input=HARNESS,text=True,check=True)
+    elf=lief.parse(str(path))
+    for mode in range(28):
+        cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
+        cpu.mem_map(0x4000000,0x200000)
+        for seg in elf.segments:
+            if seg.type==lief.ELF.Segment.TYPE.LOAD:
+                cpu.mem_write(seg.virtual_address,bytes(seg.content))
+        stop=0x41ffff0
+        cpu.reg_write(UC_ARM64_REG_X0,mode)
+        cpu.reg_write(UC_ARM64_REG_LR,stop)
+        cpu.reg_write(UC_ARM64_REG_SP,stop-32)
+        cpu.emu_start(elf.get_symbol("check").value,stop,count=1000000)
+        assert cpu.reg_read(UC_ARM64_REG_PC)==stop
+        status=cpu.reg_read(UC_ARM64_REG_X0)
+        assert status==0,(mode,status,HARNESS.splitlines()[status-1])
+    print("28 ARM64 schedules passed, including 4 complete 1440-frame runs and 24 cancellations")
