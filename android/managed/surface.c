@@ -164,6 +164,10 @@ void inspect_frame(unsigned number){
 #ifdef MANAGED_EH
     extern void cpu_cost_frame(unsigned);
     cpu_cost_frame(number);
+#ifdef ORI_RCPC_TRIAL
+    extern void ori_trial_frame(unsigned,int);
+    ori_trial_frame(number,atomic_load_explicit(&requested_level,memory_order_relaxed));
+#endif
 #endif
     uint64_t total=0;
     for(unsigned i=0;i<SCENE_COUNT;i++){

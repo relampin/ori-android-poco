@@ -40,7 +40,7 @@ if "--mobile" in sys.argv:
 if "--optimized" in sys.argv and not managed: raise SystemExit("Requires --managed")
 if managed and "--mobile" in sys.argv:
     import mobile_textures
-    unity_code=mobile_textures.build()
+    unity_code=mobile_textures.build(rcpc="--rcpc-trial" in sys.argv)
 extra_java=[]
 extra_native=[]
 assembly=basis/"assembly/assembly.o"
@@ -68,6 +68,9 @@ if managed:
     extra_native=[source/"surface.c",source/"profile_store.c",source/"android_sound.c","-laaudio","-llog","-DMANAGED_EH","-Wl,--wrap=F_164712800",*["-Wl,--wrap="+f for f in frames]]
     import mobile_continuations
     extra_native.extend(mobile_continuations.build(B))
+    if "--rcpc-trial" in sys.argv:
+        if "--mobile" not in sys.argv:raise SystemExit("RCpc requires the mobile build")
+        extra_native.extend(["-DORI_RCPC_TRIAL",source/"rcpc_trial.c"])
 shaders=LOCAL/"android-ndk-r27d/shader-tools/windows-x86_64"
 with (B/"monitor.h").open("w",encoding="ascii") as f:
     for stage in ("vert","frag"):

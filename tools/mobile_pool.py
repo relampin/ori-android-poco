@@ -5,7 +5,19 @@ def generate(src):
     if hashlib.sha256(src.encode()).hexdigest()!="82f285a95af9ed9b88366ab034f419ade9accfef3d65bf5c2b5a3bfc278f891a":
         raise ValueError("DXVK memory source has changed")
     edits=[
-        ('#include "dxvk_device.h"','#include "dxvk_device.h"\n#include "pool_watch.h"'),
+        ('#include "dxvk_device.h"','#include "dxvk_device.h"\n#include "pool_watch.h"\n#include <cstdlib>\n#include <android/log.h>'),
+        ('VkDeviceSize chunkSize = 32 << 20;', '''const bool smallPool = std::getenv("ORI_POOL16") != nullptr;
+    VkDeviceSize chunkSize = (smallPool ? 16 : 32) << 20;
+    if (!memTypeId) __android_log_print(ANDROID_LOG_INFO, "OriTextures",
+      "Pool chunkMiB=%d", smallPool ? 16 : 32);'''),
+        ('    if (m_vkd->vkAllocateMemory(', '''    if (size >= (32ull << 20) && std::getenv("ORI_LOG_BIG")) {
+      uint64_t stats[4]; oriGpuBytes(stats);
+      __android_log_print(ANDROID_LOG_INFO, "OriTextures",
+        "VkAlloc sizeKiB=%llu type=%u dedicated=%d reservedKiB=%llu usedKiB=%llu",
+        (unsigned long long)(size >> 10), info.memoryTypeIndex, dedAllocInfo != nullptr,
+        (unsigned long long)(stats[0] >> 10), (unsigned long long)(stats[1] >> 10));
+    }
+    if (m_vkd->vkAllocateMemory('''),
         ('type->heap->stats.memoryAllocated += size;', 'type->heap->stats.memoryAllocated += size;\n    ori_pool::add(size);'),
         ('type->heap->stats.memoryAllocated -= memory.memSize;', 'type->heap->stats.memoryAllocated -= memory.memSize;\n    ori_pool::release(memory.memSize);'),
         ('type->heap->stats.memoryUsed += memory.m_length;', '{ type->heap->stats.memoryUsed += memory.m_length; ori_pool::bind(memory.m_length); }'),

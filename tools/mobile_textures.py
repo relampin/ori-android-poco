@@ -4,7 +4,7 @@ from boot import BIN,SRC,FLAGS
 from mobile_unity import mobile,source,digest,low
 from hot_unity import exports
 
-def build():
+def build(rcpc=False):
     checks={
         source/"chunk_0283.c":"f8906326050044f869de309a5b932c86664223b6c31a7021bd804926466f808e",
         source/"chunk_0286.c":"06eb48422fec6fcd9ff4077e9da76f0e19ab6b35f32d80e8e74f0e2df68159b0",
@@ -25,15 +25,24 @@ def build():
     run(*FLAGS,"-fhosted","-fno-strict-aliasing","-fwrapv","-ffp-contract=off",
         "-c",SRC/"managed/mobile_bc7.c","-o","bc7.o")
     names[names.index(name)]="mobile_caller.o"
+    expected=exports(mobile/"code.o")+["ori_bc7","ori_bc7_blocks"]
+    if rcpc:
+        import mobile_rcpc as trial
+        ref,alt=trial.build()
+        names[names.index(trial.UNIT)]=ref.name
+        names.append(alt.name)
+        expected.remove(trial.NAME)
+        expected.extend(["ori_standard_copy","ori_rcpc_copy"])
     (mobile/"textures.rsp").write_text("\n".join([*names,"bc7.o"]))
     run(BIN/"ld.lld.exe","-r","-o","textures.tmp","@textures.rsp")
     tmp=mobile/"textures.tmp"
     undefined=subprocess.check_output([BIN/"llvm-nm.exe","-u",tmp],text=True)
     if "ori_bc7" in undefined or "F_160768840" in undefined:raise RuntimeError("BC7 link incomplete")
-    if sorted(exports(mobile/"code.o")+["ori_bc7","ori_bc7_blocks"])!=exports(tmp):
+    if sorted(expected)!=exports(tmp):
         raise RuntimeError("Unexpected mobile symbols")
-    tmp.replace(mobile/"textures.o")
-    print("BC7 fast path linked with reference fallback and original Unity exports")
-    return mobile/"textures.o"
+    target=mobile/("textures-rcpc.o" if rcpc else "textures.o")
+    tmp.replace(target)
+    print("BC7 fast path linked. Object exports checked.")
+    return target
 
 if __name__=="__main__":build()
