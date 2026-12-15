@@ -1,5 +1,5 @@
-// Built only by --rcpc-trial. A fresh process always starts with the reference.
-// Switch only between frames of a deliberately requested stationary benchmark.
+// Start with the reference on every load. Java opts in on a tested device.
+// Mode 1 is the original ABBA experiment. Mode 2 stays active in level 299.
 #include <android/log.h>
 #include <asm/hwcap.h>
 #include <sys/auxv.h>
@@ -24,7 +24,10 @@ void ori_trial_frame(unsigned frame, int level) {
     if (!initialized) {
         initialized = 1;
         const unsigned supported = !!(getauxval(AT_HWCAP) & HWCAP_LRCPC);
-        run = supported && getenv("ORI_RCPC_BENCH") != NULL;
+        if (supported) {
+            if (getenv("ORI_RCPC_BENCH")) run = 1;
+            else if (getenv("ORI_RCPC_PLAY")) run = 2;
+        }
         __android_log_print(ANDROID_LOG_INFO, "OriNative",
             "CopyTrial supported=%u run=%d", supported, run);
     }
@@ -32,20 +35,25 @@ void ori_trial_frame(unsigned frame, int level) {
     if (level != 299) {
         if (start) {
             atomic_store_explicit(&use_rcpc, 0, memory_order_relaxed);
-            run = 0;
+            start = 0;
+            if (run == 1) run = 0;
             __android_log_print(ANDROID_LOG_INFO,"OriNative","CopyTrial exit frame=%u",frame);
         }
         return;
     }
     if (!start) {
         start = frame;
-        __android_log_print(ANDROID_LOG_INFO,"OriNative",
-            "CopyTrial start=%u on=%u off=%u",start,start+1800,start+3000);
+        if (run == 1)
+            __android_log_print(ANDROID_LOG_INFO,"OriNative",
+                "CopyTrial start=%u on=%u off=%u",start,start+1800,start+3000);
+        else
+            __android_log_print(ANDROID_LOG_INFO,"OriNative",
+                "CopyPlay start=%u on=%u",start,start+1200);
     }
-    // Keep the load, shader compilation and first 1800 frames on the reference.
+    // Keep the expensive transition on the reference for both paths.
     unsigned elapsed = frame - start;
-    if (elapsed < 1800) return;
-    unsigned next = elapsed < 3000;
+    if (elapsed < (run == 1 ? 1800u : 1200u)) return;
+    unsigned next = run == 2 || elapsed < 3000;
     if (next != atomic_load_explicit(&use_rcpc,memory_order_relaxed)) {
         atomic_store_explicit(&use_rcpc,next,memory_order_relaxed);
         __android_log_print(ANDROID_LOG_INFO,"OriNative",

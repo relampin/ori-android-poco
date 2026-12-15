@@ -1,0 +1,63 @@
+"""Run the actual dispatch code on ARM64 with stubbed device feature bits."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import subprocess
+import lief
+from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM
+from unicorn.arm64_const import UC_ARM64_REG_LR, UC_ARM64_REG_SP, UC_ARM64_REG_PC, UC_ARM64_REG_X0
+from boot import FLAGS, SRC
+
+HARNESS = r"""
+#include "rcpc_trial.c"
+static int mode;
+unsigned long getauxval(unsigned long t) {
+    return (mode & 4) && t == AT_HWCAP ? HWCAP_LRCPC : 0;
+}
+char *getenv(const char *key) {
+    if ((mode & 1) && key[9] == 'B') return "1";
+    if ((mode & 2) && key[9] == 'P') return "1";
+    return 0;
+}
+int __android_log_print(int prio, const char *tag, const char *fmt, ...) {return 0;}
+static unsigned result;
+void ori_standard_copy(CPU *c) {result = 0;}
+void ori_rcpc_copy(CPU *c) {result = 1;}
+static unsigned sample(unsigned frame, int level) {
+    result = 2;
+    ori_trial_frame(frame,level);
+    F_1611caa80(0);
+    return result;
+}
+unsigned check(int flags) {
+    mode = flags;
+    unsigned result = 0;
+    unsigned frames[] = {1,100,1299,1300,1899,1900,3099,3100,6000,6001,6100,7300};
+    for (unsigned i=0; i<12; ++i)
+        result |= sample(frames[i], i==0 || i==9 ? 8 : 299) << i;
+    return result;
+}
+"""
+
+with TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    binary = folder/"gate"
+    subprocess.run([*FLAGS,"-I",SRC/"managed","-static","-nostdlib",
+                    "-Wl,-e,check","-Wl,--image-base=0x4000000","-x","c","-","-o",binary],
+                   input=HARNESS,text=True,check=True)
+    elf = lief.parse(str(binary))
+    for mode in range(8):
+        cpu = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+        cpu.mem_map(0x4000000,0x200000)
+        for seg in elf.segments:
+            if seg.type == lief.ELF.Segment.TYPE.LOAD:
+                cpu.mem_write(seg.virtual_address,bytes(seg.content))
+        cpu.reg_write(UC_ARM64_REG_X0,mode)
+        stop = 0x41ffff0
+        cpu.reg_write(UC_ARM64_REG_LR,stop)
+        cpu.reg_write(UC_ARM64_REG_SP,stop-32)
+        cpu.emu_start(elf.get_symbol("check").value,stop,count=20000)
+        assert cpu.reg_read(UC_ARM64_REG_PC) == stop
+        expected = {5:0x60,6:0x9f8,7:0x60}.get(mode,0)
+        actual = cpu.reg_read(UC_ARM64_REG_X0)
+        assert actual == expected,(mode,actual,expected)
+    print("8 feature / mode combinations passed across 12 frame and scene boundaries")
