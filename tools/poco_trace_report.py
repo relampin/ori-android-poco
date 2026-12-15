@@ -26,7 +26,23 @@ def report(exe,trace,pid,tid):
                         AND t.tid={tid} GROUP BY s.cpu ORDER BY s.cpu"""),
         states=query(f"""SELECT s.state,round(sum(s.dur)/1e6,2) AS ms,count(*) AS periods
                          FROM thread_state s JOIN thread t USING(utid)
-                         WHERE t.tid={tid} AND s.dur>0 GROUP BY s.state ORDER BY ms DESC"""),
+                         JOIN process p USING(upid)
+                         WHERE p.pid={pid} AND t.tid={tid} AND s.dur>0 GROUP BY s.state ORDER BY ms DESC"""),
+        # Classify completed sleeps by the thread that made Unity runnable.
+        # The preceding sleep interval is not a measurement of service CPU time.
+        wakeups=query(f"""WITH track as (
+                          SELECT s.state, s.dur, lead(s.state) OVER frame AS successor,
+                                 lead(s.waker_utid) OVER frame AS wake
+                          FROM thread_state s JOIN thread t USING(utid) JOIN process p USING(upid)
+                          WHERE p.pid={pid} AND t.tid={tid} WINDOW frame AS (PARTITION BY t.utid ORDER BY s.ts)
+                         )
+                         SELECT track.state,CASE WHEN pr.name LIKE '/vendor/bin/hw/%' OR pr.name LIKE '/system/bin/%' THEN pr.name
+                                 WHEN pr.pid={pid} THEN w.name ELSE 'other' END as source,count(*) AS periods,
+                                 round(sum(track.dur)/1e6,3) AS total_ms,round(max(track.dur)/1e6,3) AS longest_ms
+                         FROM track LEFT JOIN thread w ON w.utid=track.wake
+                          LEFT JOIN process pr ON w.upid=pr.upid
+                         WHERE track.state IN ('S','D') AND track.successor='R' AND track.dur>0
+                         GROUP BY 1,2 ORDER BY total_ms DESC LIMIT 12"""),
         memory=query(f"""SELECT t.name,round(avg(c.value)/1048576,2) AS mean_mib,
                          round(max(c.value)/1048576,2) AS max_mib
                          FROM counter c JOIN process_counter_track t ON t.id=c.track_id
