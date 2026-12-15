@@ -4,6 +4,73 @@
 
 **O percurso com movimento e saltos no Pântano Tinteiro alcançou 11,15 FPS na 0.20.41 e 11,07 FPS na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 86,13 ms de CPU por quadro nas janelas completas do percurso da 0.20.41. O jogo continua em 720p até atingir a meta durante a partida.
 
+### 0.20.42 · Teste de paralelismo entre as tarefas 0 e 11
+
+O APK 720p do commit `eabc7fd` tem SHA-256 `fc07ba0bab07ce919b794f4c840ec30cdb1698209c014141cff83306abfc6bb6`. A biblioteca DXVK mantém o hash da 0.20.41. As duas versões têm cópias locais verificadas. O modo dual é experimental e fica desligado no ícone do aplicativo.
+
+O [escalonador](android/workers.h) guarda TLS, pilha, registradores, eventos e erro de cada tarefa num único executor. Para sobrepor trabalho sem dar acesso concorrente a essas estruturas, o novo [executor de desenho](android/managed/dual.c) recebe apenas o contexto nativo e os argumentos escalares copiados de Draw, DrawIndexed, DrawInstanced ou DrawIndexedInstanced. Ele não acessa a pilha do jogo. A [ponte gráfica](android/guest_dx.h) espera a conclusão antes de outra chamada D3D, ao voltar à tarefa 11 ou passar a uma terceira tarefa. O retorno original é preservado. A ponte não delega Map, Unmap, gerenciamento de memória, apresentação ou liberação de objetos.
+
+O teste só admite um envio por quadro. A tarefa 11 precisa ter sinalizado um evento ou semáforo que acordou a 0, que ainda deve estar pronta. A ordem normal do escalonador é mantida. O contador de sobreposição mede a interseção em tempo decorrido da chamada nativa com o intervalo em que a 0 tem o controle, até a primeira barreira. Não mede ocupação simultânea dos núcleos. O tempo após o sinal mede CPU do emissor até o fim da fatia ou a apresentação, enquanto a observação está ativa. Ele não prova independência nem cobre todos os mecanismos de sincronização.
+
+**Teste isolado no Poco.** O [ensaio ARM64](tools/test_dual_android.py) executou a troca real de pilhas com sinais programados e uma chamada gráfica simulada que espera confirmação da outra thread. Houve 240 interseções em 240 envios e 481 retomadas da tarefa principal, com os valores esperados de TLS e de erro. Cancelamento por troca de cena e geração e bloqueios por falta de RCpc ou imagem recente passaram. A sincronização forçada torna o teste inadequado para medir FPS.
+
+**Protocolo na partida.** Depois de abrir o save Normal a 0%, manter os controles parados na cena 299. Com RCpc ativo e imagem recente da visita, medir quatro janelas de 120 quadros. Nas duas centrais, permitir o envio a outra thread. Na primeira e na última, registrar as oportunidades em série. A saída do intervalo desativa o teste. Uma mudança da cena, da identidade da tarefa de apresentação, da sequência de quadros ou uma falha do desenho invalida o ensaio.
+
+Para reproduzir, usar `python tools/test_dual_android.py --device` com o jogo fechado e iniciar a versão pelo comando `python tools/poco_reuse.py dual`. Coletar OriNative, OriJobs e OriTextures para o PID desde a abertura e gravar a camada SurfaceView com [poco_frames.py](tools/poco_frames.py). Executar `python tools/poco_dual.py PREFIXO PID --display` com os sufixos `OriNative.log`, `OriJobs.log`, `OriTextures.log` e `sf.jsonl`. Os intervalos externos usam limites Live internos a cada condição, sem misturar comandos ou cenas. As medições do escalonador são de diagnóstico.
+
+#### Resultado no Pântano Tinteiro
+
+**A 0.20.42 deslocou 240 chamadas de desenho para outra thread, mas mediu zero interseções com a tarefa principal.** Mantive o modo dual desligado por padrão. A 0.20.42 ficou instalada e o jogo foi encerrado depois da validação com 8% de bateria.
+
+No PID 20633, a thread 26924 executou o Unity. A tarefa 11 tinha identificador virtual 26935 e a auxiliar OriDraw11 recebeu o TID 4428. A abertura exibiu 32,58 FPS em 69,33 s. O primeiro save Normal a 0% chegou à cena 299 no quadro 5.889. Durante a transição, as amostras em 5.900, 6.000 e 6.100 foram escuras, com pausa da tarefa 11 no quadro 6.126. Em 6.200 havia 546 pontos com cor. Ori apareceu sobre a plataforma antes e depois da comparação.
+
+RCpc entrou em 7.101. O ensaio começou em 7.320 e terminou em 7.800. Os quatro comandos de menu e os 6.626.725 blocos BC7 permaneceram constantes durante a medição. O SurfaceFlinger confirmou os seguintes intervalos em 1280 × 720.
+
+| Condição | Quadros do log | Intervalos | Duração | FPS | Média | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Antes de RCpc | 6.492 a 7.050 | 557 | 56,57 s | 9,85 | 101,55 ms | 124,80 ms |
+| Referência inicial | 7.322 a 7.414 | 91 | 7,98 s | 11,41 | 87,67 ms | 124,46 ms |
+| Desenho em outra thread | 7.460 a 7.644 | 183 | 16,10 s | 11,36 | 88,00 ms | 107,93 ms |
+| Referência final | 7.692 a 7.785 | 92 | 8,01 s | 11,49 | 87,07 ms | 111,67 ms |
+| Depois do ensaio | 7.832 a 8.532 | 699 | 60,57 s | 11,54 | 86,65 ms | 116,13 ms |
+
+Nas janelas completas, o contador do Unity mediu 86,97 ms por quadro em série e 87,18 ms com envio permitido. A thread Android que executa o Unity consumiu 84,79 e 84,52 ms de CPU por quadro, respectivamente. Não há evidência de melhoria. A amostra é curta para concluir que houve regressão. O 1% low foi 3,63 FPS antes de RCpc e 6,39 FPS depois do ensaio. Os demais trechos individuais têm menos de 500 intervalos. Nenhum trecho permite calcular 0,1% low pelo critério de cinco intervalos na cauda.
+
+No minuto com a instrumentação das duas tarefas já desligada, o máximo foi 190,95 ms. Todos os intervalos excederam 33,33 ms. Foram 84,12 ms de CPU por quadro na thread do Unity e 0,124 ms decorridos em Present em 600 quadros completos. RSS mediano de 2.114 MiB. Frequências medianas de CPU das políticas 0, 4 e 7 em 0,6, 1,8 e 1,8 GHz. A bateria ficou entre 43,1 e 43,4 °C na comparação e chegou a 43,7 °C ao final, com estado térmico Android 0. Sem medida de frequência ou tempo da GPU. O aviso final da coleta sobre `/proc/20633` ocorreu depois do intervalo medido, no encerramento do jogo. Não repeti o percurso com movimento nesta versão.
+
+#### O que a ordem dos sinais permite
+
+Nas duas referências somadas, cada tarefa terminou 240 fatias em espera e sinalizou a outra 240 vezes. Os valores abaixo são médias de CPU por quadro. O medidor só conta o sinal se o destinatário já estiver aguardando o evento ou semáforo naquele instante.
+
+| Tarefa na referência | CPU total | CPU do emissor após o sinal | Chamadas de cópia por quadro¹ | Maior cópia¹ |
+| --- | ---: | ---: | ---: | ---: |
+| 0, lógica | 55,566 ms | 55,554 ms | 1.015,5 | 14.548 bytes |
+| 11, renderização | 28,908 ms | 0,220 ms | 2.558,9 | 5.152 bytes |
+
+¹ Contagem na função `F_1611caa80`. A unidade 330 medida na 0.20.41 tem outro laço.
+
+A 0 acordou a 11 cedo na sua fatia. Quando a 11 acordou a 0, já restava pouco trabalho até a próxima fronteira medida. O ensaio aproveitou esse segundo sentido. A 11 cedeu a execução mais cedo nas 240 tentativas e deixou de estar registrada em espera quando a 0 emitiu o sinal seguinte. Por isso, o contador de sinais observados da 0 caiu a zero no tratamento.
+
+O gasto medido dentro das 240 chamadas da auxiliar somou 2,186 ms decorridos, em média 9,11 μs por envio. A variação de CPU da thread auxiliar em `schedstat` foi 22,11 ms, com 20,83 ms na fila do sistema. A janela do contador de CPU é mais ampla e inclui trabalho fora da chamada, como a sincronização. Os tempos na fila do sistema são medidos separadamente. A barreira também encerra a oportunidade se o escalonador escolher uma terceira tarefa. Os contadores não separam essa causa de uma chamada que termina cedo demais ou de uma nova operação gráfica logo após o envio.
+
+Mesmo com sobreposição perfeita, mantendo o custo de cada tarefa e ignorando todos os demais custos, 55,566 ms limitariam este modelo a **18,0 FPS**. A tarefa principal ainda precisaria liberar pelo menos 22,23 ms por quadro, aproximadamente 40% do seu custo. Isso não é um limite físico do aparelho. O próximo candidato é a saída da 0 imediatamente após sinalizar a 11. Antes de executar trabalho do próximo quadro em paralelo, mapear o produtor, o consumidor, o proprietário e a duração de cada buffer. A sinalização por si só não prova que as regiões de memória estão independentes.
+
+#### Cópias com dados privados no aparelho
+
+O [experimento de lotes](tools/poco_streams.py) usa somente as contagens e os volumes médios das referências. Gera duas sequências sintéticas, com 1.015 e 2.559 chamadas de tamanhos quase uniformes em 1.602.277 e 3.797.329 bytes. A [rotina de lote](android/managed/copy_batch.h) verifica os limites, recusa sobreposições e agrupa 64 pedidos por vez. Está vinculada somente ao [teste](tools/test_copy_batch.c). Cada resultado foi comparado byte a byte com a origem. Os dados contíguos, o uso de memcpy nativo, o processo via ADB e a ausência de dependências reais impedem extrapolar os tempos para o jogo.
+
+| Limite de participantes | Mediana 1 | Mediana 2 | Mediana 3 |
+| --- | ---: | ---: | ---: |
+| Duas cópias contíguas, controle | 0,458 ms | 0,398 ms | 0,470 ms |
+| 1 | 0,576 ms | 0,489 ms | 0,587 ms |
+| 2 | 0,934 ms | 0,508 ms | 0,704 ms |
+| 4 | 0,886 ms | 0,504 ms | 1,152 ms |
+| 8 | 1,283 ms | 0,722 ms | 1,336 ms |
+
+Três execuções com 20 medições por configuração, ordem rotativa, uma rodada de aquecimento descartada por execução e bateria entre 43,0 e 43,2 °C. Com limite de oito, entre quatro e seis threads chegaram a consumir trabalho no lote mais distribuído de cada execução. As três medianas pioraram ao passar de um para oito. O resultado orienta a manter essas cópias pequenas em série nos testes seguintes.
+
+Para reproduzir, salvar o JSON do analisador e executar `python tools/poco_streams.py RELATORIO.json --device` com o jogo fechado. Evidências em `build/managed/device-runs/`, arquivos `dual-mock-bb2a2a5d395f.json`, `streams-a8a199c52751.json`, `streams-efacd10a8ed0.json`, `streams-baf6d4a8a458.json` e CSVs correspondentes dos lotes. Prefixo `foreground-242-20633-` para `dual.json`, `sf.jsonl`, `opening-full.json`, `warmup-full.json`, `after-full.json`, `final.csv`, `OriJobs.log`, `OriNative.log`, `OriTextures.log`, `before-schedstat.txt`, `after-schedstat.txt`, `scene.png` e `after-dual.png`. Os testes do PC e a auditoria estão em `build/boot/pc242-*.log` e `build/boot/audit242.log`.
+
 ### 0.20.41 · Escalonamento de trabalho nativo em ARM64
 
 O APK do commit `0236738` tem SHA-256 `e956976f9b640f6ba9d72764b3e18eec8a0af3b591b9c3bc435f337435a0fd17`. Conferi o hash no aparelho após instalar por cima da 0.20.40. A biblioteca DXVK manteve o hash `986962f90eb06fc4292ec4a08ad6b385516cd7760c4ec0e1430db0cb79ad2b31`. Os dois experimentos ficam desligados ao iniciar pelo ícone.
@@ -55,7 +122,7 @@ Na 0.20.41, 100% dos intervalos excederam 33,33 ms e o p99 foi 157,79 ms. As 720
 
 O cenário variou menos de 1% em FPS médio entre as versões, com pior pico e 1% low na 0.20.41. Uma execução por versão com temperaturas diferentes não comprova melhora ou regressão. A medição de movimento não envolve o grupo de cópias. A meta de 30 FPS continua distante. Manter a execução normal com o grupo desativado.
 
-**Próxima investigação.** Medir com RCpc ativo a frequência dos chamadores das cópias pequenas e as dependências entre as tarefas 0 e 11. Procurar lotes independentes em nível de tarefa acima do laço. Disparar uma thread para cada cópia de cerca de 147 bytes agravaria o custo de sincronização. Testar a via BC7 separadamente medindo o tempo de carregamento até a primeira imagem confirmada, com e sem o grupo de oito.
+**Plano registrado na 0.20.41.** Medir com RCpc ativo a frequência dos chamadores das cópias pequenas e as dependências entre as tarefas 0 e 11. Procurar lotes independentes em nível de tarefa acima do laço. Disparar uma thread para cada cópia de cerca de 147 bytes agravaria o custo de sincronização. Testar a via BC7 separadamente medindo o tempo de carregamento até a primeira imagem confirmada, com e sem o grupo de oito.
 
 Evidências locais na pasta `build/managed/device-runs/`, prefixo `foreground-241-31893-`, arquivos `jobs.json`, `route-full.json`, `warmup-sample-full.json`, `sf.jsonl`, `final.csv`, `OriJobs.log`, `OriTextures.log`, `OriNative.log`, `before-schedstat.txt`, `after-schedstat.txt`, `scene.png` e `after-route.png`. Testes e auditoria em `build/boot/pc241-*.log` e `build/boot/audit241.log`.
 

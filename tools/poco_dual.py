@@ -76,10 +76,48 @@ def analyze(jobs,graphics,pid):
     return out
 
 
+def with_display(report,native,events):
+    """Keep SurfaceView intervals strictly within each condition, at unchanged input."""
+    from poco_frames import parse
+    pid=report["pid"]
+    start=report["start"]
+    stop=start+report["frames"]
+    live={}
+    rcpc=False
+    for tid,line in rows(native,pid,"OriNative"):
+        change=re.fullmatch(r"CopyTrial frame=(\d+) rcpc=(\d+)",line)
+        if change and int(change[1])<=stop:
+            if tid!=report["host_tid"]:raise ValueError("Wrong RCpc thread")
+            if start<int(change[1]):raise ValueError("RCpc changed in trial")
+            rcpc=change[2]=="1"
+        if line.startswith("CopyTrial exit frame=") and rcpc and int(line.split("=")[-1])<=stop:
+            raise ValueError("Exited RCpc during trial")
+        match=re.fullmatch(r"Live (\d+) \d+ \d+ (\d+) (\d+) (\d+) \d+",line)
+        if match and start<int(match[1])<stop:
+            f,scene,bc7,keys=map(int,match.groups())
+            if scene!=299:raise ValueError("Wrong scene")
+            live[f]=(bc7,keys)
+    if not rcpc or len(set(live.values()))!=1:raise ValueError("Unstable scene, controls or RCpc")
+    result={}
+    for label,a,b in (("first",0,120),("trial",120,360),("last",360,480),("all",0,480)):
+        bounds=[f for f in live if start+a<f<start+b]
+        if len(bounds)<2:raise ValueError("Not enough display samples for "+label)
+        r=parse(events,pid,min(bounds),max(bounds))
+        if (r["scene"]!=299 or r["tid"]!=report["host_tid"] or r["keys"]!=live[min(bounds)][1]):
+            raise ValueError("Display/guest mismatch")
+        result[label]=r
+    return dict(report,display=result)
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("prefix",type=Path)
     p.add_argument("pid",type=int)
+    p.add_argument("--display",action="store_true",help="Check stable scene and match SurfaceFlinger data from PREFIXsf.jsonl")
     args=p.parse_args()
     def log(tag):return Path(str(args.prefix)+tag+".log").read_text(encoding="utf8")
-    print(json.dumps(analyze(log("OriJobs"),log("OriTextures"),args.pid),indent=2))
+    r=analyze(log("OriJobs"),log("OriTextures"),args.pid)
+    if args.display:
+        events=[json.loads(s) for s in Path(str(args.prefix)+"sf.jsonl").read_text(encoding="utf8").splitlines()]
+        r=with_display(r,log("OriNative"),events)
+    print(json.dumps(r,indent=2))

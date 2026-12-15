@@ -33,6 +33,10 @@ static uint64_t thread_clock_100ns(void){return ns()/100;}
 static void host_delay(uint64_t n){abort();}
 static void sound_pump(CPU *p,int i){abort();}
 static _Atomic unsigned arrived,ack,finished;
+static uint32_t error_dx(unsigned k,unsigned s,void *ctx,const uint64_t *a,void **o){
+    assert(gettid()!=getpid());
+    return 0x80004005u;
+}
 static int main_tid,context;
 static uint32_t native_dx(unsigned k,unsigned s,void *ctx,const uint64_t *a,void **o){
     assert(gettid()!=main_tid && k==5 && s==12 && ctx==&context && !o);
@@ -130,7 +134,21 @@ int main(void){
     dual_frame(361,299,361,1,11,112);
     assert(!dual_mode);
     dual_stop();
-    printf("mock draws=%u overlapping=%u main_resumes=%u TLS=ok cancellation=ok\n",total,overlap,runs);
+    for(unsigned i=1;i<=240;i++)dual_frame(i,299,i,1,11,111);
+    DualDraw err={.kind=5,.slot=14,.context=&context};
+    assert(!dual_submit(&err,error_dx));
+    err.slot=13;
+    assert(dual_submit(&err,error_dx));
+    assert(!dual_submit(&err,error_dx));
+    assert(dual_result()==0x80004005u && !dual_submit(&err,error_dx));
+    dual_frame(241,299,241,1,11,111);
+    assert(!dual_mode);
+    dual_stop();
+    for(unsigned i=1;i<=240;i++)dual_frame(i,299,i,1,11,111);
+    assert(dual_submit(&err,error_dx));
+    dual_stop(); // release must join even with a pending draw
+    assert(!issued && !pending && !started && !dual_mode);
+    printf("mock draws=%u overlapping=%u main_resumes=%u TLS=ok cancellation=ok failed_draw=ok shutdown=ok\n",total,overlap,runs);
 }
 """
 
@@ -148,7 +166,7 @@ def main():
                     "-x","c","-","-llog","-o",binary],input=source,text=True,check=True)
     if args.device:
         out,report,tag=execute(binary)
-        if "mock draws=240 overlapping=240 main_resumes=481 TLS=ok cancellation=ok" not in out:
+        if "mock draws=240 overlapping=240 main_resumes=481 TLS=ok cancellation=ok failed_draw=ok shutdown=ok" not in out:
             raise ValueError(out)
         dest=OUT/"managed/device-runs"/("dual-mock-"+tag+".json")
         dest.parent.mkdir(exist_ok=True,parents=True)

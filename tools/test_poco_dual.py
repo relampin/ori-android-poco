@@ -1,5 +1,6 @@
 import unittest
-from poco_dual import analyze
+from poco_dual import analyze,with_display
+from test_poco_frames import batch
 
 
 def fixture(enabled=True):
@@ -32,6 +33,21 @@ class TestDual(unittest.TestCase):
         r=analyze(*fixture(False),100)
         self.assertEqual(r["trial"]["sent"],0)
         self.assertFalse(r["overlap_in_both_windows"])
+
+    def test_match_surface(self):
+        r=analyze(*fixture(),100)
+        timestamps=[dict(batch(7440,7920,pid=100,keys=4),tid=101)]
+        head="12-15 14:22:45.009 100  101 I OriNative: "
+        native=head+"CopyTrial frame=7301 rcpc=1\n"
+        native+="".join(head+f"Live {f} 1 1 299 5 4 576\n" for f in range(7450,7920,40))
+        report=with_display(r,native,timestamps)
+        self.assertEqual(report["display"]["trial"]["fps"],10)
+        self.assertEqual(report["display"]["trial"]["first"],7570)
+        for payload in (native.replace("rcpc=1","rcpc=0"),native.replace(" 4 576"," 5 576",1),
+                        native.replace(" 299 "," 298 ",1),native.replace("7301","7570"),
+                        native.replace(" 5 4 "," 6 4 ",1),native+head+"CopyTrial exit frame=7840\n"):
+            with self.assertRaises(ValueError):with_display(r,payload,timestamps)
+        with self.assertRaises(ValueError):with_display(r,native,[dict(timestamps[0],tid=103)])
 
     def test_reject_invalid(self):
         a,b=fixture()
