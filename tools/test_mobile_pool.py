@@ -9,9 +9,24 @@ import lief
 memory=(LOCAL/"dxvk-native/src/dxvk/dxvk_memory.h").read_text()
 query=memory[memory.index("    VkDeviceSize oriIdleBytes()"):]
 query=query[:query.index("\n    }")+6]
+from mobile_pool import generate
+generated=generate((LOCAL/"dxvk-native/src/dxvk/dxvk_memory.cpp").read_text(encoding="utf8"))
+policy=generated[generated.index("const bool smallPool ="):generated.index("if (!memTypeId) __android_log_print")]
 fixture=r"""
 #include "pool_watch.h"
 using VkDeviceSize = uint64_t;
+namespace std {
+    static unsigned mask;
+    static const char *getenv(const char* key){
+        unsigned flag=key[4]=='P'?1:(key[7]=='_'?4:2);
+        return mask & flag ? "1" : nullptr;
+    }
+}
+static VkDeviceSize choose(unsigned mask){
+    std::mask=mask;
+    POLICY
+    return chunkSize;
+}
 struct Block {
     struct { uint64_t memSize; } m_memory;
     struct Free {
@@ -35,6 +50,10 @@ struct List {
     }
 };
 extern "C" int test(uint64_t step) {
+    for(unsigned mode=0;mode<8;mode++) {
+        unsigned expected = mode==7 ? 8 : ((mode&1) ? 16 : 32);
+        if(choose(mode)!=(expected<<20)) return 5;
+    }
     Block a={{step},{{0,step},1}};
     Block b={{2*step},{{1,2*step-1},1}};
     Block c={{3*step},{{0,step},2}};
@@ -57,12 +76,12 @@ extern "C" int test(uint64_t step) {
     if(out[0]!=step||out[1]||out[2]!=6*step||out[3]!=5*step)return 4;
     return 0;
 }
-""".replace("QUERY",query)
+""".replace("QUERY",query).replace("POLICY",policy)
 with tempfile.TemporaryDirectory() as temp:
     exe=Path(temp)/"test"
     subprocess.run([BIN/"clang++.exe","--target=aarch64-linux-android28","-std=c++17","-O2","-ffreestanding","-fno-stack-protector","-static","-nostdlib","-mno-outline-atomics","-I",ROOT/"android/dx","-Wl,-e,test","-Wl,--image-base=0x4000000","-x","c++","-","-o",exe],input=fixture,text=True,check=True)
     elf=lief.parse(str(exe))
-    for size in (4096,8<<20,32<<20,1<<31):
+    for size in (4096,8<<20,16<<20,32<<20,1<<31):
         cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         cpu.mem_map(0x4000000,0x100000)
         for seg in elf.segments:

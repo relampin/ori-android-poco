@@ -7,9 +7,11 @@ def generate(src):
     edits=[
         ('#include "dxvk_device.h"','#include "dxvk_device.h"\n#include "pool_watch.h"\n#include <cstdlib>\n#include <android/log.h>'),
         ('VkDeviceSize chunkSize = 32 << 20;', '''const bool smallPool = std::getenv("ORI_POOL16") != nullptr;
-    VkDeviceSize chunkSize = (smallPool ? 16 : 32) << 20;
+    const bool fhdTrial = smallPool && std::getenv("ORI_FHD") && std::getenv("ORI_FHD_POOL8");
+    const int poolMiB = fhdTrial ? 8 : smallPool ? 16 : 32;
+    VkDeviceSize chunkSize = VkDeviceSize(poolMiB) << 20;
     if (!memTypeId) __android_log_print(ANDROID_LOG_INFO, "OriTextures",
-      "Pool chunkMiB=%d", smallPool ? 16 : 32);'''),
+      "Pool chunkMiB=%d", poolMiB);'''),
         ('    if (m_vkd->vkAllocateMemory(', '''    if (size >= (32ull << 20) && std::getenv("ORI_LOG_BIG")) {
       uint64_t stats[4]; oriGpuBytes(stats);
       __android_log_print(ANDROID_LOG_INFO, "OriTextures",

@@ -15,12 +15,12 @@ def start(mode,fullhd=False):
         raise SystemExit("Para iniciar, o aparelho precisa estar desbloqueado.")
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")
     version=version.strip().removeprefix("versionName=")
-    if version not in ("0.20.33","0.20.34") or (fullhd and version!="0.20.34"):
-        raise SystemExit("O teste requer a 0.20.33 ou 0.20.34. Para 1080p use a 0.20.34.")
+    if version not in ("0.20.33","0.20.34","0.20.35") or (fullhd and version!="0.20.35"):
+        raise SystemExit("Para o teste de 1080p com blocos menores use a 0.20.35.")
     if phone("shell",f"pidof {PACKAGE} || true"):
         raise SystemExit("O jogo já está rodando. A execução atual foi preservada.")
     args=["--ez","autocheck","true","--ez","inspectpasses","false","--ez","inspectactor","false"]
-    if fullhd:args+=["--ez","fullhd","true"]
+    if fullhd:args+=["--ez","fullhd","true","--ez","pool8","true"]
     if mode=="compare":
         args+=["--ez","presentbench","true"]
     else:
