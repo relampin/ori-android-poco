@@ -76,7 +76,7 @@ def analyze(jobs,graphics,pid):
     return out
 
 
-def with_display(report,native,events):
+def with_display(report,native,events,*,control_intervals=None):
     """Keep SurfaceView intervals strictly within each condition, at unchanged input."""
     from poco_frames import parse
     pid=report["pid"]
@@ -104,7 +104,8 @@ def with_display(report,native,events):
     for label,a,b in (("first",0,q),("trial",q,3*q),("last",3*q,4*q),("all",0,4*q)):
         bounds=[f for f in live if start+a<f<start+b]
         if len(bounds)<2:raise ValueError("Not enough display samples for "+label)
-        r=parse(events,pid,min(bounds),max(bounds))
+        r=parse(events,pid,min(bounds),max(bounds),
+                intervals_ns=control_intervals if label in ("first","last") else None)
         if (r["scene"]!=299 or r["tid"]!=report["host_tid"] or r["keys"]!=live[min(bounds)][1]):
             raise ValueError("Display/guest mismatch")
         result[label]=r

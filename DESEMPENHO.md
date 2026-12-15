@@ -2,11 +2,11 @@
 
 ## Prioridade atual em 720p
 
-**O percurso com movimento e saltos no Pântano Tinteiro alcançou 11,15 FPS na 0.20.41 e 11,07 FPS na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 86,13 ms de CPU por quadro nas janelas completas do percurso da 0.20.41. O jogo continua em 720p até atingir a meta durante a partida.
+**O percurso com movimento e saltos no Pântano Tinteiro alcançou 11,34 FPS na 0.20.43, 11,15 na 0.20.41 e 11,07 na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 85,02 ms de CPU por quadro nas janelas completas do percurso da 0.20.43, com os experimentos desligados. O jogo continua em 720p até atingir a meta durante a partida.
 
 ### 0.20.43 · Duas rotinas da tarefa principal em 720p
 
-**Estado em 15/12/2026** · APK ARM64 compilado, assinado e verificado no Poco. A rotina 426 completou o diagnóstico de CPU em 720p. A última medição de partida parada sem contadores de tarefas foi de 11,54 FPS na 0.20.42. O APK local da 0.20.43 tem SHA-256 `4f4ad7ad51c959a84f1a57b7988555d4ed0debab1fbdee7369e3e498e15a27f8`. O hash do DXVK coincide com o da 0.20.42, cuja cópia de recuperação também foi verificada.
+**Estado em 15/12/2026** · APK ARM64 compilado, assinado e verificado no Poco. As rotinas 330 e 426 completaram os diagnósticos de CPU em 720p. Após o ensaio da 330, a partida parada sem contadores de tarefas registrou 11,58 FPS. O APK local da 0.20.43 tem SHA-256 `4f4ad7ad51c959a84f1a57b7988555d4ed0debab1fbdee7369e3e498e15a27f8`. O hash do DXVK coincide com o da 0.20.42, cuja cópia de recuperação também foi verificada.
 
 O diagnóstico da 0.20.42 atribuiu 55,566 ms de CPU por quadro à tarefa 0 e 28,908 ms à 11 no mesmo executor. Mesmo com sobreposição perfeita e sem outros custos, a principal teria de economizar **pelo menos 22,23 ms** para caber em 33,33 ms. A identificação das funções vem de outro ensaio, na 0.20.40, antes da ativação de RCpc. As duas primeiras funções da tarefa 0 somaram 647 de 2.874 amostras, cerca de 22,5%. O perfil precisa ser repetido após RCpc. Essas duas mudanças, sozinhas, provavelmente serão insuficientes para alcançar a meta.
 
@@ -39,6 +39,33 @@ Contagem de instruções executadas no emulador, com endereços alinhados. Inclu
 A primeira versão do seletor acrescentava nove instruções à referência da 330 e oito à da 426. Preparar a decisão na troca de tarefa reduziu o custo a quatro e cinco, respectivamente. Ainda há regressão de contagem para um e dois itens alinhados na 330 frente à 0.20.42. A contagem de instruções não mede ciclos, esperas de memória ou FPS. A comparação dentro da 0.20.43 inclui o seletor nos dois caminhos. Antes de promover qualquer mudança, comparar a versão sem instrumentação com a 0.20.42 nas mesmas condições.
 
 Para reproduzir no PC com as entradas locais já preparadas, usar `python tools/apk.py --managed --mobile --profiled --probe-present`, `python tools/test_managed.py --check`, `python tools/test_mobile_logic.py --linked`, `python tools/test_logic_gate.py` e `python tools/test_poco_logic.py`.
+
+#### Por que a rotina 330 continua desligada
+
+**A 330 não melhorou os FPS em 720p.** O PID 26892 mediu a lógica principal. O PID 8021 mediu a apresentação em outro processo, sem o temporizador das tarefas, a amostragem de CPU, os contadores por chamada e as inspeções gráficas. Ambos usaram o APK de `ef7fea9` e o save Normal a 0% no Pântano Tinteiro. Durante a comparação não houve toques nem capturas manuais de tela. A cena 299, os quatro comandos acumulados e os 6.626.725 blocos BC7 ficaram estáveis.
+
+No diagnóstico, o tempo médio da tarefa 0 caiu de 54,058 para 53,048 ms nos 1.440 quadros após o quadro 7.200. A frequência caiu nas janelas de controle finais. As três primeiras janelas da referência e as seis da alternativa tinham leituras da política 7 a 1,9 GHz. Nesse recorte, o tempo passou de **53,156 para 53,048 ms**, uma economia de 0,109 ms ou 0,20%. O desvio padrão das três referências foi 0,706 ms. A comparação com os 55,566 ms da 0.20.42 mistura frequências e instrumentos diferentes.
+
+Das 15.903.658 chamadas da alternativa, 15.211.417 (95,65%) processaram de um a três itens. A média de 147,35 bytes por chamada é influenciada pela minoria de cópias maiores. A contagem disponível não separa os tamanhos de um, dois e três itens.
+
+No teste de tela, o log registrou `details=0`, as doze janelas mantiveram os contadores zerados e o log OriPerf ficou vazio. O Android forneceu os instantes de apresentação da SurfaceView. O aplicativo manteve os registros normais de progresso e apresentação. Os 1.440 quadros foram divididos em 360 de referência, 720 com a alternativa e 360 de referência. O analisador descarta os intervalos de fronteira. Os dois controles foram reunidos a partir dos intervalos individuais, sem incluir a pausa entre eles.
+
+| Trecho da 0.20.43 a 1280 × 720 | Intervalos | Duração | FPS | 1% low | Média | p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Referência antes da 330 | 328 | 28,17 s | 11,645 | — | 85,87 ms | 107,96 ms |
+| 330 ativa | 656 | 56,53 s | 11,604 | 6,20 | 86,18 ms | 107,96 ms |
+| Referência depois da 330 | 327 | 28,25 s | 11,575 | — | 86,39 ms | 107,96 ms |
+| Referência combinada | 655 | 56,42 s | 11,610 | 5,94 | 86,13 ms | 107,96 ms |
+| Partida parada após o ensaio | 701 | 60,52 s | 11,583 | 6,79 | 86,33 ms | 107,98 ms |
+| Movimento e saltos após o ensaio | 779 | 68,69 s | 11,341 | 4,48 | 88,17 ms | 108,02 ms |
+
+Todas as janelas da comparação de FPS tinham amostras da política 7 a 1,8 GHz. A temperatura da bateria variou de 42,8 a 43,1 °C e o estado térmico do Android foi 0. O tempo de CPU da thread do Unity caiu de 84,161 para 83,582 ms por quadro. A diferença de −0,006 FPS ficou entre as variações dos próprios controles. A diferença do 1% low envolve apenas sete intervalos lentos por condição. Nenhum trecho teve 5.000 intervalos para estimar o 0,1% low pelo critério usado.
+
+**Partida após a comparação** · A alternativa desligou no quadro 8.640. Entre 8.723 e 9.425, Ori ficou parado. Entre 9.614 e 10.394, repeti quatro vezes salto, direita, salto e esquerda, com 240 ms por salto, 670 ms por direção e pausas de 3 s. O contador passou de 4 a 20 e Ori ficou visível sobre a plataforma no fim. Todos os 779 intervalos excederam 33,33 ms. O p99 foi 159,55 ms e o pior intervalo foi 365,30 ms. Um recorte mais curto dos mesmos 16 comandos mediu 11,333 FPS. Esse percurso cobre um trecho curto da partida.
+
+Durante o percurso, em 600 quadros completos, a thread do Unity usou 85,02 ms de CPU por quadro e o tempo decorrido em Present foi 0,122 ms. O RSS mediano foi 2.184 MiB. As políticas de CPU 0, 4 e 7 tiveram medianas de 0,48, 1,8 e 1,8 GHz. A bateria ficou em 43,3 °C, estado térmico 0. A frequência e o tempo de GPU por quadro não foram medidos. O tempo em Present não representa toda a renderização.
+
+Evidências locais em `build/managed/device-runs/`, prefixos `foreground-243-26892-` e `foreground-243-8021-`. Conferir `conditions.json`, `OriJobs.log`, `OriPerf.log`, `OriNative.log`, `OriTextures.log`, `sf.jsonl` e, no PID 8021, `idle-full.json`, `route-full.json`, `matched-input-full.json` e `after-route.png`.
 
 #### Resultado no Poco · rotina 426 com contadores
 

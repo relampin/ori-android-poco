@@ -123,10 +123,13 @@ def by_frequency(report,events):
 
 def analyze_display(report,native,events):
     if report["diagnostic"]:raise ValueError("Worker timer active, rerun without cost for FPS")
-    out=with_display(report,native,events)
+    from poco_frames import interval_stats
+    intervals=[]
+    out=with_display(report,native,events,control_intervals=intervals)
     d=out["display"]
     controls=[d[k] for k in ("first","last")]
-    out["reference_fps"]=round(sum(w["intervals"] for w in controls)/sum(w["seconds"] for w in controls),3)
+    out["reference_display"]=interval_stats(intervals)
+    out["reference_fps"]=out["reference_display"]["fps"]
     out["trial_faster_than_both"]=all(d["trial"]["fps"]>w["fps"] for w in controls)
     return out
 

@@ -50,9 +50,14 @@ def percentile(values,q):
 
 
 def distribution(times):
-    if len(times)<2 or any(b<=a for a,b in zip(times,times[1:])):
+    return interval_stats([b-a for a,b in zip(times,times[1:])])
+
+
+def interval_stats(deltas_ns):
+    """Combine measured intervals without bridging gaps between separate runs."""
+    if not deltas_ns or min(deltas_ns)<=0:
         raise ValueError("Insufficient or unordered timestamps")
-    ms=sorted((b-a)/1e6 for a,b in zip(times,times[1:]))
+    ms=sorted(delta/1e6 for delta in deltas_ns)
     stats=dict(intervals=len(ms),seconds=round(sum(ms)/1000,4),fps=round(1000/mean(ms),3),
                mean_ms=round(mean(ms),3),max_ms=round(ms[-1],3),
                above_33ms_percent=round(100*sum(x>1000/30 for x in ms)/len(ms),2))
@@ -64,7 +69,7 @@ def distribution(times):
     return stats
 
 
-def parse(rows,pid,first,last,*,allow_input=False):
+def parse(rows,pid,first,last,*,allow_input=False,intervals_ns=None):
     identity=None
     previous=set()
     gaps=[]
@@ -102,7 +107,9 @@ def parse(rows,pid,first,last,*,allow_input=False):
     stamps=sorted(t for t in seen if start<=t<=end)
     if abs(len(stamps)-(last-first))>max(3,(last-first)*0.02):
         raise ValueError(f"Live and displayed frames disagree {last-first} vs {len(stamps)}")
-    result=distribution(stamps)
+    deltas=[b-a for a,b in zip(stamps,stamps[1:])]
+    result=interval_stats(deltas)
+    if intervals_ns is not None:intervals_ns.extend(deltas)
     result.update(pid=pid,tid=identity[1],scene=live[first][1],keys=live[first][2],
                   first=first,last=last,live_delta=last-first)
     if allow_input:

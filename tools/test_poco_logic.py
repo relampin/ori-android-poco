@@ -84,6 +84,21 @@ class TestLogic(unittest.TestCase):
         events=[dict(batch(7440,8880,pid=100,keys=4),tid=101)]
         out=analyze_display(report,native,events)
         self.assertEqual(out["reference_fps"],10)
+        ref=out["reference_display"]
+        self.assertEqual(ref["intervals"],sum(out["display"][k]["intervals"] for k in ("first","last")))
+        self.assertEqual(ref["intervals"],640)
+        self.assertEqual(ref["max_ms"],100)
+        self.assertEqual(ref["low_1"],10)
+        self.assertIsNone(ref["low_0_1"])
+        # A long interval inside one control must affect the pooled low,
+        # while the entire candidate in between is never counted as a gap.
+        altered=dict(events[0])
+        stamp=1000000000+7500*100000000
+        altered["data"]=altered["data"].replace(f"1 {stamp} 2",f"1 {stamp+70000000} 2")
+        slow=analyze_display(report,native,[altered])
+        self.assertEqual(slow["reference_display"]["max_ms"],170)
+        self.assertEqual(slow["reference_display"]["low_1"],9.091)
+        self.assertEqual(slow["display"]["trial"]["max_ms"],100)
         self.assertFalse(out["trial_faster_than_both"])
         self.assertEqual(out["display"]["trial"]["first"],7810)
         self.assertEqual(out["display"]["last"]["first"],8530)
