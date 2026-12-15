@@ -26,6 +26,10 @@ def report(native,graphics,cost,gpu,pid,first,last):
     seconds=(end-start).total_seconds()
     out=dict(pid=pid,level=level,from_frame=first,to_frame=last,seconds=seconds,
              mean_fps=round((last-first)/seconds,2))
+    # The actor diagnostics are enabled once for the lifetime of the process.
+    # They use readbacks independently of the full render-pass inspection flag.
+    out["actor_probe_enabled"]=bool(re.search(
+        rf"(?:^|\s{pid}\s+\d+ I OriTextures:\s+)Actor(?:Window|Mesh) frame=",graphics,re.M))
     def windows(text,label,key):
         result=[]
         previous=first
@@ -42,7 +46,7 @@ def report(native,graphics,cost,gpu,pid,first,last):
     if groups:
         samples=sum(w["samples"] for w in groups)
         out["samples"]=samples
-        out["inspection_enabled"]=any(w["inspect"] for w in groups)
+        out["inspection_enabled"]=out["actor_probe_enabled"] or any(w["inspect"] for w in groups)
         for field,name in [("presentUs","present_ms"),("outsideUs","outside_ms"),
                            ("presentCpuUs","present_cpu_ms"),("outsideCpuUs","outside_cpu_ms")]:
             out[name]=round(sum(w[field]*w["samples"] for w in groups)/samples/1000,3)

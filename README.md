@@ -1,12 +1,28 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**A 0.20.24 retomou uma partida no Pântano Tinteiro no Poco X6 Pro.** O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. O cenário e a interface aparecem, mas o corpo de Ori continua invisível. O áudio Wwise está desativado.
+**A 0.20.26 mostrou Ori no Pântano Tinteiro no Poco X6 Pro.** O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. Movimento, salto, aterrissagem e pausa responderam ao toque. A média na partida foi de 6,78 FPS com a inspeção do personagem ligada. O áudio Wwise está desativado.
 
 [Retomar no Obsidian](../../obsidian/primeiro/Projetos/Ori/Ori%20-%20Retomada%20do%20port.md) · [Diário de testes](../../obsidian/primeiro/Projetos/Ori/Ori%20-%20Di%C3%A1rio%20de%20testes.md)
 
 Este repositório privado contém o código de compatibilidade, as ferramentas e os testes. As referências ao diretório `build/` e ao Obsidian abrem evidências locais. Os APKs, arquivos de cena e som, bibliotecas compiladas e chaves ficam fora do Git.
 
 ## Desempenho e entrada na partida
+
+### Versões 0.20.25 e 0.20.26 · Geometria do personagem
+
+A 0.20.25 permite inspecionar o modelo com `--ez inspectactor true` ao iniciar a atividade pelo ADB. A [sonda](android/dx/actor_probe.h) identifica a malha pelo hash dos 48.600 índices e distingue o material de jogo pelas variantes do shader. Em cada janela de 200 quadros, ela amostra até quatro desenhos candidatos no contexto imediato. O teste inclui a amplitude dos três primeiros floats do fluxo de vértices e a quantidade de amostras que passaram pelos testes de visibilidade. A ausência de uma medição fica separada de uma cobertura igual a zero. O [relatório](tools/audit_actor.py) pode ser limitado à partida com `--from-frame`. Medir desempenho com essa opção de inspeção desligada.
+
+O primeiro ensaio mostrou 9.016 vértices com a mesma posição na abertura. O buffer tinha passo de 24 bytes e usava a saída de geometria do Direct3D 11. A Mali-G615 informou suporte a `transformFeedback` e ausência de `geometryStreams`. O DXVK solicitava o recurso de múltiplos fluxos mesmo quando só havia o fluxo 0.
+
+A 0.20.26 [ajusta a geração de SPIR-V](tools/mobile_stream0.py) para emitir vértices no fluxo único sem solicitar esse recurso. Ela preserva os offsets, os passos e os índices dos buffers de saída. O teste `tools/dx_check.py --trial --hdr --stream` envia três pontos independentes do jogo para o Poco. Com o mesmo viewport e alvo de cor, o retorno passou de [0 de 18 valores corretos](build/boot/stream225rt.log) para [18 de 18](build/boot/stream226.log). A verificação HDR aprovou 921.600 pixels. A comparação não exige alterações nos arquivos da Steam.
+
+No Poco, a 0.20.25 encerrou durante a transição no [quadro 6.000](build/managed/device-runs/foreground-225-15956-memory.json). A [pilha](build/managed/device-runs/foreground-225-15956-native-summary.log) passou pelo driver Mali em `DxvkBarrierSet::recordCommands`. O material do jogador ainda não tinha sido identificado nessa sessão.
+
+A 0.20.26 mostrou o corpo na [abertura](build/managed/device-runs/foreground-226-22926-opening.png) e em [outra posição da corrida](build/managed/device-runs/foreground-226-22926-opening-motion.png). No primeiro quadro, o [registro de desenho](build/managed/device-runs/foreground-226-22926-OriTextures.log) confirmou a mesma malha, com extensão positiva nos três eixos. O passe `ec17c4fd` teve 1.118 amostras de cobertura. Os relatórios de tempo identificam a inspeção de personagem separadamente.
+
+No processo 22926 do POCO, [Continuar](build/managed/device-runs/foreground-226-22926-save-options.png) reabriu Pântano Tinteiro no primeiro espaço. Houve uma [tela preta durante a transição](build/managed/device-runs/foreground-226-22926-scene299.png), seguida da [partida com Ori e a interface](build/managed/device-runs/foreground-226-22926-player.png). Foram confirmados por toque [salto](build/managed/device-runs/foreground-226-22926-jump-held.png), [aterrissagem](build/managed/device-runs/foreground-226-22926-landed.png), [direita](build/managed/device-runs/foreground-226-22926-right.png), [esquerda](build/managed/device-runs/foreground-226-22926-left.png), [pausa](build/managed/device-runs/foreground-226-22926-pause.png) e [retomada](build/managed/device-runs/foreground-226-22926-resuming.png). A execução foi encerrada manualmente após o teste.
+
+O [relatório de desenho](build/managed/device-runs/foreground-226-22926-OriTextures.actor.json) encontrou o material principal e a malha em 16 amostras a partir do quadro 6.940. Quinze consultas de cobertura retornaram amostras visíveis e uma ficou pendente. O [menu](build/managed/device-runs/foreground-226-22926-menu-perf.json) registrou 11,01 FPS. A [partida](build/managed/device-runs/foreground-226-22926-swamp-perf.json) registrou 6,78 FPS em 60,612 s com a inspeção do personagem ligada. Em 240 quadros completos, a thread principal consumiu 110,81 ms de CPU por quadro fora de Present. A atividade de GPU atribuída ao app foi de 33,16% em 63,315 s. O [pico de alocação Vulkan](build/managed/device-runs/foreground-226-22926-memory.json) chegou a 2.021 MiB. A comparação de desempenho com a 0.20.24 é limitada pela inspeção e pela carga de desenho diferente. A falha no driver não se repetiu nesta execução. Ainda falta avaliar estabilidade, desempenho sem a sonda e progressão além da área inicial.
 
 ### Versão 0.20.24 · Cenas 301 e 299
 

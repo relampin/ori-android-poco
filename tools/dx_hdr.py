@@ -3,6 +3,13 @@ import ctypes as c
 import os
 
 SOURCE=b"""
+struct StreamVertex {float3 a:TEXCOORD0;float3 b:TEXCOORD1;};
+StreamVertex streamVertex(uint i:SV_VertexID){
+    StreamVertex v;
+    v.a=i*8+float3(1,2,3);
+    v.b=i*8+float3(4,5,6);
+    return v;
+}
 struct Vertex {float4 pos:SV_Position;float2 uv:TEXCOORD0;};
 Vertex makeVertex(uint i:SV_VertexID){
     Vertex v;
@@ -42,7 +49,7 @@ def compile_test(header):
               "unbind":SOURCE,"static":SOURCE}
     program=variants[mode]
     lines=["#pragma once","#define CONTROL_"+mode.upper()+" 1"]
-    for entry,profile in (("makeVertex","vs_5_0"),("split","ps_5_0"),("samplePass","ps_5_0")):
+    for entry,profile in (("streamVertex","vs_5_0"),("makeVertex","vs_5_0"),("split","ps_5_0"),("samplePass","ps_5_0")):
         code,err=ptr(),ptr()
         result=compiler(program,len(program),None,None,None,entry.encode(),profile.encode(),0,0,c.byref(code),c.byref(err))
         compiled,reason=blob(code),blob(err)

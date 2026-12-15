@@ -22,7 +22,7 @@ for d in (gen,ROOT/"android"/"dx",src,src/"util",inc,inc/"native",inc/"native/wi
 def obj(p): return build/("_".join(p.relative_to(repo if repo in p.parents else ROOT).parts)+".o")
 def compile_one(p):
     o=obj(p)
-    headers={"dx_guest.cpp":["render_probe.h","pass_inputs.h","full_color.h"],
+    headers={"dx_guest.cpp":["render_probe.h","pass_inputs.h","full_color.h","actor_probe.h"],
              "pixel_probe.cpp":["stage_probe.h","blur_probe.h"]}
     deps=[ROOT/"android/dx"/h for h in headers.get(p.name,[])]
     if p.name=="dx_guest.cpp":deps.append(gen/"dx_forward.inc")
@@ -117,6 +117,8 @@ if "--trial" in sys.argv:
     dx_bind_watch.instrument(src,gen,files,ROOT/"android/dx")
     import mobile_bindings
     mobile_bindings.instrument(src,gen,files,flags)
+    import mobile_stream0
+    mobile_stream0.instrument(src,gen,files,flags)
     import mobile_pool
     original=src/"dxvk/dxvk_memory.cpp"
     trial=gen/"dxvk_mobile_pool.cpp"

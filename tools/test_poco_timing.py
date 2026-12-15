@@ -11,6 +11,12 @@ PresentTiming frame=480 samples=120 presentUs=99000 presentCpuUs=15 outsideUs=85
 cost="CpuCost frame=240 frames=120 eh=322 skipped=3 ehCpuUs=24000 sleeps=2 interrupted=0 sleepUs=12000 requestedUs=10000"
 gpu=[dict(frame=f,pid=100,uid=10330,uptime_ms=f*100,active_ns=f*30_000_000,errors=0) for f in [1,100,400,500]]
 r=report(native,graphics,cost,gpu,100,100,400)
+assert not r["actor_probe_enabled"] and not r["inspection_enabled"]
+probe="12-14 23:59:57.500 100 123 I OriTextures: ActorWindow frame=200 indexed=800"
+with_probe=report(native,graphics+"\n"+probe,cost,gpu,100,100,400)
+assert with_probe["actor_probe_enabled"] and with_probe["inspection_enabled"]
+different=report(native,graphics+"\n"+probe.replace("100 123","101 123"),cost,gpu,100,100,400)
+assert not different["actor_probe_enabled"] and not different["inspection_enabled"]
 assert r["mean_fps"]==10 and r["gpu_work"]["gpu_active_percent"]==30
 assert r["present_ms"]==24 and r["outside_cpu_ms"]==63 and r["samples"]==240
 assert r["eh_cpu_ms_per_frame"]==0.2 and r["eh_skipped"]==3

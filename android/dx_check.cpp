@@ -12,6 +12,9 @@ extern "C" uint32_t native_dx(unsigned,unsigned,void*,const uint64_t*,void**);
 #define CHECK(op) do { HRESULT h=(op); if(FAILED(h)) {printf("error %s %#x\n",#op,(unsigned)h); return 1;} } while(0)
 #ifdef CHECK_HDR
 #include "hdr_check.h"
+#ifdef CHECK_STREAM
+#include "stream_check.h"
+#endif
 #endif
 int main() {
     setbuf(stdout,nullptr);
@@ -56,6 +59,13 @@ int main() {
         printf("RGBA%u: %u/2048\n",k,count);
         if(count!=2048) return 2;
     }
+#ifdef CHECK_STREAM
+    D3D11_VIEWPORT viewport{0,0,64,32,0,1};
+    ctx->RSSetViewports(1,&viewport);
+    ctx->OMSetRenderTargets(1,&rtv,nullptr);
+    if(int rc=checkStream(dev,ctx))return rc;
+    ctx->OMSetRenderTargets(0,nullptr,nullptr);
+#endif
     cpu->Release(); rtv->Release(); tex->Release();
 #ifdef CHECK_SURFACE
     IDXGIFactory1 *factory=nullptr;

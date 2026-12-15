@@ -171,6 +171,7 @@ static thread_local PresentTiming timing;
 // for the actual screen or issue a second draw.
 static thread_local unsigned activeGuestQueries;
 #include "pass_inputs.h"
+#include "actor_probe.h"
 static thread_local unsigned discardCalls,retainedViews;
 static bool finalTarget(ID3D11DeviceContext *ctx,FrameRef<ID3D11Texture2D>& image){
     if(!pass.screenId || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return false;
@@ -295,6 +296,7 @@ static void sampleBoundTarget(ID3D11DeviceContext *ctx){
 }
 static void sampleBackBuffer(IDXGISwapChain *sc){
     unsigned n=pass.frame;
+    actorInterval(n);
     const bool inspect=passInputEnabled();
     if(pass.enabled()){
         if(inspect){
@@ -527,6 +529,21 @@ extern "C" __attribute__((visibility("default"))) uint32_t native_dx(
             }
             if(slot==27)activeGuestQueries++;
             if(slot==28 && activeGuestQueries)activeGuestQueries--;
+        }
+        if(actorEnabled()){
+            const bool device=kind==4 || kind==6, context=kind==5 || kind==7;
+            if((device && (slot==3 || slot==11 || slot==12 || slot==14 || slot==18)) || (context && slot==14)){
+                auto hr=forward_dx(kind,slot,native,a);
+                if(device && slot==14 && !FAILED(HRESULT(hr)))actor.created++;
+                if(FAILED(HRESULT(hr)) && ++actor.failures<=3)
+                    __android_log_print(ANDROID_LOG_INFO,"OriTextures","ActorCall frame=%u kind=%u slot=%u hr=%x",pass.frame,kind,slot,hr);
+                return hr;
+            }
+            unsigned vs=0,ps=0;
+            if(context && slot>=12 && slot<=42 && actorCandidate(static_cast<ID3D11DeviceContext*>(native),slot,unsigned(a[1]),vs,ps)){
+                if(pass.enabled()){pass.draws++;pass.passDraws++;}
+                return actorDraw(kind,slot,native,a,vs,ps);
+            }
         }
         if((kind==5 || kind==7) && pass.enabled()){
             if(slot==33 || slot==34 || slot==110){

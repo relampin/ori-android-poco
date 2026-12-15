@@ -30,6 +30,22 @@ template<typename T> struct Ref {
 #include "stage_probe.h"
 }
 
+
+extern "C" void oriActorKeys(ID3D11DeviceContext *ctx,unsigned *vs,unsigned *ps) noexcept {
+    try {
+        Ref<ID3D11PixelShader> pixel;
+        Ref<ID3D11VertexShader> vertex;
+        ctx->PSGetShader(&pixel.p,nullptr,nullptr);
+        ctx->VSGetShader(&vertex.p,nullptr,nullptr);
+        auto p=dynamic_cast<dxvk::D3D11PixelShader*>(pixel.p);
+        auto v=dynamic_cast<dxvk::D3D11VertexShader*>(vertex.p);
+        if(p && p->GetCommonShader()->GetShader()!=nullptr)
+            *ps=p->GetCommonShader()->GetShader()->getShaderKey().sha1().dword(0);
+        if(v && v->GetCommonShader()->GetShader()!=nullptr)
+            *vs=v->GetCommonShader()->GetShader()->getShaderKey().sha1().dword(0);
+    } catch(...) {}
+}
+
 extern "C" unsigned oriInspectPixelShader(ID3D11DeviceContext *ctx, ID3D11Texture2D *dest,
                                      unsigned frame,unsigned target,unsigned draw) noexcept {
     try{

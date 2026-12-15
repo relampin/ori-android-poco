@@ -8,6 +8,10 @@ exe=build/"dxcheck"
 lib=(build/"trial" if "--trial" in sys.argv else build)/"libdxandroid.so"
 args=[BIN/"clang++.exe","--target=aarch64-linux-android28","-std=c++17","-DDXVK_NATIVE","-DNOMINMAX","-DDXVK_PLATFORM_LINUX","-Wno-ignored-attributes","-static-libstdc++"]
 hdr="--hdr" in sys.argv
+stream="--stream" in sys.argv
+if stream:
+    if not hdr:raise SystemExit("Use --trial --hdr --stream")
+    args.append("-DCHECK_STREAM")
 if hdr:
     if "--trial" not in sys.argv or "--rgba" in sys.argv:raise SystemExit("Use --trial --hdr")
     from dx_hdr import compile_test
@@ -30,12 +34,14 @@ try:
     try:
         data=phone("shell","cd",folder,"&&","DXVK_LOG_PATH=none",*(["ORI_DX_RGBA_TEST=1"] if "--rgba" in sys.argv else []),"DXVK_STATE_CACHE=0","LD_LIBRARY_PATH="+folder,"timeout","30","./dxcheck","2>&1")
     except subprocess.CalledProcessError as e:
+        if stream:(lib.parent/"stream-readback.txt").write_text(str(e.stdout)+"\n"+str(e.stderr),encoding="utf8")
         print(e.stdout,e.stderr)
         raise SystemExit(e.returncode)
     print(data)
     if "D3D11 readback passed" not in data: raise SystemExit("Incomplete probe")
     if hdr and "HDR chain: 921600/921600" not in data:raise SystemExit("Missing HDR comparison")
-    (lib.parent/("hdr-readback.txt" if hdr else "readback.txt")).write_text(data+"\n",encoding="utf8")
+    if stream and "Stream 0: 18/18 correct" not in data:raise SystemExit("Missing stream comparison")
+    (lib.parent/("stream-readback.txt" if stream else "hdr-readback.txt" if hdr else "readback.txt")).write_text(data+"\n",encoding="utf8")
 finally:
     phone("shell","rm","-f",folder+"/dxcheck",folder+"/libdxandroid.so")
     phone("shell","rmdir",folder)
