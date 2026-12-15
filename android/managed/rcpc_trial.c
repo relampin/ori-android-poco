@@ -18,7 +18,7 @@ void F_1611caa80(CPU *c) {
         ori_standard_copy(c);
 }
 
-void ori_trial_frame(unsigned frame, int level) {
+void ori_trial_frame(unsigned frame, int level, unsigned last_color) {
     static int initialized, run;
     static unsigned start;
     if (!initialized) {
@@ -48,11 +48,17 @@ void ori_trial_frame(unsigned frame, int level) {
                 "CopyTrial start=%u on=%u off=%u",start,start+1800,start+3000);
         else
             __android_log_print(ANDROID_LOG_INFO,"OriNative",
-                "CopyPlay start=%u on=%u",start,start+1200);
+                "CopyPlay start=%u earliest=%u",start,start+1200);
     }
     // Keep the expensive transition on the reference for both paths.
     unsigned elapsed = frame - start;
     if (elapsed < (run == 1 ? 1800u : 1200u)) return;
+    if (run == 2) {
+        if (atomic_load_explicit(&use_rcpc,memory_order_relaxed)) return;
+        // Require a positive sample requested after the warm-up, in this visit.
+        if (last_color < start + 1200u || last_color > frame) return;
+        __android_log_print(ANDROID_LOG_INFO,"OriNative","CopyPlay color=%u",last_color);
+    }
     unsigned next = run == 2 || elapsed < 3000;
     if (next != atomic_load_explicit(&use_rcpc,memory_order_relaxed)) {
         atomic_store_explicit(&use_rcpc,next,memory_order_relaxed);

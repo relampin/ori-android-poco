@@ -24,7 +24,9 @@ void ori_standard_copy(CPU *c) {result = 0;}
 void ori_rcpc_copy(CPU *c) {result = 1;}
 static unsigned sample(unsigned frame, int level) {
     result = 2;
-    ori_trial_frame(frame,level);
+    unsigned color = frame == 1899 ? 1299 : frame == 1900 ? 1900 :
+                     frame == 7300 ? 1900 : 0;
+    ori_trial_frame(frame,level,color);
     F_1611caa80(0);
     return result;
 }
@@ -57,7 +59,7 @@ with TemporaryDirectory() as tmp:
         cpu.reg_write(UC_ARM64_REG_SP,stop-32)
         cpu.emu_start(elf.get_symbol("check").value,stop,count=20000)
         assert cpu.reg_read(UC_ARM64_REG_PC) == stop
-        expected = {5:0x60,6:0x9f8,7:0x60}.get(mode,0)
+        expected = {5:0x60,6:0x1e0,7:0x60}.get(mode,0)
         actual = cpu.reg_read(UC_ARM64_REG_X0)
         assert actual == expected,(mode,actual,expected)
     print("8 feature / mode combinations passed across 12 frame and scene boundaries")

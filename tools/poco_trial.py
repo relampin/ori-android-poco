@@ -38,15 +38,23 @@ def windows(native,first_visible,level=299):
 
 
 def play_window(native,first_visible,level=299):
-    start=re.findall(r"CopyPlay start=(\d+) on=(\d+)",native)
+    start=re.findall(r"CopyPlay start=(\d+) (on|earliest)=(\d+)",native)
     if len(start)!=1 or "CopyTrial supported=1 run=2" not in native:
         raise ValueError("Missing play mode or repeated entry")
-    origin,on=map(int,start[0])
-    if on-origin!=1200 or first_visible<origin:
+    origin,kind,minimum=start[0]
+    origin,minimum=int(origin),int(minimum)
+    if minimum-origin!=1200 or first_visible<origin:
         raise ValueError("Invalid scene boundary")
     switches=re.findall(r"CopyTrial frame=(\d+) rcpc=(\d+)",native)
-    if not switches or switches[0]!=(str(on),"1"):
+    if not switches or switches[0][1]!="1":
         raise ValueError("Missing play switch")
+    on=int(switches[0][0])
+    if kind=="on" and on!=minimum:
+        raise ValueError("Unexpected switch")
+    if kind=="earliest":
+        colors=re.findall(r"CopyPlay color=(\d+)",native)
+        if len(colors)!=1 or not minimum<=int(colors[0])<=on:
+            raise ValueError("Missing color confirmation")
     lo=max(on+40,first_visible+40)
     hi=lo+600
     if any(int(f)<=hi for f,_ in switches[1:]) or any(
@@ -69,6 +77,7 @@ def analyze(path,pid,version,first_visible,commit,play=False):
     native=read("OriNative.log")
     graphics=read("OriTextures.log")
     cost=read("OriUnwind.log")
+    if "PresentProbe " in graphics:raise ValueError("Disable the presentation probe during benchmarking")
     sf=[json.loads(s) for s in read("sf.jsonl").splitlines()]
     if (path/(base+"OriPerf.log")).exists() and "enabled=1" in read("OriPerf.log"):
         raise ValueError("Disable CPU sampling during benchmarking")

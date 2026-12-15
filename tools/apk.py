@@ -13,7 +13,7 @@ dx=OUT/"dx-android"
 if managed:
     if B!=OUT/"coverage": raise SystemExit("Use ORI_COVERAGE=1")
     B=OUT/"managed/apk"
-    dx=dx/"trial"
+    dx=dx/("probe-present" if "--probe-present" in sys.argv else "trial")
 classes=B/"classes"
 classes.mkdir(parents=True,exist_ok=True)
 version=parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]

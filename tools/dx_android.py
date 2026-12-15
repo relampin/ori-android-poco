@@ -130,6 +130,18 @@ if "--trial" in sys.argv:
     files.remove(original)
     files.add(trial)
     flags.extend(["-I",str(original.parent)])
+if "--probe-present" in sys.argv:
+    if "--trial" not in sys.argv or "--small" in sys.argv:
+        raise SystemExit("Use --trial --probe-present")
+    import mobile_present_probe
+    original=src/"d3d11/d3d11_swapchain.cpp"
+    trial=gen/"d3d11_present_probe.cpp"
+    data=mobile_present_probe.generate(original.read_text(encoding="utf8"))
+    if not trial.exists() or trial.read_text(encoding="utf8")!=data:
+        trial.write_text(data,encoding="utf8")
+    files.remove(original)
+    files.add(trial)
+    flags.extend(["-I",str(original.parent)])
 with ThreadPoolExecutor(max_workers=4) as pool:
     list(pool.map(shader,shaders))
     if "--small" in sys.argv:
@@ -139,8 +151,9 @@ with ThreadPoolExecutor(max_workers=4) as pool:
     if not all(ok): raise SystemExit(1)
 if "--small" in sys.argv: raise SystemExit(0)
 target=build/"trial" if "--trial" in sys.argv else build
+if "--probe-present" in sys.argv:target=build/"probe-present"
 target.mkdir(exist_ok=True)
 link=[BIN/"clang++.exe","--target=aarch64-linux-android28","-static-libstdc++","-Wl,-z,max-page-size=16384","-Wl,--no-undefined","-Wl,--gc-sections","-Wl,--strip-all"]
-rsp=build/"objects.rsp"
+rsp=(target if "--probe-present" in sys.argv else build)/"objects.rsp"
 rsp.write_text("\n".join('"'+obj(p).as_posix()+'"' for p in sorted(files)))
 subprocess.run([*link,"-shared","-Wl,-soname,libdxandroid.so","@"+str(rsp),"-lvulkan","-llog","-landroid","-lz","-o",target/"libdxandroid.so"],check=True)

@@ -18,8 +18,12 @@ def main():
     release=tuple(map(int,version.split(".")))
     apk=OUT/f"Ori-Diagnostico-{version}.apk"
     subprocess.run(["java","-jar",LOCAL/"android-15/lib/apksigner.jar","verify",apk],check=True)
+    dx="trial"
+    if "--probe-present" in sys.argv:
+        dx="probe-present"
+        sys.argv.remove("--probe-present")
     expected={"lib/arm64-v8a/libboot.so":OUT/"managed/apk/libunityboot.so",
-              "lib/arm64-v8a/libdxandroid.so":OUT/"dx-android/trial/libdxandroid.so"}
+              "lib/arm64-v8a/libdxandroid.so":OUT/"dx-android"/dx/"libdxandroid.so"}
     with zipfile.ZipFile(apk) as z:
         with z.open("classes.dex") as code:
             if sha(code)!=digest(OUT/"managed/apk/classes.dex"):

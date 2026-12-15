@@ -133,6 +133,11 @@ void engine_categories(const uint8_t *buf,unsigned size){
 }
 static ANativeWindow *screen;
 static _Atomic unsigned sample_state, preview_enabled;
+#ifdef ORI_RCPC_TRIAL
+// Record the frame at PixelCopy request time. A delayed callback from the
+// preceding scene must not arm the copy switch during a later transition.
+static _Atomic unsigned pending_preview, last_color;
+#endif
 extern void oriGpuBytes(uint64_t *);
 extern uint64_t oriCachedShaderBytes(void);
 JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_enablePreview(JNIEnv *env,jclass cls){
@@ -165,8 +170,9 @@ void inspect_frame(unsigned number){
     extern void cpu_cost_frame(unsigned);
     cpu_cost_frame(number);
 #ifdef ORI_RCPC_TRIAL
-    extern void ori_trial_frame(unsigned,int);
-    ori_trial_frame(number,atomic_load_explicit(&requested_level,memory_order_relaxed));
+    extern void ori_trial_frame(unsigned,int,unsigned);
+    ori_trial_frame(number,atomic_load_explicit(&requested_level,memory_order_relaxed),
+                    atomic_load_explicit(&last_color,memory_order_relaxed));
 #endif
 #endif
     uint64_t total=0;
@@ -195,9 +201,16 @@ void inspect_frame(unsigned number){
     for(int i=0;i<100 && atomic_load(&sample_state)==1;i++) usleep(10000);
 }
 JNIEXPORT jboolean JNICALL Java_com_poiopro_orinative_MainActivity_previewReady(JNIEnv *env,jclass cls){
-    return atomic_load(&sample_state)==1;
+    if (atomic_load(&sample_state)!=1) return JNI_FALSE;
+#ifdef ORI_RCPC_TRIAL
+    atomic_store(&pending_preview,(unsigned)atomic_load(&progress));
+#endif
+    return JNI_TRUE;
 }
 JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_previewDone(JNIEnv *env,jclass cls,jboolean hasColor){
+#ifdef ORI_RCPC_TRIAL
+    atomic_store(&last_color,hasColor ? atomic_load(&pending_preview) : 0);
+#endif
     if(hasColor)atomic_store(&preview_enabled,2);
     atomic_store(&sample_state,2);
 }
