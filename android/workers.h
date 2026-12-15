@@ -24,6 +24,8 @@ static WorkerSpace workspaces[MAX_WORKERS];
 unsigned worker_count,worker_runs,worker_switches;
 #if defined(POCO_SCENE) && defined(AK_OFFLINE)
 #include "managed/worker_cost.h"
+#include "managed/cpu_owner.h"
+_Atomic unsigned long long ori_cpu_owner;
 _Static_assert(MAX_WORKERS+1<=WORKER_SLOTS,"worker meter slot count");
 static WorkerCost worker_meter;
 void ori_worker_frame(unsigned frame,int level,unsigned color,WorkerCostSink emit){
@@ -113,6 +115,7 @@ again:
         // later on a resumed stack, so do not charge anything on return.
         if(__builtin_expect(worker_meter.active,0))
             worker_cost_switch(&worker_meter,active_worker,old->tid,thread_clock_100ns);
+        publish_cpu_owner(id,next->tid);
 #endif
         active_worker=id;
         state.host.tid=next->tid;

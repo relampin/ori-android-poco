@@ -10,7 +10,27 @@ from build import CC, OUT, ROOT
 
 FIXTURE = r"""
 #include "managed/cpu_cost.h"
+#include <signal.h>
+#include <pthread.h>
+#include <errno.h>
+static uintptr_t stall_base=0x4000000,stall_limit=4096;
+static pthread_t stall_thread;
+#include "managed/cpu_samples.h"
+_Atomic unsigned long long ori_cpu_owner;
 int test(uint64_t tick){
+    publish_cpu_owner(0,3922);
+    cpu_record_pc(stall_base+4);
+    publish_cpu_owner(11,3933);
+    cpu_record_pc(stall_base+stall_limit);
+    publish_cpu_owner(11,4029);
+    cpu_record_pc(stall_base+12);
+    if(sample_count!=3 || sample_pc[0]!=4 || sample_pc[1] || sample_pc[2]!=12)return 100;
+    if(sample_owner[0]!=((uint64_t)3922<<32) ||
+       sample_owner[1]!=(((uint64_t)3933<<32)|11) ||
+       sample_owner[2]!=(((uint64_t)4029<<32)|11))return 101;
+    sample_count=ORI_CPU_SLOTS;
+    cpu_record_pc(stall_base+100);
+    if(sample_count!=ORI_CPU_SLOTS+1 || sample_pc[0]!=4 || sample_owner[0]!=((uint64_t)3922<<32))return 102;
     CpuCost c={0}, out={0};
     ThrowStart t={tick,2,1};
     cost_resume(&c,&t,tick+240,2,1);
@@ -59,7 +79,7 @@ def main():
         cpu.emu_start(image.entrypoint, stop, count=10000)
         assert cpu.reg_read(UC_ARM64_REG_PC) == stop
         assert cpu.reg_read(UC_ARM64_REG_X0) == 0
-    print("ARM64 CPU cost windows, skipped catches, interrupted sleeps and host variants passed")
+    print("ARM64 owner tags, recycled workers, CPU cost windows, skipped catches, interrupted sleeps and host variants passed")
 
 if __name__ == "__main__":
     main()

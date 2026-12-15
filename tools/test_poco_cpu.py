@@ -1,6 +1,6 @@
 """Only contiguous completed samples from the chosen run belong to a CPU window."""
 import unittest
-from poco_cpu import parse
+from poco_cpu import parse,worker_functions
 
 def raw(*events):
     lines = ["CpuTimer tid=77 enabled=1 error=0", *events]
@@ -19,6 +19,25 @@ class SampleLog(unittest.TestCase):
         self.assertEqual(parse(log,123,1,91),([0,0xabcdef,0xfffffff0,5],[(31,60),(61,90)],2))
         with self.assertRaises(ValueError):parse(log,44,1,91)
         with self.assertRaises(ValueError):parse(log,123,32,89)
+
+    def test_sample_identity(self):
+        log=raw("CpuOwners seq=4 from=61 to=90 ids=100000000,20000000b,30000000b,100000000,",
+                "CpuPc seq=4 from=61 to=90 pc=1000,1000,0,1004,",
+                "CpuEnd from=61 to=90 captured=4 lost=0")
+        owners=[]
+        samples,_,_=parse(log,123,61,90,owners=owners)
+        self.assertEqual(owners,["0/1","11/2","11/3","0/1"])
+        result=worker_functions(samples,owners,{4096:"run+0",4100:"run+4"})
+        self.assertEqual(result["0/1"],dict(samples=2,top_functions=[("run",2)]))
+        self.assertEqual(result["11/3"]["top_functions"],[("external",1)])
+        self.assertEqual(result["11/2"]["samples"],1)
+        for a,b in (("100000000,",""),("100000000,","0,"),("CpuOwners seq=4","CpuOwners seq=5"),
+                    ("20000000b","200000029"),("CpuOwners","Unknown"),("20000000b","20000000g"),
+                    ("77 I OriPerf: CpuPc","78 I OriPerf: CpuPc")):
+            with self.subTest(a=a,b=b),self.assertRaises(ValueError):
+                parse(log.replace(a,b),123,61,90,owners=[])
+        with self.assertRaises(ValueError):
+            parse(log+"\n"+log.splitlines()[1],123,61,90,owners=[])
 
     def test_incomplete(self):
         base=raw("CpuPc seq=3 from=61 to=90 pc=1000,1004,",

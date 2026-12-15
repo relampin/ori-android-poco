@@ -6,11 +6,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <android/log.h>
+#include "cpu_owner.h"
 #define ORI_CPU_COOKIE 0x43505531
 #define ORI_CPU_SLOTS 4096u
 static timer_t sample_timer;
 static int sample_live;
 static _Atomic unsigned sample_count, sample_pc[ORI_CPU_SLOTS];
+static _Atomic unsigned long long sample_owner[ORI_CPU_SLOTS];
 static unsigned sample_first_frame, sample_sequence;
 
 static inline int cpu_timer_signal(const siginfo_t *info){
@@ -20,9 +22,12 @@ static void cpu_record_pc(uintptr_t pc){
     unsigned i=atomic_load_explicit(&sample_count,memory_order_relaxed);
     uintptr_t offset=pc-stall_base;
     // Outside libboot, keep the sample in the denominator without recording a pointer.
-    if(i<ORI_CPU_SLOTS)
+    if(i<ORI_CPU_SLOTS){
+        atomic_store_explicit(&sample_owner[i],atomic_load_explicit(&ori_cpu_owner,memory_order_relaxed),
+                              memory_order_relaxed);
         atomic_store_explicit(&sample_pc[i],offset<stall_limit && offset<=UINT32_MAX ?
                               (unsigned)offset : 0,memory_order_relaxed);
+    }
     atomic_store_explicit(&sample_count,i+1,memory_order_release);
 }
 static void cpu_samples_start(void){
@@ -54,12 +59,18 @@ static void cpu_samples_frame(unsigned frame){
     unsigned n=total<ORI_CPU_SLOTS?total:ORI_CPU_SLOTS;
     for(unsigned i=0;i<n;i+=96){
         unsigned end=i+96<n?i+96:n;
-        char buf[96*9+1];
-        unsigned pos=0;
-        for(unsigned j=i;j<end;j++)
+        char buf[96*9+1],owners[96*17+1];
+        unsigned pos=0,ids=0;
+        for(unsigned j=i;j<end;j++){
             pos+=snprintf(buf+pos,sizeof(buf)-pos,"%x,",atomic_load_explicit(&sample_pc[j],memory_order_relaxed));
+            ids+=snprintf(owners+ids,sizeof(owners)-ids,"%llx,",
+                          atomic_load_explicit(&sample_owner[j],memory_order_relaxed));
+        }
+        ++sample_sequence;
         __android_log_print(ANDROID_LOG_INFO,"OriPerf",
-            "CpuPc seq=%u from=%u to=%u pc=%s",++sample_sequence,sample_first_frame,frame,buf);
+            "CpuOwners seq=%u from=%u to=%u ids=%s",sample_sequence,sample_first_frame,frame,owners);
+        __android_log_print(ANDROID_LOG_INFO,"OriPerf",
+            "CpuPc seq=%u from=%u to=%u pc=%s",sample_sequence,sample_first_frame,frame,buf);
     }
     unsigned used=atomic_exchange_explicit(&sample_count,0,memory_order_acq_rel);
     __android_log_print(ANDROID_LOG_INFO,"OriPerf","CpuEnd from=%u to=%u captured=%u lost=%u",
