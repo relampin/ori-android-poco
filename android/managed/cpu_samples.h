@@ -9,6 +9,10 @@
 #include "cpu_owner.h"
 #define ORI_CPU_COOKIE 0x43505531
 #define ORI_CPU_SLOTS 4096u
+// The device truncated log messages at byte 1023. Reserve 96 bytes for
+// the packet header, even with three 10-digit unsigned fields.
+enum { ORI_CPU_PACKET=48 };
+_Static_assert(96 + 17*ORI_CPU_PACKET <= 1023, "CPU log packet may truncate");
 static timer_t sample_timer;
 static int sample_live;
 static _Atomic unsigned sample_count, sample_pc[ORI_CPU_SLOTS];
@@ -57,9 +61,9 @@ static void cpu_samples_frame(unsigned frame){
     if(!sample_live || frame%30 || !pthread_equal(pthread_self(),stall_thread))return;
     unsigned total=atomic_load_explicit(&sample_count,memory_order_acquire);
     unsigned n=total<ORI_CPU_SLOTS?total:ORI_CPU_SLOTS;
-    for(unsigned i=0;i<n;i+=96){
-        unsigned end=i+96<n?i+96:n;
-        char buf[96*9+1],owners[96*17+1];
+    for(unsigned i=0;i<n;i+=ORI_CPU_PACKET){
+        unsigned end=i+ORI_CPU_PACKET<n?i+ORI_CPU_PACKET:n;
+        char buf[ORI_CPU_PACKET*9+1],owners[ORI_CPU_PACKET*17+1];
         unsigned pos=0,ids=0;
         for(unsigned j=i;j<end;j++){
             pos+=snprintf(buf+pos,sizeof(buf)-pos,"%x,",atomic_load_explicit(&sample_pc[j],memory_order_relaxed));

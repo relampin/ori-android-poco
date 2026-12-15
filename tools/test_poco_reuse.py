@@ -13,7 +13,7 @@ class LaunchTests(unittest.TestCase):
         return phone.call_args_list
 
     def test_720p_modes(self):
-        for version in ("0.20.33","0.20.34","0.20.35","0.20.37","0.20.38","0.20.39"):
+        for version in ("0.20.33","0.20.34","0.20.35","0.20.37","0.20.38","0.20.39","0.20.40"):
             for mode in ("reuse","diagnose","compare"):
                 with self.subTest(version=version,mode=mode):
                     calls=self.launch(mode,["showing=false","versionName="+version,"","Status: ok","2345"])
@@ -40,7 +40,9 @@ class LaunchTests(unittest.TestCase):
     def test_cpu_profile_is_isolated(self):
         with self.assertRaises(SystemExit):
             self.launch("profile",["showing=false","versionName=0.20.38",""])
-        args=self.launch("profile",["showing=false","versionName=0.20.39","","Status: ok","2345"])[3].args
+        with self.assertRaises(SystemExit):
+            self.launch("profile",["showing=false","versionName=0.20.39",""])
+        args=self.launch("profile",["showing=false","versionName=0.20.40","","Status: ok","2345"])[3].args
         self.assertIn("samplecpu",args)
         self.assertIn("reusepresent",args)
         for opt in ("parallelbc7","workercost","fullhd","presentbench","presentprobe"):

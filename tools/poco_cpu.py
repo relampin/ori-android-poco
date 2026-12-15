@@ -136,7 +136,7 @@ if __name__ == "__main__":
     p.add_argument("first",type=int)
     p.add_argument("last",type=int)
     p.add_argument("--image", type=Path, default=OUT/"managed/apk/libunityboot.so")
-    p.add_argument("--by-worker",action="store_true",help="Require per-sample worker IDs from 0.20.39+")
+    p.add_argument("--by-worker",action="store_true",help="Require per-sample worker IDs from 0.20.40+")
     args=p.parse_args()
     result=analyze(args.log.read_text(encoding="utf8"),args.image,args.pid,args.first,args.last,by_worker=args.by_worker)
     suffix=".workers" if args.by_worker else ""
