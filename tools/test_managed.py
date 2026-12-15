@@ -18,13 +18,15 @@ def main():
     release=tuple(map(int,version.split(".")))
     apk=OUT/f"Ori-Diagnostico-{version}.apk"
     subprocess.run(["java","-jar",LOCAL/"android-15/lib/apksigner.jar","verify",apk],check=True)
-    dx="trial"
+    dx="probe-present" if release>=(0,20,37) else "trial"
     if "--probe-present" in sys.argv:
         dx="probe-present"
         sys.argv.remove("--probe-present")
     expected={"lib/arm64-v8a/libboot.so":OUT/"managed/apk/libunityboot.so",
               "lib/arm64-v8a/libdxandroid.so":OUT/"dx-android"/dx/"libdxandroid.so"}
     with zipfile.ZipFile(apk) as z:
+        if release>=(0,20,37) and b"ORI_PRESENT_REUSE" not in z.read("lib/arm64-v8a/libdxandroid.so"):
+            raise SystemExit("A biblioteca DXVK não inclui o controle de reutilização.")
         with z.open("classes.dex") as code:
             if sha(code)!=digest(OUT/"managed/apk/classes.dex"):
                 raise SystemExit("Código Android diferente da compilação atual.")

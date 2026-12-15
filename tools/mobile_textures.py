@@ -23,6 +23,7 @@ def build(rcpc=False):
         subprocess.run(args,cwd=mobile,check=True,**low)
     run(BIN/"llvm-objcopy.exe","--redefine-sym","F_160768840=ori_bc7",name,"mobile_caller.o")
     run(*FLAGS,"-fhosted","-fno-strict-aliasing","-fwrapv","-ffp-contract=off",
+        *(["-DORI_BC7_THREADS"] if rcpc else []),
         "-c",SRC/"managed/mobile_bc7.c","-o","bc7.o")
     names[names.index(name)]="mobile_caller.o"
     expected=exports(mobile/"code.o")+["ori_bc7","ori_bc7_blocks"]

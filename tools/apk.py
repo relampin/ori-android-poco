@@ -13,7 +13,11 @@ dx=OUT/"dx-android"
 if managed:
     if B!=OUT/"coverage": raise SystemExit("Use ORI_COVERAGE=1")
     B=OUT/"managed/apk"
-    dx=dx/("probe-present" if "--probe-present" in sys.argv else "trial")
+    # Only this library implements the opt-in swapchain reuse and its guards.
+    # The detailed counters still require the separate presentprobe intent.
+    dx=dx/("probe-present" if "--mobile" in sys.argv or "--probe-present" in sys.argv else "trial")
+    if "--mobile" in sys.argv and b"ORI_PRESENT_REUSE" not in (dx/"libdxandroid.so").read_bytes():
+        raise SystemExit("Rebuild DXVK with dx_android.py --trial --probe-present")
 classes=B/"classes"
 classes.mkdir(parents=True,exist_ok=True)
 version=parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]

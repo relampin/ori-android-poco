@@ -13,7 +13,7 @@ class LaunchTests(unittest.TestCase):
         return phone.call_args_list
 
     def test_720p_modes(self):
-        for version in ("0.20.33","0.20.34","0.20.35","0.20.36"):
+        for version in ("0.20.33","0.20.34","0.20.35","0.20.37"):
             for mode in ("reuse","diagnose","compare"):
                 with self.subTest(version=version,mode=mode):
                     calls=self.launch(mode,["showing=false","versionName="+version,"","Status: ok","2345"])
@@ -22,6 +22,7 @@ class LaunchTests(unittest.TestCase):
                     self.assertNotIn("fullhd",args)
                     self.assertNotIn("pool8",args)
                     self.assertNotIn("workercost",args)
+                    self.assertNotIn("parallelbc7",args)
                     self.assertEqual("presentprobe" in args,mode=="diagnose")
                     self.assertEqual("presentbench" in args,mode=="compare")
                     self.assertEqual("reusepresent" in args,mode!="compare")
@@ -29,18 +30,25 @@ class LaunchTests(unittest.TestCase):
     def test_workers_are_opt_in(self):
         with self.assertRaises(SystemExit):
             self.launch("workers",["showing=false","versionName=0.20.35",""])
-        args=self.launch("workers",["showing=false","versionName=0.20.36","","Status: ok","2345"])[3].args
+        args=self.launch("workers",["showing=false","versionName=0.20.37","","Status: ok","2345"])[3].args
         self.assertIn("workercost",args)
         self.assertIn("reusepresent",args)
-        for option in ("presentbench","presentprobe","pool8","fullhd","samplecpu"):
+        for option in ("presentbench","presentprobe","pool8","fullhd","samplecpu","parallelbc7"):
             self.assertNotIn(option,args)
+
+    def test_textures_are_isolated(self):
+        args=self.launch("textures",["showing=false","versionName=0.20.37","","Status: ok","2345"])[3].args
+        self.assertIn("parallelbc7",args)
+        self.assertIn("reusepresent",args)
+        self.assertNotIn("workercost",args)
+        self.assertNotIn("fullhd",args)
 
     def test_preserves_running_process(self):
         with self.assertRaisesRegex(SystemExit,"preservada"):
             self.launch("reuse",["showing=false","versionName=0.20.35","2345"])
 
     def test_locked_or_unrecognized(self):
-        for answers in (["showing=true"],["showing=false","versionName=0.20.32"]):
+        for answers in (["showing=true"],["showing=false","versionName=0.20.32"],["showing=false","versionName=0.20.36"]):
             with self.assertRaises(SystemExit):
                 self.launch("compare",answers)
 

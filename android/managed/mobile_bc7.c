@@ -5,6 +5,18 @@
 #define BCDEC_STATIC
 #define BCDEC_IMPLEMENTATION
 #include "../third_party/bcdec/bcdec.h"
+#include "bc7_rows.h"
+#ifdef ORI_BC7_THREADS
+#include <stdlib.h>
+#include <android/log.h>
+#include <time.h>
+static atomic_flag decoding=ATOMIC_FLAG_INIT;
+static uint64_t decode_us(void){
+    struct timespec t;
+    if(clock_gettime(CLOCK_MONOTONIC,&t))return 0;
+    return (uint64_t)t.tv_sec*1000000+t.tv_nsec/1000;
+}
+#endif
 extern void F_160768840(CPU *c);
 _Atomic uint64_t ori_bc7_blocks;
 __attribute__((visibility("hidden"))) void ori_bc7(CPU *c){
@@ -18,15 +30,21 @@ __attribute__((visibility("hidden"))) void ori_bc7(CPU *c){
     if(src>UINTPTR_MAX-input || dst>UINTPTR_MAX-output ||
        (src<dst+output && dst<src+input))
         return F_160768840(c);
-    for(unsigned y=0;y<h;y++) {
-        unsigned char *row=(unsigned char *)(dst+16ull*stride*y);
-        for(unsigned x=0;x<w;x++,src+=16){
-            // Use aligned input even for packed, byte-aligned files.
-            unsigned long long bits[2];
-            __builtin_memcpy(bits,(void*)src,sizeof bits);
-            bcdec_bc7(bits,row+16*x,4*stride);
-        }
-    }
+    Bc7Rows job={(const unsigned char *)src,(unsigned char *)dst,w,stride,0,h};
+#ifdef ORI_BC7_THREADS
+    // Keep the 1024-square case serial. It showed no speedup on the POCO.
+    if ((uint64_t)w*h>=262144 && getenv("ORI_PARALLEL_BC7") &&
+        !atomic_flag_test_and_set_explicit(&decoding,memory_order_acquire)) {
+        uint64_t begin=decode_us();
+        unsigned lanes=bc7_run(&job,3);
+        uint64_t end=decode_us();
+        atomic_flag_clear_explicit(&decoding,memory_order_release);
+        __android_log_print(ANDROID_LOG_INFO,"OriTextures",
+            "DecodeBC7 blocks=%u lanes=%u us=%llu",w*h,lanes,
+            (unsigned long long)(begin && end>=begin ? end-begin : 0));
+    } else
+#endif
+    bc7_decode_rows(&job);
     atomic_fetch_add_explicit(&ori_bc7_blocks,(uint64_t)w*h,memory_order_relaxed);
     // Void Win64 call, no output registers. Pop the guest return address.
     c->rsp+=8;
