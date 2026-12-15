@@ -28,7 +28,8 @@ class SampleLog(unittest.TestCase):
         samples,_,_=parse(log,123,61,90,owners=owners)
         self.assertEqual(owners,["0/1","11/2","11/3","0/1"])
         result=worker_functions(samples,owners,{4096:"run+0",4100:"run+4"})
-        self.assertEqual(result["0/1"],dict(samples=2,top_functions=[("run",2)]))
+        self.assertEqual(result["0/1"],dict(samples=2,top_functions=[("run",2)],
+                                               top_locations=[("run+0",1),("run+4",1)]))
         self.assertEqual(result["11/3"]["top_functions"],[("external",1)])
         self.assertEqual(result["11/2"]["samples"],1)
         for a,b in (("100000000,",""),("100000000,","0,"),("CpuOwners seq=4","CpuOwners seq=5"),

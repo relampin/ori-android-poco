@@ -1,6 +1,94 @@
 # Desempenho no POCO X6 Pro · 15/12/2026
 
-## Resultado por resolução
+## Prioridade atual em 720p
+
+**O Pântano Tinteiro com movimento e saltos alcançou 11,07 FPS na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 86,0 ms de CPU por quadro nas janelas completas do percurso. O jogo continua em 720p até atingir a meta durante a partida.
+
+### Referência sem o medidor por tarefa
+
+Poco X6 Pro, APK 0.20.35 do código 6139dca, SHA-256 `c5f01496d4dc3e0fbb9196e283724a06be56a8c27adf92f28faea51c5a2f3a9e`, PID 28132, TID 3903. DXVK com reuso da cadeia de apresentação. Medição externa do SurfaceFlinger com contadores de apresentação, sem amostragem por sinal, Perfetto ou inspeção de malha e passes. No perfil Normal a 0%, a opção RCpc da rotina de cópia entrou no quadro 7.201. Os três trechos vêm da mesma sessão, em ordem fixa e sem controle da evolução térmica.
+
+| Cena 299 | Intervalos | Duração | FPS | 1% low | Média | p95 | CPU por quadro¹ | Bateria |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Parado antes de RCpc | 558 | 56,56 s | 9,87 | 5,09 | 101,36 ms | 132,82 ms | 98,27 ms | 43,7 a 43,8 °C |
+| Parado com RCpc | 563 | 48,42 s | 11,63 | 5,60 | 86,01 ms | 107,95 ms | 83,74 ms | 44,0 a 44,1 °C |
+| Comandos com RCpc | 761 | 68,72 s | 11,07 | 4,15 | 90,30 ms | 116,24 ms | 85,99 ms | 44,1 a 44,4 °C |
+
+¹ Tempo da thread que executa o Unity em 360, 480 e 600 quadros completos, respectivamente. Amostras insuficientes para 0,1% low. A abertura deu 32,37 FPS e o título 20,27 FPS. Esses trechos têm cargas distintas da partida.
+
+O percurso de 7.925 a 8.687 repetiu quatro vezes salto, direita, salto e esquerda, com pressão de 240 ms para salto, 670 ms para direção e pausas de 3 s, perto do save. O jogo registrou 16 comandos. Houve um pico de 406,81 ms, p99 de 161,08 ms e 99,87% dos intervalos excederam 33,33 ms. A thread executou 65,86 s de CPU em 68,76 s. Apenas 0,12 ms por quadro transcorreram em Present nas janelas medidas. A mediana do RSS foi 2.199 MiB e a do núcleo 7 foi 1,8 GHz. A atividade de GPU atribuída ao UID foi 51,4% em 65,36 s. Esse contador não mede o tempo de GPU de cada quadro. Estado térmico Android 0. O teste não cobre travessias longas nem todas as transições.
+
+Evidência local em `build/managed/device-runs/`, prefixo `foreground-235-28132-`, arquivos `idle-reference.json`, `idle-rcpc.json`, `route.json`, `play-buffers.json`, `scene.png` e `after-route.png`. Logs e dados do jogo permanecem fora do Git.
+
+### Paralelismo e custo das tarefas
+
+O [escalonador](android/workers.h) executa as tarefas traduzidas uma por vez, alternando registradores, pilha, TLS e identificador virtual. O Android e o DXVK têm outras threads. O código de espera, seções críticas e eventos pressupõe um único executor. Executá-lo simultaneamente sem isolar o estado pode corromper a partida.
+
+A 0.20.36 introduziu [contagem por tarefa](android/managed/worker_cost.h) com o relógio de CPU da thread e [conferência independente](tools/poco_workers.py) por janelas de 120 quadros com imagem na cena 299. O empacotamento da 0.20.36 incluiu uma variante sem controle de reuso, com Present a 35,51 ms na abertura. A 0.20.37 passou a verificar o DXVK, mas a Activity foi recriada durante a verificação dos arquivos. A 0.20.38 invalida a superfície antiga e permite nova tentativa. O APK ac1652f instalado teve SHA-256 `31837234266fcf8a546762f725755273581f45d5e0335945830d123b1806b9bb` e o mesmo DXVK da 0.20.35. O início normal foi confirmado no Poco. A troca de Activity foi simulada no teste de geração no PC.
+
+#### Diagnóstico na partida da 0.20.38
+
+No PID 31968, a tela apresentou Ori e os buffers mediram 1280 × 720. A abertura voltou a 32,16 FPS. Os contadores da cena 299 apontam **duas tarefas traduzidas executadas em série na thread Android 3922**. A 0 é a tarefa principal. A 11 emitiu todas as apresentações. Seu custo inclui todo o trabalho feito durante a vez dela. O custo de Present é uma pequena parte desse tempo.
+
+| Quadros completos | Tarefa 0 | Tarefa 11 | Demais | CPU total | Present, tempo decorrido |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6.241 a 6.480 | 58,79 ms | 43,75 ms | 0,49 ms | 103,03 ms | 0,82 ms |
+| 6.721 a 6.960 | 61,31 ms | 45,07 ms | 0,31 ms | 106,70 ms | 0,13 ms |
+| 7.201 a 7.800 com RCpc | 59,33 ms | 31,02 ms | 0,34 ms | 90,69 ms | 0,14 ms |
+
+RCpc entrou em 7.101. O bloco de transição foi excluído. Novos comandos externos apareceram entre os trechos e a bateria aqueceu. Cada trecho manteve constante seu próprio contador de entrada. O custo da 11 caiu mais que o da 0, mas a sequência não isola causalidade. Não houve repetição automática dos 16 comandos durante essa coleta.
+
+Em cinco janelas após a ativação, as tarefas 0 e 11 consumiram 65,42% e 34,21% da CPU medida. O total alternativo de CPU por quadro foi 90,691 ms, com divergência máxima de 0,013 ms por janela. O SurfaceFlinger mostrou 10,67 FPS em 60,56 s, p95 de 116,33 ms, 1% low de 5,58 FPS e todos os intervalos acima de 33,33 ms. O núcleo 7 teve frequência mediana de 1,6 GHz. Bateria de 44,5 a 44,7 °C e estado térmico 0. Os resultados com instrumentação ficam separados da referência da 0.20.35.
+
+Se cada tarefa mantiver o custo medido e executar sequencialmente seu próprio trabalho, até uma sobreposição perfeita das tarefas deixaria 59,33 ms por quadro, cerca de 16,85 FPS no melhor caso desse modelo. É uma estimativa que ignora dependências, disputa por memória, sincronização e variação de frequência. Para 30 FPS, a tarefa principal precisa liberar pelo menos 26 ms por quadro, aproximadamente 44% do tempo dela. A simples transferência das demais tarefas, fora a 11, liberaria menos de 0,34 ms.
+
+Evidência local com prefixo `foreground-238-31968-` nos arquivos `workers-idle-before.json`, `workers-second-before.json`, `workers-rcpc.json`, `rcpc-display-full.json`, `play-buffers.json`, `OriNative.log`, `OriTextures.log` e `OriPerf.log`.
+
+### Perfil por função e tarefa
+
+A 0.20.39, commit 3f14eed, acrescentou a cada amostra o número da tarefa e o identificador virtual da geração. A leitura no sinal usa uma palavra atômica e dispensa percorrer memória do jogo. O Android do Poco cortou mensagens em 1.023 bytes, deixando sem identificação parte das 96 amostras de alguns pacotes. O analisador rejeitou o log do PID 14112. Essa execução foi interrompida durante a abertura.
+
+A 0.20.40, commit 7ae3ac9, limita cada pacote a 48 amostras. O [teste no Poco](tools/test_cpu_packet.py) enviou 97 pares sintéticos com identificadores de tamanho máximo pelo mesmo código de registro e conferiu os valores e a ordem dos três pacotes, sem perdas. O [analisador](tools/poco_cpu.py) associa as funções aos identificadores da mesma sequência, intervalo e thread. Para reproduzir, usar `python tools/poco_reuse.py profile` com a 0.20.40 fechada. Coletar OriPerf desde a inicialização e executar `python tools/poco_cpu.py LOG PID INICIO FIM --by-worker --image BIBLIOTECA` com a libunityboot.so que gerou o APK. Tratar amostras fora da biblioteca como externas e manter os saldos de perda no relatório.
+
+#### Funções da cena 299 em 720p
+
+Na 0.20.40, PID 18542, TID Android 23346, o primeiro save Normal a 0% abriu com Ori visível. SHA-256 do APK instalado `161a173764484e4423a7f6c0defd7fd2e31c603cca2ead9096c69165e361de17`. O registro de 6.241 a 6.660 abrange 420 quadros em 51,19 s, com quatro comandos acumulados, 6.626.725 blocos BC7 constantes e 5.096 amostras sem perda registrada. Separadamente, houve uma perda entre 481 e 510 e outra entre 3.211 e 3.240. A passagem de 6.061 a 6.090, durante o carregamento, teve 1.453 amostras, 1.194 delas na tarefa principal. Esses trechos foram excluídos da análise abaixo.
+
+A coleta terminou no quadro observado 6.663 com a bateria a 45,5 °C. O primeiro quadro elegível para RCpc era 6.945. **Esta distribuição é anterior à ativação**. As proporções indicam a frequência nas amostras de cada tarefa, sem conversão direta em milissegundos da outra versão.
+
+| Tarefa | Função | Amostras na tarefa | Participação |
+| --- | --- | ---: | ---: |
+| Principal | `F_1608c3ca0` | 385 de 2.874 | 13,40% |
+| Principal | `F_160b0b6b0` | 262 de 2.874 | 9,12% |
+| Principal | `F_160896510` | 244 de 2.874 | 8,49% |
+| Principal | `F_160b0fb50` | 238 de 2.874 | 8,28% |
+| Principal | `ori_standard_copy` | 51 de 2.874 | 1,77% |
+| Apresentação | `ori_standard_copy` | 1.384 de 2.206 | 62,74% |
+| Apresentação | Fora de libboot.so | 259 de 2.206 | 11,74% |
+
+As tarefas 2 e 5 somaram 16 amostras. As quatro primeiras funções concentraram 39,28% da principal. Na primeira, 89 amostras em +0x1360 e 47 em +0x1368 ficam perto de barreiras de memória num laço de blocos de 16 bytes. A posição da amostra, sozinha, não comprova o custo de cada instrução.
+
+No PC, o [teste do laço da unidade 330](tools/test_copy330_partition.py) executou o código ARM64 de +0x1324 a +0x1370 em memória privada com três blocos em seis ordens. As 6.912 comparações de regiões distintas coincidiram com a referência, incluindo os últimos 16 bytes lógicos. Nos 448 controles com sobreposição e destino à frente da origem, a ordem inversa alterou os dados em todos os casos. A simulação verifica dependências, sem medir desempenho ou provar segurança de execução concorrente. A unidade 426 também passou nas [960 comparações ARM64](tools/test_rcpc_gather.py) da variante isolada. Nenhuma dessas mudanças entrou no jogo.
+
+**Próximo experimento** · Medir, por faixa de tamanho, quantas cópias da unidade 330 têm regiões disjuntas e pertencem exclusivamente à CPU. Preservar a ordem para áreas sobrepostas ou compartilhadas, recursos mapeados da GPU e casos sem proprietário comprovado. Confirmar o perfil por função após RCpc. Para sobrepor as tarefas 0 e 11, identificar quais eventos ligam a produção e o consumo de cada quadro e isolar o contexto de cada executor antes de alterar o escalonador.
+
+Evidências locais em `build/managed/device-runs/` com prefixo `foreground-240-18542-` e arquivos `steady-full-owner.json`, `load-owner.json`, `scene.png`, `post.csv`, `OriNative.log` e `OriPerf.log`. Os testes do PC estão em `build/boot/copy330-partition240.log` e `build/boot/gather240.log`.
+
+### Teste separado de texturas BC7
+
+O [decodificador](android/managed/mobile_bc7.c) permite que a thread chamadora e duas auxiliares processem faixas de linhas disjuntas. As auxiliares terminam antes da entrega da textura. O [teste ARM64](tools/poco_bc7_rows.py) com dados sintéticos verificou também a rotina chamada pelo jogo e a recuperação de falha ao iniciar uma thread. Os pixels coincidiram com a saída em série.
+
+| Tamanho | 1 thread | 3 threads | Decisão |
+| --- | ---: | ---: | --- |
+| 1024 × 1024 | 13,42 ms | 14,44 ms | Manter em série |
+| 2048 × 2048 | 52,67 ms | 21,57 ms | 2,44 vezes mais rápido no teste |
+| 4096 × 4096 | 208,76 ms | 72,44 ms | 2,88 vezes mais rápido no teste |
+
+Medianas do ensaio local `bc7-rows-56282bd47228.json` no Poco. A opção experimental exige pelo menos 262.144 blocos. A contagem BC7 ficou constante nos trechos de referência da cena 299. O ganho do decodificador não indica aumento de FPS nesse percurso. A opção continua desligada no ícone normal.
+
+Para reproduzir a 0.20.38, compilar com `ORI_COVERAGE=1` e `python tools/apk.py --managed --mobile --profiled --probe-present`. Conferir o APK com `python tools/test_managed.py --check`. Com o jogo fechado e o Poco desbloqueado, escolher um único modo em [poco_reuse.py](tools/poco_reuse.py). Usar `reuse` para a referência, `workers` para medir CPU e `textures` para o ensaio de BC7. Registrar OriNative, OriTextures e OriPerf do mesmo PID e usar `python tools/poco_workers.py PREFIXO PID --first INICIO --last FIM`. Descartar janelas com mudanças de cena, contadores inconsistentes ou amostras incompletas.
+
+## Histórico da comparação de resoluções
 
 **Em 1080p, a partida com comandos teve média de 1,69 FPS em 209,30 s no Pântano Tinteiro, com uma pausa de 17,30 s.** A imagem de Ori apareceu após reabrir o experimento da 0.20.35. Houve duas falhas de carregamento em Full HD nas execuções anteriores. O modo continua experimental.
 

@@ -94,9 +94,13 @@ def chunks():
 
 def worker_functions(samples,owners,mapped):
     groups={}
+    locations={}
     for pc,owner in zip(samples,owners,strict=True):
-        groups.setdefault(owner,Counter())[mapped[pc].split("+",1)[0] if pc else "external"]+=1
-    return {owner:dict(samples=sum(c.values()),top_functions=c.most_common(200))
+        name=mapped[pc] if pc else "external"
+        groups.setdefault(owner,Counter())[name.split("+",1)[0]]+=1
+        locations.setdefault(owner,Counter())[name]+=1
+    return {owner:dict(samples=sum(c.values()),top_functions=c.most_common(200),
+                       top_locations=locations[owner].most_common(200))
             for owner,c in groups.items()}
 
 
