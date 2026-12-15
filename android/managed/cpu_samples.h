@@ -1,0 +1,68 @@
+#pragma once
+// Optional CPU-time sampling of the Unity thread only. This timer shares
+// SIGURG with the stall detector. A timer never counts as a stall sample.
+#include <time.h>
+#include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <android/log.h>
+#define ORI_CPU_COOKIE 0x43505531
+#define ORI_CPU_SLOTS 4096u
+static timer_t sample_timer;
+static int sample_live;
+static _Atomic unsigned sample_count, sample_pc[ORI_CPU_SLOTS];
+static unsigned sample_first_frame, sample_sequence;
+
+static inline int cpu_timer_signal(const siginfo_t *info){
+    return info && info->si_code==SI_TIMER && info->si_value.sival_int==ORI_CPU_COOKIE;
+}
+static void cpu_record_pc(uintptr_t pc){
+    unsigned i=atomic_load_explicit(&sample_count,memory_order_relaxed);
+    uintptr_t offset=pc-stall_base;
+    // Outside libboot, keep the sample in the denominator without recording a pointer.
+    if(i<ORI_CPU_SLOTS)
+        atomic_store_explicit(&sample_pc[i],offset<stall_limit && offset<=UINT32_MAX ?
+                              (unsigned)offset : 0,memory_order_relaxed);
+    atomic_store_explicit(&sample_count,i+1,memory_order_release);
+}
+static void cpu_samples_start(void){
+    if(!getenv("ORI_SAMPLE_CPU"))return;
+    struct sigevent event={0};
+    event.sigev_notify=SIGEV_THREAD_ID;
+    event.sigev_notify_thread_id=gettid();
+    event.sigev_signo=SIGURG;
+    event.sigev_value.sival_int=ORI_CPU_COOKIE;
+    int rc=timer_create(CLOCK_THREAD_CPUTIME_ID,&event,&sample_timer);
+    if(!rc){
+        struct itimerspec rate={{0,9700000},{0,9700000}};
+        rc=timer_settime(sample_timer,0,&rate,NULL);
+        if(rc)timer_delete(sample_timer);
+    }
+    sample_live=rc==0;
+    __android_log_print(ANDROID_LOG_INFO,"OriPerf","CpuTimer tid=%d enabled=%d error=%d",
+                        gettid(),sample_live,rc?errno:0);
+}
+static void cpu_samples_stop(void){
+    if(sample_live)timer_delete(sample_timer);
+    sample_live=0;
+}
+static void cpu_samples_frame(unsigned frame){
+    // Only the target thread drains the buffer. Include the serial number
+    // to spot lost or repeated log lines. Flush at bounded intervals.
+    if(!sample_live || frame%30 || !pthread_equal(pthread_self(),stall_thread))return;
+    unsigned total=atomic_load_explicit(&sample_count,memory_order_acquire);
+    unsigned n=total<ORI_CPU_SLOTS?total:ORI_CPU_SLOTS;
+    for(unsigned i=0;i<n;i+=96){
+        unsigned end=i+96<n?i+96:n;
+        char buf[96*9+1];
+        unsigned pos=0;
+        for(unsigned j=i;j<end;j++)
+            pos+=snprintf(buf+pos,sizeof(buf)-pos,"%x,",atomic_load_explicit(&sample_pc[j],memory_order_relaxed));
+        __android_log_print(ANDROID_LOG_INFO,"OriPerf",
+            "CpuPc seq=%u from=%u to=%u pc=%s",++sample_sequence,sample_first_frame,frame,buf);
+    }
+    unsigned used=atomic_exchange_explicit(&sample_count,0,memory_order_acq_rel);
+    __android_log_print(ANDROID_LOG_INFO,"OriPerf","CpuEnd from=%u to=%u captured=%u lost=%u",
+                        sample_first_frame,frame,n,used-n);
+    sample_first_frame=frame+1;
+}

@@ -50,6 +50,8 @@ unsigned internal_returns,runtime_started,runtime_returned,assembly_returns,runt
 uint64_t assembly_fingerprint=14695981039346656037ull;
 static _Alignas(16) unsigned char assembly_tls[4096];
 static const GModule *module;
+static DispatchRanges unity_ranges,assembly_ranges;
+static unsigned unity_bounds[0x12200+1],assembly_bounds[0x32600+1];
 unsigned init_started, init_finished, unity_entered;
 unsigned indirect_returned, checkpoint_returned;
 uint32_t engine_trace[131072];
@@ -76,6 +78,7 @@ static void attach_assembly(CPU *c) {
     c->rsp=(c->rsp-0x80)&~15ull;
     PUSH(c,0);
     c->rcx=m->base; c->rdx=1; c->r8=0;
+    dispatch_prepare(&assembly_ranges,assembly_bounds,sizeof assembly_bounds/sizeof *assembly_bounds,m->funcs,m->nfuncs);
     assembly_entered=1;
     call_ind_slow(c,m->entry);
     if(!(uint32_t)c->rax) boot_stop(BAD_STATE,"GameAssembly DllMain returned false",m->entry,0);
@@ -98,6 +101,7 @@ static void activate(CPU *c) {
     tls_slots[1]=G(tls_data);
     wr32(UNITY_TLS_INDEX,1);
     wr64(c->gsbase+0x58,G(tls_slots));
+    dispatch_prepare(&unity_ranges,unity_bounds,sizeof unity_bounds/sizeof *unity_bounds,m->funcs,m->nfuncs);
     module=m;
     CPU saved=*c;
     c->rsp=(c->rsp-0x80)&~15ull;
@@ -234,7 +238,26 @@ void I_ole32_dll_CoInitializeEx(CPU *c);
 void I_ole32_dll_CoUninitialize(CPU *c);
 #endif
 void call_ind_slow(CPU *c, uint64_t target) {
+    const GFunc *funcs;
+    int count,lo;
 #ifdef LOAD_UNITY
+    // Only the hash-checked code images can use the narrow search. Keep
+    // imports and callback stubs on their original paths. All calls still
+    // share initializer checks, wrappers and the return counters below.
+    if(target<0x200000000ull && module){
+        const GModule *image=0;
+        const DispatchRanges *ranges=0;
+        if(assembly_entered && target-gmod_gameassembly.base<gmod_gameassembly.size){
+            image=&gmod_gameassembly;ranges=&assembly_ranges;
+        }else if(target-module->base<module->size){
+            image=module;ranges=&unity_ranges;
+        }
+        if(image){
+            funcs=image->funcs;count=image->nfuncs;
+            lo=dispatch_range_index(ranges,funcs,count,target);
+            goto invoke_compiled;
+        }
+    }
     // The Android guest has no Windows event logging service.
     if(target-ZONE_CALL<16*(sizeof(zone_api)/sizeof(*zone_api)) && !(target&15)){
         uint64_t original=A0;
@@ -302,8 +325,8 @@ void call_ind_slow(CPU *c, uint64_t target) {
         c->rsp += 8;
         return;
     }
-    const GFunc *funcs=gfuncs;
-    int count=ngfuncs;
+    funcs=gfuncs;
+    count=ngfuncs;
 #ifdef LOAD_UNITY
     if(module && !(off & 15) && off/16 >= (unsigned)ngimports &&
        off/16-(unsigned)ngimports < (unsigned)module->nimports) {
@@ -329,7 +352,10 @@ void call_ind_slow(CPU *c, uint64_t target) {
         }
     }
 #endif
-    int lo=dispatch_index(funcs,count,target);
+    lo=dispatch_index(funcs,count,target);
+#ifdef LOAD_UNITY
+invoke_compiled:
+#endif
     if (lo<count && funcs[lo].addr==target) {
 #ifdef LOAD_UNITY
         int initializer=module && init_started<2977 && c->fn==0x16120a3e0ull &&

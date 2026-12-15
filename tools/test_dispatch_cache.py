@@ -5,7 +5,7 @@ from bisect import bisect_left
 import struct,subprocess
 import lief
 from unicorn import Uc,UC_ARCH_ARM64,UC_MODE_ARM,UC_HOOK_CODE
-from unicorn.arm64_const import UC_ARM64_REG_LR,UC_ARM64_REG_SP,UC_ARM64_REG_X0,UC_ARM64_REG_X1,UC_ARM64_REG_X2
+from unicorn.arm64_const import UC_ARM64_REG_LR,UC_ARM64_REG_SP,UC_ARM64_REG_PC,UC_ARM64_REG_X0,UC_ARM64_REG_X1,UC_ARM64_REG_X2
 
 root=Path(__file__).resolve().parents[1]
 clang=root/".local/android-ndk-r27d/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe"
@@ -17,6 +17,14 @@ with TemporaryDirectory() as tmp:
 #include <stdint.h>
 typedef struct { uint64_t addr; void *fn; } GFunc;
 #include "dispatch_cache.h"
+static DispatchRanges ranges;
+static unsigned ranges_store[4097];
+void prepare(const GFunc *table,int count,unsigned capacity){
+    dispatch_prepare(&ranges,ranges_store,capacity,table,count);
+}
+int narrowed(const GFunc *table,int count,uint64_t target){
+    return dispatch_range_index(&ranges,table,count,target);
+}
 int lookup(const GFunc *table,int count,uint64_t target){
     return dispatch_index(table,count,target);
 }
@@ -31,11 +39,11 @@ int lookup(const GFunc *table,int count,uint64_t target){
     counter=[0]
     def count(*_):counter[0]+=1
     cpu.hook_add(UC_HOOK_CODE,count)
-    def lookup(seq,key):
+    def lookup(seq,key,entry='lookup'):
         counter[0]=0
         for r,x in ((UC_ARM64_REG_X0,base),(UC_ARM64_REG_X1,len(seq)),(UC_ARM64_REG_X2,key),
                     (UC_ARM64_REG_LR,stop),(UC_ARM64_REG_SP,stop-32)):cpu.reg_write(r,x)
-        cpu.emu_start(elf.get_symbol("lookup").value,stop,count=1200)
+        cpu.emu_start(elf.get_symbol(entry).value,stop,count=1200)
         assert cpu.reg_read(UC_ARM64_REG_X0)==bisect_left(seq,key)
         return counter[0]
     def table(seq):
@@ -55,5 +63,21 @@ int lookup(const GFunc *table,int count,uint64_t target){
     lookup(other,full[12345])
     lookup(other[:3],full[12345])
     lookup([],full[12345])
+    def prepare(seq,capacity=4097):
+        table(seq)
+        for reg,value in [(UC_ARM64_REG_X0,base),(UC_ARM64_REG_X1,len(seq)),(UC_ARM64_REG_X2,capacity),
+                          (UC_ARM64_REG_LR,stop),(UC_ARM64_REG_SP,stop-32)]:
+            cpu.reg_write(reg,value)
+        cpu.emu_start(elf.get_symbol("prepare").value,stop,count=2000000)
+        assert cpu.reg_read(UC_ARM64_REG_PC)==stop
+    sample=[start+x for x in (0,2,2,3,55,255,256,256,260,768,1025,1027,1027,2819)]
+    for seq,cap in [(sample,4097),(sample,2),([],4097),([2**64-1],4097)]:
+        prepare(seq,cap)
+        for k in [0,2**64-1,start-1,start+258,start+521,start+3072,*seq]:
+            lookup(seq,k,"narrowed")
+    prepare(full)
+    reduced=lookup(full,full[12345],"narrowed")
+    assert reduced<cold,(reduced,cold)
+    print("Bounded search verified with duplicate, empty, full, unaligned and fallback cases.",reduced)
     print("ARM64: lookup matches lower_bound for misses, duplicates and table changes.",
           "Cold/hot instructions",cold,hot)

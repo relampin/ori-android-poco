@@ -15,7 +15,12 @@ static pthread_t stall_thread;
 static int stall_armed;
 static uintptr_t stall_base,stall_limit;
 static struct sigaction previous_urgent;
+#include "cpu_samples.h"
 static void stall_handler(int sig,siginfo_t *info,void *opaque){
+    if(cpu_timer_signal(info)){
+        cpu_record_pc(((ucontext_t*)opaque)->uc_mcontext.pc);
+        return;
+    }
     if(!atomic_load_explicit(&stall_pending,memory_order_relaxed))return;
     ucontext_t *context=opaque;
     atomic_store_explicit(&stall_pc,context->uc_mcontext.pc,memory_order_relaxed);
@@ -37,11 +42,13 @@ static void stall_start(void){
     sigemptyset(&action.sa_mask);
     stall_thread=pthread_self();
     stall_armed=sigaction(SIGURG,&action,NULL)==0;
+    if(stall_armed)cpu_samples_start();
 done:
     pthread_mutex_unlock(&stall_lock);
 }
 static void stall_stop(void){
     pthread_mutex_lock(&stall_lock);
+    cpu_samples_stop();
     if(stall_armed)sigaction(SIGURG,&previous_urgent,NULL);
     stall_armed=0;
     atomic_store(&stall_pending,0);

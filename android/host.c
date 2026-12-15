@@ -173,6 +173,7 @@ void calendar_time(uint16_t *out,int local) {
 }
 #ifdef MANAGED_EH
 void cpu_cost_frame(unsigned frame){
+    cpu_samples_frame(frame);
     CpuCost total;
     if(cost_window(&cpu_cost,frame,&total))
         __android_log_print(ANDROID_LOG_INFO,"OriUnwind",
