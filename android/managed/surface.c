@@ -205,6 +205,10 @@ void inspect_frame(unsigned number){
     ori_trial_frame(number,level,color);
 #ifdef ORI_NATIVE_JOBS
     ori_schedule_frame(number,level,color,ori_rcpc_enabled());
+#ifdef ORI_DUAL_TRIAL
+    extern void ori_dual_frame(unsigned,int,unsigned,unsigned);
+    ori_dual_frame(number,level,color,ori_rcpc_enabled());
+#endif
 #endif
     static int worker_cost_enabled=-1;
     if(worker_cost_enabled<0){

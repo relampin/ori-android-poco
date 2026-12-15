@@ -13,7 +13,7 @@ class LaunchTests(unittest.TestCase):
         return phone.call_args_list
 
     def test_720p_modes(self):
-        for version in ("0.20.33","0.20.34","0.20.35","0.20.37","0.20.38","0.20.39","0.20.40","0.20.41"):
+        for version in ("0.20.33","0.20.34","0.20.35","0.20.37","0.20.38","0.20.39","0.20.40","0.20.41","0.20.42"):
             for mode in ("reuse","diagnose","compare"):
                 with self.subTest(version=version,mode=mode):
                     calls=self.launch(mode,["showing=false","versionName="+version,"","Status: ok","2345"])
@@ -58,6 +58,15 @@ class LaunchTests(unittest.TestCase):
             self.assertIn("reusepresent",args)
             for option in ("parallelbc7","workercost","samplecpu","fullhd","presentbench","presentprobe"):
                 self.assertNotIn(option,args)
+
+    def test_dual_is_isolated(self):
+        with self.assertRaises(SystemExit):
+            self.launch("dual",["showing=false","versionName=0.20.41",""])
+        args=self.launch("dual",["showing=false","versionName=0.20.42","","Status: ok","2345"])[3].args
+        self.assertEqual(args[-3:],("--es","nativejobs","dual"))
+        self.assertIn("reusepresent",args)
+        for key in ("fullhd","workercost","parallelbc7","samplecpu","presentprobe","presentbench"):
+            self.assertNotIn(key,args)
 
     def test_textures_are_isolated(self):
         args=self.launch("textures",["showing=false","versionName=0.20.38","","Status: ok","2345"])[3].args

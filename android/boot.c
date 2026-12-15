@@ -1452,9 +1452,22 @@ K(ReleaseSemaphore) {
     if(!e->limit || (int)A1<=0 || A1>e->limit-e->signaled) {state.last_error=298; RET(0); return;}
     if(A2) wr32(A2,e->signaled);
     e->signaled+=A1;
+#ifdef ORI_DUAL_TRIAL
+    if(__builtin_expect(dual_mode!=0,0))dual_signal(A0);
+#endif
     RET(1);
 }
-K(SetEvent) { event_slot(c)->signaled=1; RET(1); }
+K(SetEvent) {
+    BootEvent *e=event_slot(c);
+#ifdef ORI_DUAL_TRIAL
+    unsigned changed=!e->signaled;
+#endif
+    e->signaled=1;
+#ifdef ORI_DUAL_TRIAL
+    if(__builtin_expect(dual_mode!=0,0) && changed)dual_signal(A0);
+#endif
+    RET(1);
+}
 K(ResetEvent) { event_slot(c)->signaled=0; RET(1); }
 K(WaitForSingleObject) { wait_one(c); }
 K(WaitForSingleObjectEx) { wait_one(c); }

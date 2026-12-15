@@ -66,6 +66,54 @@ __attribute__((naked,noinline)) static void swap_worker(uint64_t *old,uint64_t *
         "mov sp,x9\n msr fpcr,x10\n msr fpsr,x11\n ret\n");
 }
 #include "audio_out.h"
+#ifdef ORI_DUAL_TRIAL
+// The scheduler remains the sole writer of CPU, TLS, errors and event state.
+// A second thread only owns an indivisible native Draw, never guest memory.
+static uint64_t dual_since,dual_wake;
+static unsigned dual_once,dual_main_tid;
+static inline void dual_signal(uint64_t event){
+    if(!dual_mode || (active_worker!=0 && active_worker!=11) || worker_count<11)return;
+    unsigned peer=11-active_worker;
+    Worker *p=workers+peer;
+    if(p->wait!=event || !event || p->suspended || p->finished || !ready(event,peer))return;
+    DualStats *s=&dual_stats[active_worker==11];
+    ++s->signals;
+    if(!dual_wake)dual_wake=thread_clock_100ns();
+}
+static void dual_charge(unsigned id,Worker *old,int switched){
+    uint64_t now=thread_clock_100ns();
+    if(id==0 || id==11){
+        DualStats *s=&dual_stats[id==11];
+        if(now>=dual_since)s->ticks+=now-dual_since;
+        if(dual_wake && now>=dual_wake)s->tail+=now-dual_wake;
+        if(switched){
+            ++s->switches;
+            if(old->wait)++s->waits;
+            else if(old->condition)++s->conditions;
+            else if(old->blocked_cs)++s->locks;
+            else ++s->yields;
+        }
+    }
+    dual_since=now;
+    dual_wake=0;
+}
+void ori_dual_frame(unsigned frame,int scene,unsigned color,unsigned rcpc){
+    if(dual_mode)dual_charge(active_worker,workers+active_worker,0);
+    dual_frame(frame,scene,color,rcpc,active_worker,state.host.tid);
+    if(dual_mode){
+        dual_once=0;
+        dual_main_tid=workers[0].tid;
+        dual_since=thread_clock_100ns();
+    }
+}
+static int dual_peer_ready(void){
+    Worker *p=workers;
+    return dual_wake && !dual_once && !sound_notifying && !wave.count &&
+           !p->suspended && !p->finished && p->tid && p->tid==dual_main_tid &&
+           !p->condition && !p->blocked_cs && !p->wake && p->wait &&
+           p->wait<=EVENT_LIMIT && !events[p->wait-1].mutex && ready(p->wait,0);
+}
+#endif
 static int schedule_worker(CPU *c,int may_wait) {
     Worker *old=workers+active_worker;
     uint64_t earliest,now;
@@ -107,6 +155,15 @@ again:
             }else if(worker_switches-last_progress>=16384)
                 boot_stop(BAD_STATE,"no rendering or loading progress",c->fn,worker_switches);
         }
+#ifdef ORI_DUAL_TRIAL
+        if(__builtin_expect(dual_mode!=0,0)){
+            dual_charge(active_worker,old,1);
+            if(dual_mode==2){
+                if(id==0 && active_worker==11)dual_enter_main();
+                else dual_leave_main();
+            }
+        }
+#endif
         old->tid=state.host.tid;
         old->last_error=state.last_error;
         memcpy(old->tls,state.tls,sizeof state.tls);
@@ -137,6 +194,28 @@ again:
     }
     return 0;
 }
+#ifdef ORI_DUAL_TRIAL
+static int dual_draw(CPU *c,unsigned kind,unsigned slot,void *ctx,const uint64_t *args,unsigned *hr){
+    if(active_worker!=0 && active_worker!=11)return 0;
+    DualStats *s=&dual_stats[active_worker==11];
+    ++s->draws;
+    if(active_worker!=11 || c!=&workers[11].cpu || !dual_peer_ready())return 0;
+    ++s->eligible;
+    dual_once=1;
+    if(dual_mode!=2)return 0;
+    DualDraw draw={.kind=kind,.slot=slot,.context=ctx};
+    // Even unused values in the ABI registers can contain guest pointers.
+    unsigned argc=slot==12?3:slot==13?2:slot==20?5:4;
+    for(unsigned i=1;i<=argc;i++)draw.args[i]=(uint32_t)args[i];
+    if(!dual_submit(&draw,native_dx))return 0;
+    // Only yield where a real signal has already made 0 runnable. Keep the
+    // usual round-robin order. Fence at a third worker, the next DX entry,
+    // or when 11 resumes. Nothing in the driver touches the saved CPU.
+    schedule_worker(c,0);
+    *hr=dual_result();
+    return 1;
+}
+#endif
 static int schedule(CPU *c){return schedule_worker(c,1);}
 // Only the running worker can mutate a lock or a wait registration. Never
 // publish a host address through the guest's zero-initialized condition word.

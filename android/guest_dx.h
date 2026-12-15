@@ -1,6 +1,10 @@
 #pragma once
 // Win64 function pointers are guest tokens. Never jump to a native vtable.
 #include "scene.h"
+#ifdef ORI_DUAL_TRIAL
+#include "managed/dual.h"
+static int dual_draw(CPU *,unsigned,unsigned,void *,const uint64_t *,unsigned *);
+#endif
 #define DX_D3D 0x7fe000020000ull
 #define DX_GI 0x7fe000030000ull
 #define DX_CALL_BASE 0x7fd000000000ull
@@ -86,6 +90,9 @@ static void dx_wrap(CPU *c,uint64_t dst,unsigned type,void *native){
     wr64(dst,G(&guest_objects[i]));
 }
 static void guest_graphics(CPU *c,uint64_t addr) {
+#ifdef ORI_DUAL_TRIAL
+    if(__builtin_expect(dual_mode==2,0))dual_fence();
+#endif
     unsigned kind=(addr-DX_CALL_BASE)>>12,slot=(addr>>4)&255;
     if((addr&15) || kind>=96 || (!kind && slot>=4))
         boot_stop(BAD_CALL,"unknown graphics token",c->fn,addr);
@@ -211,7 +218,13 @@ static void guest_graphics(CPU *c,uint64_t addr) {
             a[m->arr]=G(array);
         }
         if(m->output && (dst=a[m->output])) {wr64(dst,0);a[m->output]=G(&out);}
-        unsigned hr=native_dx(kind,slot,obj->object,a,NULL);
+        unsigned hr;
+#ifdef ORI_DUAL_TRIAL
+        if(!(__builtin_expect(dual_mode!=0,0) && dual_scalar(kind,slot) &&
+             !m->arr && !m->inputs && !m->output && !m->xmm &&
+             dual_draw(c,kind,slot,obj->object,a,&hr)))
+#endif
+            hr=native_dx(kind,slot,obj->object,a,NULL);
         if((kind==4 || kind==6) && slot>=12 && slot<=18){
             if(hr&0x80000000u) graphics_failed++;
             else if(out) graphics_shaders++;
@@ -262,6 +275,9 @@ static void guest_graphics(CPU *c,uint64_t addr) {
 }
 
 void release_graphics(void) {
+#ifdef ORI_DUAL_TRIAL
+    dual_stop();
+#endif
     if(!native_dx) return;
     for(unsigned i=dx_high;i>0;i--) {
         GuestObject *obj=guest_objects+i-1;

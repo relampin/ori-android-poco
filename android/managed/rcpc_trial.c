@@ -6,6 +6,10 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include "cpu.h"
+#ifdef ORI_DUAL_TRIAL
+#include "dual.h"
+extern unsigned current_guest_worker(void);
+#endif
 
 extern void ori_standard_copy(CPU *);
 extern void ori_rcpc_copy(CPU *);
@@ -16,6 +20,17 @@ unsigned ori_rcpc_enabled(void){
 }
 
 void F_1611caa80(CPU *c) {
+#ifdef ORI_DUAL_TRIAL
+    if(__builtin_expect(dual_mode!=0,0)){
+        unsigned id=current_guest_worker();
+        if(id==0 || id==11){
+            DualStats *s=&dual_stats[id==11];
+            ++s->copies;
+            s->bytes+=c->r8;
+            if(c->r8>s->max_bytes)s->max_bytes=c->r8;
+        }
+    }
+#endif
     if (atomic_load_explicit(&use_rcpc, memory_order_relaxed))
         ori_rcpc_copy(c);
     else

@@ -55,7 +55,7 @@ if managed:
     generate(B)
     import mobile_mips
     mobile_mips.generate(B)
-    compile_module("module-managed.o")
+    compile_module("module-managed.o",dual="--mobile" in sys.argv)
     module=basis/"module-managed.o"
     assembly=OUT/"managed/assembly.o"
     if "--profiled" in sys.argv:
@@ -74,7 +74,7 @@ if managed:
     extra_native.extend(mobile_continuations.build(B))
     if "--mobile" in sys.argv:
         extra_native.extend(["-DORI_RCPC_TRIAL","-DORI_NATIVE_JOBS",source/"rcpc_trial.c",
-                             source/"native_jobs.c",source/"scheduler.c"])
+                             source/"native_jobs.c",source/"scheduler.c","-DORI_DUAL_TRIAL",source/"dual.c"])
 shaders=LOCAL/"android-ndk-r27d/shader-tools/windows-x86_64"
 with (B/"monitor.h").open("w",encoding="ascii") as f:
     for stage in ("vert","frag"):
