@@ -8,6 +8,8 @@ HEADER = r'''
 
 namespace {
   struct PresentProbe {
+    const bool bench = std::getenv("ORI_PRESENT_BENCH") != nullptr;
+    const bool reuse = std::getenv("ORI_PRESENT_REUSE") != nullptr;
     const bool enabled = std::getenv("ORI_PRESENT_PROBE") != nullptr;
     using U = unsigned long long;
     U flush=0, sync=0, acquire=0, latency=0, recreate=0;
@@ -74,6 +76,23 @@ def generate(src):
       else if (status == VK_ERROR_OUT_OF_DATE_KHR) ++oriProbe.previousOutdated;
       else ++oriProbe.previousOther;
     }""")
+    # The Vulkan WSI contract permits successful presentation with a
+    # suboptimal swapchain. Keep every error and dirty-surface path intact.
+    rebuild = "    if (status != VK_SUCCESS)\n      RecreateSwapChain(m_vsync);"
+    if src.count(rebuild)!=1:
+        raise ValueError("Unexpected present completion handling")
+    src=src.replace(rebuild, """    const auto frame = m_frameId - DXGI_MAX_SWAP_CHAIN_BUFFERS;
+    const bool reuse = oriProbe.bench ? (frame > 600 && frame <= 1320) : oriProbe.reuse;
+    if (oriProbe.bench && (frame == 1 || frame == 601 || frame == 1321))
+      __android_log_print(ANDROID_LOG_INFO,"OriTextures","SwapTrial frame=%llu reuse=%u",
+        (unsigned long long)frame,unsigned(reuse));
+    if (status == VK_SUBOPTIMAL_KHR && reuse && m_presenter->hasSwapChain()
+        && m_desc.Width == 1280 && m_desc.Height == 720) {
+      const auto info = m_presenter->info();
+      if (info.imageExtent.width == m_desc.Width && info.imageExtent.height == m_desc.Height)
+        return;
+    }
+""" + rebuild)
     after("  void D3D11SwapChain::RecreateSwapChain(BOOL Vsync) {",
           """    struct MeasureRebuild {
       PresentProbe::U start = oriProbe.tick();

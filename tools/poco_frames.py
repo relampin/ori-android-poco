@@ -14,7 +14,8 @@ ADB=Path(__file__).resolve().parents[1]/".local/platform-tools/adb.exe"
 PENDING=(1<<63)-1
 
 
-def collect(serial,pid,tid,output,seconds):
+def collect(serial,pid,tid,output,seconds,interval=3.6):
+    if not 0.5<=interval<=10:raise ValueError("Choose a poll interval of 0.5 to 10 s")
     def shell(cmd):
         return subprocess.check_output([ADB,"-s",serial,"shell",cmd],encoding="utf8",errors="replace",timeout=15)
     layers=shell("dumpsys SurfaceFlinger --list")
@@ -39,7 +40,7 @@ dumpsys thermalservice | grep 'Thermal Status:'|head -1"""
             if not re.search(r"(?m)^Times\r?$",raw):raise ValueError("No SurfaceFlinger data")
             f.write(json.dumps(dict(pid=pid,tid=tid,layer=matches[0],data=raw))+"\n")
             f.flush()
-            time.sleep(3.6)
+            time.sleep(interval)
 
 
 def percentile(values,q):
@@ -127,6 +128,7 @@ if __name__=="__main__":
     p.add_argument("--serial")
     p.add_argument("--tid",type=int)
     p.add_argument("--seconds",type=int,default=1200)
+    p.add_argument("--interval",type=float,default=3.6,help="Seconds between SurfaceFlinger polls")
     p.add_argument("--window",type=int,nargs=2)
     a=p.parse_args()
     if a.window:
@@ -134,4 +136,4 @@ if __name__=="__main__":
         print(json.dumps(report,indent=2))
     else:
         if not a.serial or not a.tid:p.error("Supply device serial and Unity TID for capture")
-        collect(a.serial,a.pid,a.tid,a.file,a.seconds)
+        collect(a.serial,a.pid,a.tid,a.file,a.seconds,a.interval)
