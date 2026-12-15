@@ -2,7 +2,62 @@
 
 ## Prioridade atual em 720p
 
-**O Pântano Tinteiro com movimento e saltos alcançou 11,07 FPS na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 86,0 ms de CPU por quadro nas janelas completas do percurso. O jogo continua em 720p até atingir a meta durante a partida.
+**O percurso com movimento e saltos no Pântano Tinteiro alcançou 11,15 FPS na 0.20.41 e 11,07 FPS na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 86,13 ms de CPU por quadro nas janelas completas do percurso da 0.20.41. O jogo continua em 720p até atingir a meta durante a partida.
+
+### 0.20.41 · Escalonamento de trabalho nativo em ARM64
+
+O APK do commit `0236738` tem SHA-256 `e956976f9b640f6ba9d72764b3e18eec8a0af3b591b9c3bc435f337435a0fd17`. Conferi o hash no aparelho após instalar por cima da 0.20.40. A biblioteca DXVK manteve o hash `986962f90eb06fc4292ec4a08ad6b385516cd7760c4ec0e1430db0cb79ad2b31`. Os dois experimentos ficam desligados ao iniciar pelo ícone.
+
+O [grupo de threads ARM64](android/managed/native_jobs.c) reutiliza até sete auxiliares e inclui a thread que pediu o trabalho. Respeita a máscara de CPU permitida pelo Android. Cada participante retira intervalos disjuntos de uma fila com índice atômico. A thread dona do estado traduzido espera a conclusão do lote antes de voltar ao jogo. Se o grupo estiver ocupado, o chamador faz o trabalho localmente. A administração de TLS, eventos e seções críticas das tarefas traduzidas 0 e 11 continua em série.
+
+**Teste isolado no Poco.** Três execuções de 384 amostras com dados sintéticos e bateria entre 39,6 e 39,7 °C. Cada faixa abaixo mostra as medianas das três execuções. O fator usa o quociente das medianas de cada execução.
+
+| Operação | Um participante | Limite testado | Com o grupo | Fator |
+| --- | ---: | ---: | ---: | ---: |
+| Cópia de 524.272 bytes | 1,054 a 1,283 ms | 4 | 0,701 a 0,760 ms | 1,46 a 1,69× |
+| Cópia de 1.048.560 bytes | 1,288 a 1,456 ms | 4 | 0,896 a 1,083 ms | 1,35 a 1,44× |
+| BC7 2048 × 2048 | 45,18 a 46,13 ms | 8 | 13,23 a 13,89 ms | 3,32 a 3,46× |
+| BC7 4096 × 4096 | 181,31 a 183,55 ms | 8 | 42,27 a 48,01 ms | 3,81 a 4,32× |
+
+No BC7 2048², oito threads chegaram a executar trabalho útil no mesmo lote. A máscara acumulada dos núcleos amostrados foi `0xff`. Ela registra onde cada participante encerrou seu trabalho e não mede o uso simultâneo. Na cópia de 524.272 bytes o limite de oito foi mais lento que um em duas das três execuções. A divisão de cópias pequenas também teve custo alto. Por isso, o [experimento](android/managed/scheduler.c) limita as cópias a quatro participantes. A primeira integração de textura avalia blocos grandes durante o carregamento, que tem um perfil de custo diferente da partida.
+
+O [teste de integração no aparelho](tools/test_scheduler_android.py) exercitou o laço da unidade 330 com 28 combinações de tamanho e alinhamento. Conferiu bytes, registradores, flags, a saída de uma textura 2048², o cancelamento ao mudar de cena e os limites de acesso. Dezesseis casos passaram pelo grupo, com pico de três participantes na cópia. O código de teste usa buffers próprios. Os dados estão em `build/managed/device-runs/native-check-8b7a0246269d.json` e nos arquivos `native-jobs-*` com sufixos `d7febf1ed857`, `fd9dfb1672a6` e `7d438f75dead`.
+
+Para repetir com o aplicativo fechado, usar `python tools/poco_native_jobs.py --device` e `python tools/test_scheduler_android.py --device`. Abrir uma execução por vez com `python tools/poco_reuse.py scheduler` para cópias ou `python tools/poco_reuse.py pooltextures` para BC7. Capturar os logs OriJobs, OriNative e OriTextures desde a abertura e medir a camada SurfaceView com [poco_frames.py](tools/poco_frames.py). O comando `python tools/poco_jobs.py PREFIXO PID` valida o protocolo de cópias e correlaciona as janelas por frame e thread.
+
+#### Medição na partida da 0.20.41
+
+A cópia só se torna candidata na tarefa 0, no [laço verificado da unidade 330](tools/mobile_jobs.py). Os intervalos precisam estar separados, em memória validada do jogo, com 32.768 a 65.535 elementos de 16 bytes. O último elemento fica na thread original para preservar o estado. O ensaio começa na cena 299 após RCpc, com amostra de imagem positiva. Compara quatro blocos de 240 quadros na ordem referência, experimento, experimento, referência. As verificações de elegibilidade ocorrem nas duas condições. O custo de CPU reportado pelo contador de apresentação inclui apenas a thread do Unity.
+
+No Poco (PID 31893, TID 8110), o primeiro save Normal a 0% abriu com Ori visível. Houve amostras escuras durante a transição em 6.101, 6.200 e 6.300. A amostra em 6.400 e a captura da cena confirmaram imagem. Os 6.626.725 blocos BC7 ficaram constantes durante o ensaio. O RCpc entrou no quadro 7.301. O protocolo se completou entre os quadros 7.320 e 8.280 sem comando adicional.
+
+**Nenhuma das 21.222.889 chamadas contabilizadas teve 512 KiB ou mais.** O total de 3.127.241.344 bytes dá 147,35 bytes por chamada e cerca de 22.107 chamadas por quadro. Os 480 quadros de referência custaram 84,41 ms de CPU por quadro na thread do Unity. Nos 480 com divisão permitida, foram 84,08 ms. As três auxiliares (8229, 8230 e 8231) mantiveram seus tempos em `schedstat`. Zero lotes foram entregues. A diferença entre os dois tempos não mede ganho de paralelismo.
+
+| Trecho parado da cena 299 | Quadros de referência do log | Intervalos exibidos | FPS | Média | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Antes de RCpc | 6.570 a 7.011 | 440 | 9,91 | 100,94 ms | 132,93 ms |
+| Referência inicial | 7.339 a 7.525 | 185 | 11,48 | 87,10 ms | 114,57 ms |
+| Divisão permitida | 7.567 a 8.032 | 464 | 11,51 | 86,86 ms | 116,17 ms |
+| Referência final | 8.078 a 8.267 | 187 | 11,68 | 85,59 ms | 107,97 ms |
+
+Os limites do SurfaceFlinger usam os registros Live internos a cada trecho e excluem as bordas incertas. Entre 7.339 e 8.267, incluindo essas bordas, foram 927 intervalos em 80,77 s, **11,48 FPS**, 1% low de 5,91 FPS e p95 de 108,49 ms. Todos os intervalos excederam 33,33 ms. A mediana do RSS foi 2.108 MiB. As frequências medianas das políticas 0, 4 e 7 foram 0,48, 1,8 e 1,8 GHz. A bateria variou de 42,4 a 43,0 °C, estado térmico Android 0. A thread do Unity usou 78,06 s em 80,85 s, com 0,62 s na fila do escalonador.
+
+#### Percurso com movimento após o fim do experimento
+
+Com o escalonamento de cópias já desligado, repeti quatro vezes a sequência salto, direita, salto e esquerda perto do save. Foram 240 ms por salto, 670 ms por direção e pausas de 3 s. O contador de comandos passou de 4 para 20. Ori estava visível na plataforma no fim. Houve 766 intervalos exibidos entre os quadros 8.361 e 9.128, em 68,70 s. O teste não avalia todas as transições nem a campanha completa.
+
+| Versão | FPS | 1% low | Média | p95 | Maior intervalo | CPU do Unity por quadro |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.20.35 | 11,07 | 4,15 | 90,30 ms | 116,24 ms | 406,81 ms | 85,99 ms |
+| 0.20.41 | 11,15 | 3,93 | 89,69 ms | 116,23 ms | 539,59 ms | 86,13 ms |
+
+Na 0.20.41, 100% dos intervalos excederam 33,33 ms e o p99 foi 157,79 ms. As 720 amostras completas do contador indicaram 0,25 ms em Present. A thread usou 66,93 s de CPU em 68,81 s e esperou 0,69 s na fila do sistema. RSS mediano de 2.161 MiB. Medianas das políticas de CPU 0, 4 e 7 em 0,48, 1,8 e 1,8 GHz. Bateria entre 43,0 e 43,4 °C, estado térmico 0. Não houve amostras suficientes para 0,1% low. Tempo e frequência de GPU não foram medidos nesta sessão. Os avisos sobre o desaparecimento de `/proc/31893` ocorreram ao encerrar o jogo, depois do trecho analisado.
+
+O cenário variou menos de 1% em FPS médio entre as versões, com pior pico e 1% low na 0.20.41. Uma execução por versão com temperaturas diferentes não comprova melhora ou regressão. A medição de movimento não envolve o grupo de cópias. A meta de 30 FPS continua distante. Manter a execução normal com o grupo desativado.
+
+**Próxima investigação.** Medir com RCpc ativo a frequência dos chamadores das cópias pequenas e as dependências entre as tarefas 0 e 11. Procurar lotes independentes em nível de tarefa acima do laço. Disparar uma thread para cada cópia de cerca de 147 bytes agravaria o custo de sincronização. Testar a via BC7 separadamente medindo o tempo de carregamento até a primeira imagem confirmada, com e sem o grupo de oito.
+
+Evidências locais na pasta `build/managed/device-runs/`, prefixo `foreground-241-31893-`, arquivos `jobs.json`, `route-full.json`, `warmup-sample-full.json`, `sf.jsonl`, `final.csv`, `OriJobs.log`, `OriTextures.log`, `OriNative.log`, `before-schedstat.txt`, `after-schedstat.txt`, `scene.png` e `after-route.png`. Testes e auditoria em `build/boot/pc241-*.log` e `build/boot/audit241.log`.
 
 ### Referência sem o medidor por tarefa
 
@@ -70,7 +125,7 @@ As tarefas 2 e 5 somaram 16 amostras. As quatro primeiras funções concentraram
 
 No PC, o [teste do laço da unidade 330](tools/test_copy330_partition.py) executou o código ARM64 de +0x1324 a +0x1370 em memória privada com três blocos em seis ordens. As 6.912 comparações de regiões distintas coincidiram com a referência, incluindo os últimos 16 bytes lógicos. Nos 448 controles com sobreposição e destino à frente da origem, a ordem inversa alterou os dados em todos os casos. A simulação verifica dependências, sem medir desempenho ou provar segurança de execução concorrente. A unidade 426 também passou nas [960 comparações ARM64](tools/test_rcpc_gather.py) da variante isolada. Nenhuma dessas mudanças entrou no jogo.
 
-**Próximo experimento** · Medir, por faixa de tamanho, quantas cópias da unidade 330 têm regiões disjuntas e pertencem exclusivamente à CPU. Preservar a ordem para áreas sobrepostas ou compartilhadas, recursos mapeados da GPU e casos sem proprietário comprovado. Confirmar o perfil por função após RCpc. Para sobrepor as tarefas 0 e 11, identificar quais eventos ligam a produção e o consumo de cada quadro e isolar o contexto de cada executor antes de alterar o escalonador.
+**Hipótese levantada na 0.20.40** · Medir, por faixa de tamanho, quantas cópias da unidade 330 têm regiões disjuntas e pertencem exclusivamente à CPU. Preservar a ordem para áreas sobrepostas ou compartilhadas, recursos mapeados da GPU e casos sem proprietário comprovado. Confirmar o perfil por função após RCpc. Para sobrepor as tarefas 0 e 11, identificar quais eventos ligam a produção e o consumo de cada quadro e isolar o contexto de cada executor antes de alterar o escalonador.
 
 Evidências locais em `build/managed/device-runs/` com prefixo `foreground-240-18542-` e arquivos `steady-full-owner.json`, `load-owner.json`, `scene.png`, `post.csv`, `OriNative.log` e `OriPerf.log`. Os testes do PC estão em `build/boot/copy330-partition240.log` e `build/boot/gather240.log`.
 
