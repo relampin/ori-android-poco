@@ -87,7 +87,8 @@ def generate(src):
       __android_log_print(ANDROID_LOG_INFO,"OriTextures","SwapTrial frame=%llu reuse=%u",
         (unsigned long long)frame,unsigned(reuse));
     if (status == VK_SUBOPTIMAL_KHR && reuse && m_presenter->hasSwapChain()
-        && m_desc.Width == 1280 && m_desc.Height == 720) {
+        && ((m_desc.Width == 1280 && m_desc.Height == 720) ||
+            (m_desc.Width == 1920 && m_desc.Height == 1080 && std::getenv("ORI_FHD")))) {
       const auto info = m_presenter->info();
       if (info.imageExtent.width == m_desc.Width && info.imageExtent.height == m_desc.Height)
         return;

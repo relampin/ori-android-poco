@@ -9,6 +9,7 @@ using VkFormatFeatureFlags2=uint64_t;
 #endif
 #include <vulkan/vulkan_android.h>
 #include <cwchar>
+#include <cstdlib>
 namespace dxvk {
 DxvkPlatformExts DxvkPlatformExts::s_instance;
 std::string_view DxvkPlatformExts::getName(){return "Android WSI";}
@@ -33,11 +34,13 @@ bool getDisplayName(HMONITOR m,WCHAR (&name)[32]){
 }
 bool getDesktopCoordinates(HMONITOR m,RECT *r){
     if(!r||m!=getDefaultMonitor()) return false;
-    *r={0,0,1280,720}; return true;
+    const bool fhd=std::getenv("ORI_FHD")!=nullptr;
+    *r={0,0,fhd?1920:1280,fhd?1080:720}; return true;
 }
 bool getDisplayMode(HMONITOR m,uint32_t i,WsiMode *mode){
     if(m!=getDefaultMonitor()||i||!mode) return false;
-    *mode={1280,720,{60,1},32,false}; return true;
+    const bool fhd=std::getenv("ORI_FHD")!=nullptr;
+    *mode={fhd?1920u:1280u,fhd?1080u:720u,{60,1},32,false}; return true;
 }
 bool getCurrentDisplayMode(HMONITOR m,WsiMode *mode){return getDisplayMode(m,0,mode);}
 bool getDesktopDisplayMode(HMONITOR m,WsiMode *mode){return getDisplayMode(m,0,mode);}

@@ -132,6 +132,12 @@ void engine_categories(const uint8_t *buf,unsigned size){
     }
 }
 static ANativeWindow *screen;
+#ifdef ORI_RCPC_TRIAL
+extern void ori_full_hd(void);
+JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_enableFullHD(JNIEnv *env,jclass cls){
+    ori_full_hd();
+}
+#endif
 static _Atomic unsigned sample_state, preview_enabled;
 #ifdef ORI_RCPC_TRIAL
 // Record the frame at PixelCopy request time. A delayed callback from the
@@ -234,6 +240,7 @@ extern unsigned graphics_presents,graphics_draws,graphics_failed,graphics_shader
 void *guest_surface(unsigned width,unsigned height) {
     if(!screen || width>4096 || height>4096) return NULL;
     if(width && height && ANativeWindow_setBuffersGeometry(screen,width,height,0)) return NULL;
+    __android_log_print(ANDROID_LOG_INFO,"OriNative","GuestSurface request=%ux%u",width,height);
     return screen;
 }
 JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_closeDisplay(JNIEnv *env,jclass cls) {

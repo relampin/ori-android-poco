@@ -1,6 +1,7 @@
 #pragma once
 // One 16:9 logical surface. The mobile presenter owns scaling to the physical display.
-enum { DISP_W=1280, DISP_H=720, DISP_ID=0x4100 };
+enum { DISP_ID=0x4100 };
+static int32_t DISP_W=1280, DISP_H=720;
 #define USER(name) void I_user32_dll_##name(CPU *c)
 USER(GetSystemMetrics) {
     switch((int)A0) {
@@ -292,8 +293,15 @@ USER(SetCapture) {uint64_t old=capture; if(window_at(A0)) capture=A0; RET(old);}
 USER(ReleaseCapture) {capture=0; RET(1);}
 // This Android input provider has no Win32 raw HID devices. A touch
 // cursor and translated key events are independent of raw input.
-static int32_t pointer_x=DISP_W/2,pointer_y=DISP_H/2;
-static int32_t clip_bounds[4]={0,0,DISP_W,DISP_H};
+static int32_t pointer_x=640,pointer_y=360;
+static int32_t clip_bounds[4]={0,0,1280,720};
+// Called once before Unity starts. The default guest desktop stays at 720p.
+void ori_full_hd(void) {
+    DISP_W=clip_bounds[2]=1920;
+    DISP_H=clip_bounds[3]=1080;
+    pointer_x=DISP_W/2;
+    pointer_y=DISP_H/2;
+}
 static void move_pointer(int32_t x,int32_t y){
     pointer_x=x<clip_bounds[0]?clip_bounds[0]:x>=clip_bounds[2]?clip_bounds[2]-1:x;
     pointer_y=y<clip_bounds[1]?clip_bounds[1]:y>=clip_bounds[3]?clip_bounds[3]-1:y;

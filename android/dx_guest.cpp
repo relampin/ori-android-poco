@@ -487,7 +487,8 @@ extern "C" __attribute__((visibility("default"))) uint32_t native_dx(
             auto p=reinterpret_cast<uint8_t*>(a[1]);
             std::memset(p,0,96);
             wide(reinterpret_cast<uint16_t*>(p),L"\\\\.\\DISPLAY1",32);
-            int32_t coords[]={0,0,1280,720,1,1};
+            const bool fhd=std::getenv("ORI_FHD")!=nullptr;
+            int32_t coords[]={0,0,fhd?1920:1280,fhd?1080:720,1,1};
             std::memcpy(p+64,coords,sizeof coords);
             uint64_t monitor=0x4100;std::memcpy(p+88,&monitor,8);
             return S_OK;

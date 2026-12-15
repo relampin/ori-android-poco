@@ -91,6 +91,12 @@ class TouchSample {
         p.release();
         assert mouse.toString().equals("640.360.0 1279.719.1 1279.719.2 "):mouse;
         mouse.setLength(0);
+        p.setFullHD();
+        p.onTouchEvent(new MotionEvent(0,0,2,cx,cy));
+        p.onTouchEvent(new MotionEvent(2,0,2,w+10,h+10));
+        p.release();
+        assert mouse.toString().equals("960.540.0 1919.1079.1 1919.1079.2 "):mouse;
+        mouse.setLength(0);
         System.out.println(w+"x"+h+" touch positions, multitouch, reversal, cancel, toggle and mouse scaling passed");
     }
     public static void main(String[] args){run(2712,1220);run(1280,720);run(1920,1080);run(1600,720);}

@@ -1555,3 +1555,16 @@ if elf.get_symbol("scene_inputs"):
         word=elf.get_symbol("scene_queries").value+(j//63)*8
         assert int.from_bytes(uc.mem_read(word,8),"little")== (1<<min(63,len(slots)-j))-1
     print("Read-only external scene slots: absent, selected, bounds, and deny-write passed")
+    if "--managed" in sys.argv:
+        # Switch only after the entire reference desktop suite has passed.
+        uc.reg_write(UC_ARM64_REG_SP,0xfffffe0)
+        uc.reg_write(UC_ARM64_REG_LR,stop)
+        uc.emu_start(elf.get_symbol("ori_full_hd").value,stop,count=500)
+        assert uc.reg_read(UC_ARM64_REG_PC)==stop
+        assert [user("GetSystemMetrics",n) for n in (0,1,78,79)]==[1920,1080,1920,1080]
+        assert user("MonitorFromPoint",(1079<<32)|1919,0)==0x4100
+        assert not user("MonitorFromPoint",(1080<<32)|1920,0)
+        assert user("GetCursorPos",out)==1 and struct.unpack("<ii",uc.mem_read(out,8))==(960,540)
+        assert user("SetCursorPos",2048,1536)==1
+        assert user("GetCursorPos",out)==1 and struct.unpack("<ii",uc.mem_read(out,8))==(1919,1079)
+        print("ARM64 1920x1080 guest metrics, monitor and cursor bounds passed")

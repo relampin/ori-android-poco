@@ -12,6 +12,8 @@ final class GamePad extends View {
     private final PadState pad;
     private final Pointer pointer;
     private final View video;
+    private int screenWidth=1280, screenHeight=720;
+    void setFullHD(){screenWidth=1920;screenHeight=1080;}
     private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final int NONE=0,STICK=-1,MOUSE=-2,BUTTON=-3,HIDE=-4,MODE=-5,SOUND=-6;
     private final int[] roles=new int[32];
@@ -90,8 +92,8 @@ final class GamePad extends View {
     }
     private void mouse(int id,float a,float b,int action,int ms){
         if(id!=contact)return;
-        px=Math.max(0,Math.min(1279,(int)(1280*(a-video.getLeft())/Math.max(1,video.getWidth()))));
-        py=Math.max(0,Math.min(719,(int)(720*(b-video.getTop())/Math.max(1,video.getHeight()))));
+        px=Math.max(0,Math.min(screenWidth-1,(int)(screenWidth*(a-video.getLeft())/Math.max(1,video.getWidth()))));
+        py=Math.max(0,Math.min(screenHeight-1,(int)(screenHeight*(b-video.getTop())/Math.max(1,video.getHeight()))));
         pointer.send(px,py,action,ms);
         if(action==2)contact=-1;
     }

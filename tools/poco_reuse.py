@@ -1,4 +1,4 @@
-"""Start the installed 0.20.33 experimental mode without replacing data."""
+"""Start the installed experimental mode without replacing data."""
 import argparse
 import re
 from phone_test import device
@@ -6,7 +6,7 @@ from phone_test import device
 PACKAGE="com.poiopro.orinative"
 
 
-def start(mode):
+def start(mode,fullhd=False):
     phone,info=device()
     if info["model"]!="2311DRK48I":
         raise SystemExit("Modelo diferente do POCO testado.")
@@ -14,11 +14,13 @@ def start(mode):
     if "showing=false" not in state:
         raise SystemExit("Para iniciar, o aparelho precisa estar desbloqueado.")
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")
-    if version.strip()!="versionName=0.20.33":
-        raise SystemExit("O teste requer a 0.20.33 instalada.")
+    version=version.strip().removeprefix("versionName=")
+    if version not in ("0.20.33","0.20.34") or (fullhd and version!="0.20.34"):
+        raise SystemExit("O teste requer a 0.20.33 ou 0.20.34. Para 1080p use a 0.20.34.")
     if phone("shell",f"pidof {PACKAGE} || true"):
         raise SystemExit("O jogo já está rodando. A execução atual foi preservada.")
     args=["--ez","autocheck","true","--ez","inspectpasses","false","--ez","inspectactor","false"]
+    if fullhd:args+=["--ez","fullhd","true"]
     if mode=="compare":
         args+=["--ez","presentbench","true"]
     else:
@@ -29,10 +31,12 @@ def start(mode):
     pid=phone("shell",f"pidof {PACKAGE} || true")
     if "Status: ok" not in launch or not re.fullmatch(r"\d+",pid):
         raise SystemExit("O Android não confirmou a inicialização.")
-    print("POCO X6 Pro 0.20.33",mode,"PID",pid)
+    print("POCO X6 Pro",version,mode,"1080p" if fullhd else "720p","PID",pid)
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode",choices=("compare","diagnose","reuse"))
-    start(parser.parse_args().mode)
+    parser.add_argument("--fullhd",action="store_true")
+    args=parser.parse_args()
+    start(args.mode,args.fullhd)

@@ -133,6 +133,8 @@ public final class MainActivity extends Activity {
     private static native long[] counts();
     private static native long loadingProgress();
     private static native void enablePreview();
+    private static native void enableFullHD();
+    private boolean fullHD;
     private static native long[] graphicsMemory();
     private static native boolean previewReady();
     private static native void previewDone(boolean hasColor);
@@ -145,7 +147,7 @@ public final class MainActivity extends Activity {
         File dir=getExternalFilesDir(null);
         if(dir==null)return;
         long start=SystemClock.elapsedRealtime();
-        String name="ori-progress-0.20.33-"+System.currentTimeMillis()+"-"+android.os.Process.myPid()+".csv";
+        String name="ori-progress-0.20.34-"+System.currentTimeMillis()+"-"+android.os.Process.myPid()+".csv";
         File file=new File(dir,name);
         try{
             if(!file.createNewFile())return;
@@ -251,12 +253,15 @@ public final class MainActivity extends Activity {
         scroll=new ScrollView(this);scroll.setBackgroundColor(0xff08181f);
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(22),dp(34),dp(22),dp(26));scroll.addView(panel);
-        line("ANDROID ARM64   /   0.20.33",12,0xff79d7c6,10).setTypeface(Typeface.MONOSPACE);
+        line("ANDROID ARM64   /   0.20.34",12,0xff79d7c6,10).setTypeface(Typeface.MONOSPACE);
         line("Ori and the Will of the Wisps",23,Color.WHITE,10).setTypeface(Typeface.DEFAULT_BOLD);
         line("Saída do Unity   ·   Direct3D 11 → Vulkan",14,0xffbacfd4,16);
         video=new SurfaceView(this);
         root.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
-        video.getHolder().setFixedSize(1280,720);
+        fullHD = getIntent().getBooleanExtra("fullhd",false)
+                && "duchamp".equals(android.os.Build.DEVICE)
+                && "2311DRK48I".equals(android.os.Build.MODEL);
+        video.getHolder().setFixedSize(fullHD ? 1920 : 1280,fullHD ? 1080 : 720);
         root.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
             int width=r-l,height=b-t;
             int scale=Math.min(width/16,height/9);
@@ -266,6 +271,7 @@ public final class MainActivity extends Activity {
             }
         });
         pad=new GamePad(this,video,MainActivity::key,MainActivity::pointer);
+        if(fullHD)pad.setFullHD();
         pad.testSound=this::trySound;
         pad.setVisibility(View.GONE);
         root.addView(pad,new FrameLayout.LayoutParams(-1,-1));
@@ -360,6 +366,10 @@ public final class MainActivity extends Activity {
             Input[] opened=new Input[Inputs.names.length];boolean attached=false;
             try{
                 try{
+                    if(fullHD){
+                        android.system.Os.setenv("ORI_FHD","1",true);
+                        enableFullHD();
+                    }
                     boolean testedPoco = "duchamp".equals(android.os.Build.DEVICE)
                             && "2311DRK48I".equals(android.os.Build.MODEL);
                     if(getIntent().getBooleanExtra("pool16",testedPoco))
