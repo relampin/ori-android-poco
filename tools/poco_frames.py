@@ -64,7 +64,7 @@ def distribution(times):
     return stats
 
 
-def parse(rows,pid,first,last):
+def parse(rows,pid,first,last,*,allow_input=False):
     identity=None
     previous=set()
     gaps=[]
@@ -92,7 +92,10 @@ def parse(rows,pid,first,last):
             metrics[int(ticks[-1][1])]=task
     if first not in live or last not in live or last<=first:raise ValueError("Missing Live bounds")
     points=[live[f] for f in sorted(live) if first<=f<=last]
-    if len({(l,k) for t,l,k in points})!=1:raise ValueError("Scene or inputs changed")
+    if len({l for t,l,k in points})!=1:raise ValueError("Scene changed")
+    keys=[k for t,l,k in points]
+    if any(a>b for a,b in zip(keys,keys[1:])):raise ValueError("Input counter reset")
+    if not allow_input and keys[0]!=keys[-1]:raise ValueError("Inputs changed")
     if any(not n for f,n in surface.items() if first<=f<=last):raise ValueError("Black frame sampled")
     start,end=live[first][0],live[last][0]
     if any(b>start and a<end for a,b in gaps):raise ValueError("Surface buffer did not overlap")
@@ -102,6 +105,8 @@ def parse(rows,pid,first,last):
     result=distribution(stamps)
     result.update(pid=pid,tid=identity[1],scene=live[first][1],keys=live[first][2],
                   first=first,last=last,live_delta=last-first)
+    if allow_input:
+        result.update(keys_end=keys[-1],input_delta=keys[-1]-keys[0],allow_input=True)
     logs=[(f,metrics[f]) for f in sorted(metrics) if first<=f<=last]
     for item,pattern in (("rss_kib",r"VmRSS:\s*(\d+)"),("battery_deci_c",r"temperature:\s*(\d+)"),
                          ("thermal_status",r"Thermal Status:\s*(\d+)"),("charge_counter",r"Charge counter:\s*(\d+)")):
@@ -130,9 +135,11 @@ if __name__=="__main__":
     p.add_argument("--seconds",type=int,default=1200)
     p.add_argument("--interval",type=float,default=3.6,help="Seconds between SurfaceFlinger polls")
     p.add_argument("--window",type=int,nargs=2)
+    p.add_argument("--allow-input",action="store_true",help="Report interactive play in a single scene")
     a=p.parse_args()
+    if a.allow_input and not a.window:p.error("--allow-input requires --window")
     if a.window:
-        report=parse([json.loads(line) for line in a.file.read_text().splitlines()],a.pid,*a.window)
+        report=parse([json.loads(line) for line in a.file.read_text().splitlines()],a.pid,*a.window,allow_input=a.allow_input)
         print(json.dumps(report,indent=2))
     else:
         if not a.serial or not a.tid:p.error("Supply device serial and Unity TID for capture")

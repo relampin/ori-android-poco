@@ -26,6 +26,16 @@ class Tests(unittest.TestCase):
                        batch(5,10,scene=2),batch(5,10,blank=8)]:
             with self.assertRaises(ValueError):
                 parse([batch(1,5),second],5,1,10)
+    def test_interactive_window(self):
+        first=batch(1,6,keys=4)
+        rows=[first,batch(6,10,keys=7)]
+        with self.assertRaises(ValueError):parse(rows,5,1,10)
+        result=parse(rows,5,1,10,allow_input=True)
+        self.assertEqual((result["keys"],result["keys_end"],result["input_delta"]),(4,7,3))
+        self.assertEqual(result["fps"],10)
+        for second in (batch(6,10,keys=3),batch(6,10,keys=6,scene=2),
+                       batch(6,10,keys=6,blank=8),batch(7,10,keys=6)):
+            with self.assertRaises(ValueError):parse([first,second],5,1,10,allow_input=True)
     def test_low(self):
         t=[i*10000000 for i in range(5001)]
         t[-1]+=50000000

@@ -1,0 +1,229 @@
+# Desempenho no POCO X6 Pro · 15/12/2026
+
+## Resultado por resolução
+
+**Em 1080p, a partida com comandos teve média de 1,69 FPS em 209,30 s no Pântano Tinteiro, com uma pausa de 17,30 s.** A imagem de Ori apareceu após reabrir o experimento da 0.20.35. Houve duas falhas de carregamento em Full HD nas execuções anteriores. O modo continua experimental.
+
+| Etapa | 1280 × 720 | 1920 × 1080 |
+| --- | --- | --- |
+| Abertura, com reutilização da cadeia de apresentação | 31,73 FPS na 0.20.33 | 25,58 FPS na 0.20.34 e 25,46 FPS na 0.20.35 |
+| Tela de título | 12,02 FPS na 0.20.31 com apresentação original | 20,09 e 20,24 FPS na 0.20.35 com reutilização |
+| Pântano, com Ori parado | 7,57 → 8,48 FPS na 0.20.30 com a otimização de CPU | Sem trecho equivalente |
+| Pântano, com comandos e carregamento de recursos | Sem trecho equivalente | 1,69 FPS na 0.20.35 |
+
+A abertura é o trecho mais comparável entre as resoluções. A tela de título e a partida têm cargas diferentes, e as versões de teste também diferem no tratamento da apresentação. A resolução padrão continua em 720p.
+
+**Meta de 30 FPS sustentados** · O orçamento é de 33,33 ms por quadro. Na cena 299, todas as apresentações medidas no ensaio A/B/B/A excederam esse valor. O resultado diz respeito ao Pântano Tinteiro com Ori parado no primeiro save Normal a 0%. Caminhar e saltar são verificações funcionais separadas.
+
+## Abertura de referência e estabilidade de memória
+
+O checkpoint local de 1465c08 contém o histórico Git e o instalador assinado da 0.20.29. A repetição da 0.20.29 no processo 7459 caiu em `libGLES_mali.so` antes da medição em jogo, ao criar um buffer de transferência da segunda textura RGBA8 de 2.048 × 4.096, 32 MiB. A pilha inclui `D3D11CommonTexture::CreateMappedBuffer`, `DxvkBuffer::allocBuffer` e `DxvkMemoryAllocator::tryAllocDeviceMemory`. A cópia por memmove da 0.20.28 já havia sido retirada. O problema pode ocorrer na ausência dessa mudança.
+
+As duas quedas da 0.20.28 ocorreram durante a vinculação de memória de buffer. Os deslocamentos 0xa177bc e 0x1be24c4 da Mali voltaram a aparecer. Também houve queda na 0.20.25 ao gravar barreiras. A coincidência de posições do driver justifica investigar o ciclo de vida dos recursos. Ainda faltam dados para atribuir a falha a um limite de bytes, alinhamento ou erro do driver. Há execuções bem-sucedidas com 2.021 MiB reservados.
+
+A 0.20.30 reduziu o tamanho de bloco do alocador DXVK de 32 para 16 MiB, configurável. A cena abriu com 1.975,02 MiB de pico reservado, redução de 45,98 MiB frente aos picos anteriores. Na passagem pela segunda textura havia 1.989.652 KiB reservados e 1.917.317 KiB usados. Logo após a transição o uso chegou a 1.914.978 KiB, como nas referências anteriores. O ganho medido aqui é a redução de reserva. Nenhuma mudança em geometryStreams, no fluxo de vértices ou no conteúdo das texturas. A estabilidade da transição exige mais repetições.
+
+## Experimento com uma rotina ARM64
+
+A função `F_1611caa80` somou 976 das 4.306 amostras de CPU na 0.20.27. A hipótese foi diminuir a serialização no laço que alterna leituras e escritas em blocos de 32 bytes. [A Arm descreve a diferença de ordenação entre LDAR e LDAPR](https://developer.arm.com/community/arm-community-blogs/b/tools-software-ides-blog/posts/enabling-rcpc-in-gcc-and-llvm). O compilador recebeu `-march=armv8-a+rcpc` somente para a variante dessa função. A verificação das 1.481 instruções aceita apenas as 119 substituições LDAR → LDAPR. Escritas STLR, barreiras, registros e desvios se mantêm. O caminho original continua no binário.
+
+O teste em Unicorn compara bytes e registradores em 960 casos, inclusive sobreposições. Essa verificação é sequencial. Ela não demonstra equivalência sob concorrência arbitrária. Por isso a intervenção fica restrita à rotina medida e à CPU com HWCAP_LRCPC. Os outros acessos e locks seguem inalterados.
+
+### Comparação dentro do mesmo processo
+
+Versão 0.20.30, commit c513f76, PID 14397, thread do Unity 17123. SHA-256 do APK `fe6ba30339e4c1531d9e6bbf12a19d4bce0dabea906b8c840015dae14dd915f2`. Bateria de 38,5 °C na abertura. Blocos de 16 MiB nas quatro janelas. Sem inspeção de malha ou passes, amostrador de CPU e Perfetto desligados. Contadores do port, consulta de atividade por UID e leitura externa do SurfaceFlinger ativos em todas as janelas. A significa função original e B significa variante RCpc. O log confirma a mudança em 7.924 e a volta em 9.124. Duas janelas B consecutivas compõem uma exposição à variante.
+
+| Trecho | Quadros Live | Intervalos | Duração (s) | FPS | Média (ms) | p50 | p95 | p99 | 1% low (FPS) | CPU Unity (ms) | Bateria (°C) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| A1 | 7.324–7.914 | 589 | 76,66 | 7,68 | 130,14 | 124,53 | 166,03 | 225,14 | 3,38 | 105,44 | 42,1–42,5 |
+| B1 | 7.940–8.518 | 577 | 68,58 | 8,41 | 118,85 | 116,22 | 151,13 | 184,64 | 4,55 | 90,55 | 42,5–43,2 |
+| B2 | 8.552–9.105 | 552 | 64,49 | 8,56 | 116,84 | 116,22 | 149,26 | 170,10 | 5,35 | 90,17 | 43,2–43,6 |
+| A2 | 9.139–9.710 | 570 | 76,54 | 7,45 | 134,28 | 124,55 | 182,63 | 301,40 | 3,04 | 104,68 | 43,6–44,0 |
+
+| Medida | A | B |
+| --- | ---: | ---: |
+| Intervalos / segundos | 1.159 / 153,194 | 1.129 / 133,072 |
+| FPS por tempo total | 7,566 | 8,484 |
+| Tempo médio por quadro | 132,178 ms | 117,867 ms |
+| CPU da thread principal | 105,060 ms | 90,362 ms |
+| CPU fora de Present | 98,916 ms | 84,131 ms |
+| CPU em Present | 6,144 ms | 6,231 ms |
+| Tempo decorrido em Present | 24,452 ms | 29,704 ms |
+
+Ganho de 12,13% em FPS. As duas janelas otimizadas superaram ambas as referências. A CPU fora de Present caiu 14,785 ms. O tempo decorrido em Present subiu 5,252 ms. As médias de CPU vêm de blocos completos de 360 quadros por trecho e não devem ser somadas ao tempo de exibição. O aquecimento, a ordem fixa e uma única execução limitam a generalização. A média de CPU em B, isoladamente, ainda equivale a 2,71 vezes o orçamento de um quadro.
+
+### Contadores e diagnóstico separado
+
+- O [coletor](tools/poco_frames.py) usa o segundo timestamp de apresentação do SurfaceFlinger, elimina registros repetidos e pendentes e confere a sobreposição do histórico, o PID, a camada e a diferença para Live. O [comparador](tools/poco_trial.py) verifica a cena e o contador de comandos. Para os lows usa-se 1.000 dividido pela média em ms dos intervalos mais lentos, arredondando o número de intervalos para cima. Cada cauda requer pelo menos cinco observações. A série não alcançou os 5.000 intervalos necessários para 0,1% low por condição.
+- [Perfetto](tools/poco_trace.py) coletado **depois** das janelas, de volta à referência. Em 11,998 s sem perdas reportadas, a thread principal executou 10,027 s, ficou pronta na fila por 0,315 s, dormiu por 1,406 s e ficou em espera ininterruptível por 0,128 s. Usou 7,454 s no núcleo 7, 2,531 s nos núcleos 4 a 6 e 42 ms nos demais. A segunda thread consumiu 2,846 s. Frequências médias ponderadas de 831, 1.224 e 1.800 MHz nos três grupos. O núcleo 7 permaneceu a 1.800 MHz durante o trace. O estado térmico reportado foi 0. O sensor coletado mede a bateria e não permite excluir limites de frequência por temperatura ou energia.
+- GPU entre 265 e 601 MHz, média de 507 MHz no trace. Durante A1, B1, B2 e A2, a atividade por UID foi de 37,47%, 40,59%, 41,88% e 36,55%. Isso sugere cerca de 48 a 49 ms ativos por intervalo exibido, com janelas de contadores assíncronas. O tempo individual de GPU e a ocupação total do chip continuam desconhecidos. Não somar estes tempos aos da CPU.
+- RSS médio de 2.085,39 MiB, swap de 476,58 MiB e memória gráfica média de 1.902,87 MiB, com máximo de 1.974,36 MiB no trace. Memória compartilhada pode aparecer em mais de um contador. A bateria reportou em média 2.659 mW, 691 mA e 3,85 V com USB conectado. O consumo é do aparelho. Acesso direto a simpleperf e à frequência Mali via sysfs indisponível nas permissões normais.
+- Os quadros 8.000 e 9.000 registram 813 e 815 desenhos, 134 e 132 vínculos de destino, 18 e 17 limpezas e 428 pipelines prontos. O contador de cópias não abrange Map e blits internos. Não há falhas de pipeline nessas amostras. O contador BC7 ficou em 6.626.725 na cena já carregada.
+
+## Validação a quente em uma nova abertura
+
+A 0.20.31, commit 43fa1f1, SHA-256 `5bbf1b54a97848fbba59f49e7db19aa3cc8682d1d2d8b3b41b45f97f054820b0`, iniciou com a bateria a 41,0 °C. O processo 11712 restaurou o perfil 2157. O título teve 12,02 FPS em 16,05 s. O primeiro save Normal a 0% abriu e a memória Vulkan atingiu novamente 1.975,02 MiB. Ori apareceu, saltou, aterrissou e respondeu ao movimento para ambos os lados. O processo foi encerrado manualmente com a bateria a 45,6 °C.
+
+O pedido da cena 299 ocorreu no quadro 6.084. A ativação programada no 7.284 ocorreu durante a tela preta. O quadro 7.700 ainda estava sem cor. A imagem do personagem foi confirmada por captura e a amostra no quadro 7.800 marcou 552 dos 576 pontos com cor. O aparecimento tardio motivou uma condição adicional para a próxima versão.
+
+| Medida no Poco | Resultado da 0.20.31 |
+| --- | ---: |
+| Janela sem comandos, antes do trace | 7.777–7.884 |
+| Intervalos / duração | 106 / 16,022 s |
+| FPS / tempo médio | 6,616 / 151,15 ms |
+| p50 / p95 / p99 | 149,25 / 190,97 / 296,69 ms |
+| Bateria / RSS mediana | 45,3–45,5 °C / 2.115 MiB |
+| Frequência observada no núcleo 7 | 1,4 GHz |
+
+O trecho curto não atingiu a duração prevista para uma repetição limpa nem permitiu calcular os lows. A janela completa de CPU de 120 quadros encerrada em 7.920 teve 119,71 ms na thread do Unity, dos quais 7,41 ms em Present. Esse bloco se estende até o início do diagnóstico e fica fora da comparação controlada. A diferença de condições impede atribuir a redução de FPS a uma regressão de código.
+
+O segundo trace durou 6,004 s, com a thread principal em execução por 4,782 s e 222 ms na fila. Médias de CPU de 895, 1.271 e 1.400 MHz por grupo, GPU a 452 MHz entre 265 e 601 MHz, RSS de 2.116 MiB, GPU de 1.894 MiB e swap de 466 MiB. Bateria em média a 2.454 mW via USB. CPU 7 mais lenta e aparelho mais quente são compatíveis com limitação de frequência. Não foi possível determinar a política que restringiu o clock.
+
+### Por que investigar o alocador gráfico
+
+| Origem do despertar da thread principal | 0.20.30 · 12 s | 0.20.31 · 6 s |
+| --- | ---: | ---: |
+| Serviço de alocação gráfica MediaTek | 477 após 848 ms | 220 após 647 ms |
+| Thread de eventos Mali | 96 após 519 ms | 37 após 201 ms |
+
+Na 0.20.31, quatro consultas do SurfaceFlinger na mesma camada durante a carga mostraram 13 IDs de buffer. Em jogo, outras quatro mostraram oito IDs. Todos tinham 1280 × 720. A troca de IDs e os despertares repetidos justificam rastrear a cadeia de apresentação. Isoladamente não identificam o ponto de alocação. O quadro 8.000 registrou 816 desenhos, 135 vínculos, 19 limpezas e 428 pipelines prontos, com zero falhas.
+
+## Versão de diagnóstico 0.20.32
+
+Commit f6f8eeb, APK ARM64 assinado com SHA-256 `eeabe50719da4d2dd7053923bb0421a9aab2dd4e365c453567d70c036d8f1e79`. No modo de partida, a cópia otimizada passa a exigir uma amostra de PixelCopy com cor, solicitada a partir de 1.200 quadros nesta visita à cena. Uma amostra atrasada do menu fica fora do intervalo. O teste ARM64 verifica ausência de imagem, amostra antiga, ativação e retorno à referência. A detecção de cor precisa de confirmação visual do personagem em cada teste.
+
+O diagnóstico de apresentação é opcional. Gerar primeiro a biblioteca com `python tools/dx_android.py --trial --probe-present`, depois acrescentar `--probe-present` aos comandos de APK e verificação da 0.20.31. A biblioteca de referência permanece separada. Ativar `--ez presentprobe true` somente para diagnóstico e analisar o log OriTextures com `python tools/poco_present.py ARQUIVO PID`. O comparador de FPS rejeita logs com essa sonda. Cada registro agrega 120 chamadas do fluxo de apresentação. Recriação pode estar contida na sincronização ou na aquisição, por isso os tempos não são aditivos. Os contadores da fila são assíncronos e usam diferenças entre registros consecutivos.
+
+O PID 13453 restaurou o perfil 2196. Foram observadas 360 apresentações instrumentadas na abertura, cena 307. O primeiro bloco inclui a inicialização. Nos dois blocos seguintes houve 120 recriações por 120 chamadas em cada bloco, sempre após VK_SUBOPTIMAL_KHR. Houve zero VK_ERROR_OUT_OF_DATE_KHR, outros erros ou novas tentativas de aquisição. O tempo médio de recriação por chamada foi de 38,37 e 39,30 ms, quase todo o custo de sincronização com a apresentação anterior. O caminho de recriação chama waitForIdle e reconstrói as imagens. Foram registradas 5,27 e 5,29 submissões de fila por apresentação e 87 passes por apresentação nesses blocos. A medição demonstra o problema na abertura. Nenhum valor foi extrapolado para a partida.
+
+## Experimento de apresentação 0.20.33
+
+Commit e7bcb40, SHA-256 `c33b7a48820a51b3938d27e79083431cf28b389ca13a0e61905d9e0903a913a6`. [A especificação Vulkan permite continuar apresentando com SUBOPTIMAL](https://docs.vulkan.org/spec/latest/chapters/VK_KHR_surface/wsi.html). O ensaio mantém a cadeia válida somente no Poco identificado quando o tamanho solicitado e o tamanho real são ambos 1280 × 720. OUT_OF_DATE, mudança de modo, superfície indisponível e outros erros continuam nos caminhos originais.
+
+O extra de inicialização `--ez presentbench true` ativa a reutilização do quadro 601 ao 1.320. A referência está ativa nos dois lados desse intervalo. O app inicia sem a coleta detalhada de apresentação, sem temporizador de amostragem e sem sondas de malha. Os registros de troca e os tempos acumulados a cada 120 quadros permanecem. [O comparador](tools/poco_swap_trial.py) exclui o trecho inicial de cada modo. Os FPS usam as amostras de Live inteiramente dentro das janelas e os timestamps de exibição. As métricas de CPU e Present usam os blocos inteiros do app. A coleta de SurfaceFlinger solicita 1,1 s entre consultas para diminuir o risco de perder o histórico circular em taxas maiores.
+
+### Resultado da abertura na 0.20.33
+
+| Métrica | Original A1 | Reuso B | Original A2 |
+| --- | ---: | ---: | ---: |
+| Quadros Live | 281–557 | 775–1.290 | 1.445–1.786 |
+| Intervalos / segundos | 275 / 16,17 | 515 / 16,23 | 340 / 20,16 |
+| FPS exibidos | 17,006 | 31,733 | 16,861 |
+| Média (ms) | 58,80 | 31,51 | 59,31 |
+| p50 / p95 / p99 (ms) | 58,09 / 91,30 / 116,24 | 33,18 / 33,40 / 56,84 | 58,10 / 83,12 / 116,22 |
+| 1% low (FPS) | Insuficiente | 10,04 | Insuficiente |
+| Intervalos acima de 33,33 ms | 93,09% | 6,41% | 97,65% |
+| Present (ms) | 35,98 | 6,45 | 36,64 |
+| CPU da thread do Unity (ms) | 28,48 | 23,80 | 27,12 |
+| Bateria (°C) | 41,9–42,3 | 42,5 | 42,5–42,6 |
+
+O PID 14572 exibiu 87,5% mais quadros por segundo no trecho B que os dois trechos de referência juntos, que tiveram média de 16,93 FPS. O efeito se desfez no retorno ao código original. A abertura ainda tem travamentos pontuais. O processo de diagnóstico 16965 fez duas recriações no bloco inicial e depois nenhuma nos 480 retornos SUBOPTIMAL dos quatro blocos seguintes. A superfície continuou exibindo a animação. A frequência de 30 FPS não pode ser generalizada para a partida.
+
+Para repetir com o APK já instalado, fechar o processo do jogo e executar `python tools/poco_reuse.py compare`. Usar `diagnose` para a coleta separada de contadores com reutilização. Usar `reuse` para uma sessão com reutilização sem a sonda. A abertura habitual pelo ícone mantém a política de apresentação anterior. O inicializador de teste não substitui um processo em execução e não altera os dados do aplicativo.
+
+## Resolução selecionável na 0.20.34
+
+O APK assinado `55061e599c63ad0cd07a29b68c454680b407461e15c46c691564e9b363ec4c42`, commit d59ca0b, usa a resolução virtual do monitor Win64, métricas de janela, WSI Android, saída do DXGI, SurfaceView e ponteiro. A tela física do Android mantém a configuração do usuário. O modo 1080p tem 2,25 vezes os pixels de 720p. Os custos de simulação e de chamadas de desenho não escalam necessariamente com essa proporção.
+
+No PC as 20 suítes foram aprovadas. A de salvamento precisou rodar separadamente após uma falha de alocação do emulador em paralelo. O teste Java de toques cobriu os dois espaços de coordenadas em quatro tamanhos de tela. O teste ARM64 confirmou monitor, cursor e limites.
+
+Com o jogo fechado e o Poco conectado e desbloqueado, [Testar reuso no Poco.cmd](Testar%20reuso%20no%20Poco.cmd) inicia o experimento em 720p sem os contadores detalhados. Se já existir uma sessão, o script a preserva. Uma nova abertura pelo ícone usa 720p com o tratamento original de apresentação. O atalho experimental de 1080p foi retirado após as falhas na transição.
+
+### Medição de resolução na abertura 307
+
+| Métrica | 1280 × 720 · 0.20.33 | 1920 × 1080 · 0.20.34 |
+| --- | ---: | ---: |
+| PID | 14572 | 21132 |
+| Quadros Live dentro de 720–1.320 | 775–1.290 | 745–1.267 |
+| Intervalos / segundos | 515 / 16,23 | 521 / 20,37 |
+| FPS | 31,73 | 25,58 |
+| Média (ms) | 31,51 | 39,10 |
+| p95 / p99 (ms) | 33,40 / 56,84 | 41,60 / 41,83 |
+| 1% low (FPS) | 10,04 | 12,89 |
+| Intervalos acima de 33,33 ms | 6,41% | 66,79% |
+| Maior intervalo (ms) | 248,85 | 199,23 |
+| RSS mediana (MiB) | 1.255 | 1.961 |
+| Bateria (°C) | 42,5 | 41,4 |
+
+A abertura em 1080p ficou 19,4% abaixo de 720p em FPS. As duas janelas usaram a política de reutilização e terminaram antes de qualquer entrada do jogador. Em ambos os casos, o quadro 1.000 teve 101 desenhos, 104 vínculos, dez limpezas e 37 pipelines prontos. A frequência mediana do núcleo 7 era 1,8 GHz nas duas janelas. Versões, sequência de testes e condições térmicas diferentes limitam a comparação. A taxa média pode esconder intervalos isolados muito longos, como mostram os lows e os máximos.
+
+O jogo solicitou 1920 × 1080 e criou alvos de renderização e profundidade nessas dimensões. Três consultas do SurfaceFlinger mostraram buffers de 1920 × 1080. O trecho estendido de 1.259 intervalos teve 25,75 FPS em 48,89 s. Isso confirma a saída em Full HD na abertura, sem assumir que todos os passes intermediários têm a mesma resolução.
+
+A janela de 105,59 s (quadros 323–3.063) teve média de 25,93 FPS, 1% low de 17,26 FPS e p95 de 41,60 ms. A primeira execução em Full HD encerrou antes do menu, no quadro 4.907 da cena 303. O Android registrou SIGSEGV no módulo Mali, nos mesmos dois primeiros deslocamentos das execuções anteriores, seguido de DxvkBuffer::allocBuffer e D3D11CommonTexture::CreateMappedBuffer. O uso de RCpc em 299 ainda estava desligado. A recorrência da falha em versões sem a nova política de apresentação impede atribuí-la diretamente a essa otimização.
+
+| Cena | 0.20.31 em 720p, reservado / usado (MiB) | 0.20.34 em 1080p, reservado / usado (MiB) |
+| --- | ---: | ---: |
+| 307 | 208,0 / 139,5 | 464,1 / 250,9 |
+| 302 | 1.369,9 / 1.289,0 | 1.626,0 / 1.412,3 |
+| 303 | 1.722,2 / 1.652,2 | 1.882,3 / 1.688,5 |
+
+Os pares usam o máximo amostrado de cada contador na cena. A 0.20.34 caiu durante a 303, então a última linha não cobre sua carga completa. Mesmo em 302, o aumento de reserva superou o aumento do uso em cerca de 133 MiB. As versões também diferem na política de apresentação, portanto a tabela motiva um experimento de memória e não identifica uma causa única.
+
+## Blocos menores em 1080p na 0.20.35
+
+O commit 6139dca mantém a saída em Full HD e permite selecionar blocos de 8 MiB no alocador DXVK apenas com os dois extras fullhd e pool8 ligados no POCO com pool16 ativo. O teste de 1080p utilizou essa combinação. O modo normal continua em 720p. A política para tamanhos maiores ou iguais a um bloco já aloca o tamanho pedido diretamente. A hipótese é reduzir o espaço que sobra em blocos parcialmente usados. O experimento pode aumentar o número de alocações individuais. Os testes ARM64 cobrem oito combinações de sinalizadores e os casos de retenção e descarte de blocos em cinco tamanhos.
+
+O APK de código 98, SHA-256 `c5f01496d4dc3e0fbb9196e283724a06be56a8c27adf92f28faea51c5a2f3a9e`, passou pelas 20 suítes locais. A instalação no Poco conferiu 159 entradas e 48 fluxos de malha. O PID 3925 recuperou o perfil e alcançou o título. O segundo processo, 16265, também registrou 1920 × 1080 e blocos de 8 MiB.
+
+| Métrica | Abertura 3925 | Título 3925 | Título 16265 |
+| --- | ---: | ---: | ---: |
+| Quadros Live | 729–1.247 | 5.068–5.394 | 5.075–6.304 |
+| Intervalos / segundos | 517 / 20,31 | 325 / 16,18 | 1.227 / 60,63 |
+| FPS | 25,46 | 20,09 | 20,24 |
+| Média / p95 / p99 (ms) | 39,28 / 41,59 / 49,80 | 49,78 / 58,11 / 58,16 | 49,41 / 50,12 / 58,19 |
+| 1% low (FPS) | 11,12 | Insuficiente | 14,36 |
+| CPU da thread do Unity (ms) | 22,55 | 49,23 | 48,74 |
+| Tempo decorrido em Present (ms) | 16,91 | 0,11 | 0,11 |
+| RSS mediana (MiB) | 1.445 | 2.063 | 2.077 |
+| Bateria (°C) | 42,3–42,5 | 43,1 | 44,2–44,4 |
+
+Na abertura estendida do PID 3925, 2.717 intervalos em 105,75 s deram 25,69 FPS e 1% low de 15,98 FPS. No título do PID 16265 a janela curta equivalente, de 5.075 a 5.405, deu 20,34 FPS. As janelas curtas se sobrepõem às longas. Os tempos de CPU vieram de 360, 120 e 1.080 quadros de blocos completos respectivamente. A GPU por quadro não foi medida. No título, a thread principal sozinha já excedeu 33,33 ms.
+
+Com blocos menores, a reserva máxima observada na abertura caiu de 464,12 para 275,32 MiB, com uso de 250,90 MiB. Na cena 302 caiu de 1.626,05 para 1.478,51 MiB, uma diferença de 147,54 MiB, com uso próximo de 1.412,30 MiB. As amostras por cena não cobrem alocações breves entre consultas. Na cena 303, a 0.20.35 avançou além do ponto de falha da 0.20.34.
+
+Após selecionar Continuar, o PID 3925 sofreu SIGSEGV com SEGV_ACCERR às 12h29min51 na thread 7021. O último registro de 299, quadro 6.581, mostrou 1.963,23 MiB reservados e 1.923,16 MiB usados. A variante de CPU só poderia entrar a partir de 7.772 e com confirmação de cor. Os três primeiros deslocamentos em libGLES_mali.so foram 0xa177bc, 0x1be24c4 e 0x896854, os mesmos da 0.20.34. A pilha incluiu DxvkBuffer::allocBuffer +344 e D3D11CommonTexture::CreateMappedBuffer. A redução da reserva em 302 não eliminou a falha. Antes de repetir o ensaio de memória, registrar o tamanho e alinhamento de cada buffer de transferência, o tipo de memória, o deslocamento, o estado do mapeamento, o resultado da vinculação e a duração da alocação.
+
+## Partida em 1080p na 0.20.35
+
+A nova execução, PID 16265, TID do Unity 23193, usou o mesmo APK e recebeu comandos do próprio Poco. A cena 299 foi solicitada no quadro 7.140. A tela ainda estava preta em 8.100. Em 8.200, 557 de 576 pontos amostrados tinham cor. A captura mostrou Ori no ar com o controle de direção pressionado. Três leituras da mesma camada do SurfaceFlinger mostraram cinco buffers distintos de 1920 × 1080 durante a partida. A cópia RCpc entrou no quadro 8.401 após nova confirmação de cor. A passagem pela carga após a queda do PID 3925 indica uma falha intermitente.
+
+| Trecho em jogo | Quadros Live | Intervalos | Segundos de exibição | FPS | Média (ms) | p95 (ms) | Máximo (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Início da medição | 8.244–8.507 | 261 | 60,75 | 4,30 | 232,76 | 564,48 | 4.864,63 |
+| Trecho seguinte | 8.507–8.540 | 33 | 57,30 | 0,58 | 1.736,50 | 9.031,94 | 13.581,04 |
+| Primeiros dois trechos juntos | 8.244–8.540 | 295 | 118,11 | 2,50 | 400,38 | 929,76 | 13.581,04 |
+| Trecho final | 8.540–8.598 | 57 | 84,61 | 0,67 | 1.484,35 | 6.141,32 | 17.300,11 |
+| Janela completa | 8.244–8.598 | 353 | 209,30 | 1,69 | 592,93 | 3.210,99 | 17.300,11 |
+
+A janela completa usa todos os intervalos, inclusive os que cruzam as fronteiras entre trechos. O p50 foi 166,05 ms e o p99 foi 9.078,43 ms. Todos ultrapassaram 33,33 ms. Amostra insuficiente para 1% e 0,1% low. O contador de comandos passou de 9 a 76. A duração entre as duas leituras de Live foi 211,99 s, incluindo o tempo nas bordas sem uma apresentação completa. Por esse relógio o avanço foi de 354 quadros a 1,67 FPS. O valor principal usa os timestamps dos quadros que chegaram à tela. A medição exclui a captura inicial. As três consultas de dimensões ocorreram na primeira janela. A ação do jogador, o carregamento de recursos e a ativação de RCpc impedem uma comparação controlada com Ori parado em 720p ou entre os trechos.
+
+| Médias nos blocos internos de 120 quadros | 8.281–8.400 | 8.401–8.520 |
+| --- | ---: | ---: |
+| Tempo fora de Present (ms) | 140,820 | 363,685 |
+| Tempo em Present (ms) | 9,867 | 5,825 |
+| CPU da thread do Unity fora de Present (ms) | 126,315 | 267,900 |
+| CPU da thread do Unity em Present (ms) | 0,148 | 0,303 |
+
+A maior parte do tempo nesses blocos foi gasta fora de Present. O segundo bloco coincidiu com criação de texturas de até 4.096 × 4.096, inclusive buffers para transferência. Houve registros de paralisação em 8.519, 8.520, 8.521, 8.538 e 8.539. Os 120 quadros de cada bloco não cobrem todo o período. No quadro 8.539, o contador de trocas dos workers ficou em 119.934 entre duas amostras separadas por quatro segundos e depois passou a 119.936. As amostras isoladas não identificam a função responsável pela pausa. Nenhuma dessas diferenças isola o custo de RCpc.
+
+A thread acumulou 136,11 s de CPU e 31,45 s pronta na fila em 211,99 s. RSS mediana de 2.559 MiB. Frequências medianas de 1,3, 1,4 e 1,4 GHz nos grupos de CPU. A bateria estava entre 45,4 e 46,0 °C, com estado térmico 0. O núcleo 7 chegou a 1,2 GHz no fim. As amostras não comprovam por que a frequência caiu. A frequência e o tempo de GPU por quadro continuam sem medição nessa janela. O registro é de uso real a quente. Repetir em 720p com a mesma rota e sondas separadas para distinguir o custo da carga de texturas, da cópia e do tempo na fila, antes de mudar a resolução ou o alocador.
+
+Para reproduzir as métricas de exibição no PC, usar `python tools/poco_frames.py build/managed/device-runs/foreground-235-16265-sf.jsonl 16265 --window 8244 8598 --allow-input`. O parâmetro opcional registra o aumento no contador de comandos. O modo padrão continua exigindo uma janela sem comandos novos. Ambos rejeitam mudança de cena, reinício do contador de comandos, amostras pretas e lacunas no histórico de apresentações.
+
+## Arquitetura e próximos experimentos isolados
+
+1. **CPU do Unity** · `android/workers.h` oferece workers cooperativos à tradução. Os 36 workers vistos na transição compartilham uma thread física. O DXVK pode usar outras threads. Mudar a afinidade virtual não cria paralelismo. Antes de usar threads nativas seria preciso separar estado global, TLS, exceções e locks. Um ensaio intermediário possível é desativar somente gfx-enable-gfx-jobs numa configuração privada, verificando o modo efetivo após inicialização. Os contadores de Sleep e exceções foram nulos nas janelas A/B/B/A. Falta isolar o custo de GC, das alocações de objetos, dos saltos indiretos e do GameAssembly.
+2. **Próxima função** · Na 0.20.27, 207 das 210 amostras de `F_160b0b6b0` ficaram logo após uma carga LDAR. A proximidade pode refletir atraso de amostragem. [O teste da unidade 426](tools/test_rcpc_gather.py) preserva as quatro chamadas ao seletor, o chamador e 139 instruções salvo seis cargas, e compara 960 casos com pilha, registradores, cursor, sobreposição e desalinhamentos. Só foi executado no PC. Não ampliar a mudança à função vetorial maior sem isolamento. Manter a primeira otimização nos dois braços do próximo A/B.
+3. **Apresentação e memória** · Confirmar os retornos de vkQueuePresentKHR e vkAcquireNextImageKHR também na partida e registrar ResizeBuffers. O caminho de SynchronizePresent em DXVK recria a cadeia de apresentação após um retorno diferente de VK_SUCCESS. A mudança optativa só trata o caso SUBOPTIMAL observado no Poco. Verificar a atividade de alocação e a vida útil de buffers na transição. Não suprimir barreiras, tratamento de erros nem a correção da Mali.
+4. **Filas e GPU** · Repetir a coleta separada de contadores de fila e tempos de sincronização também em 299. Só testar agrupamento de comandos se houver submissões excessivas. Faltam timestamps Vulkan por quadro. O serviço Perfetto do aparelho expõe memória gráfica e FrameTimeline. O trace da referência não trouxe linhas de FrameTimeline atribuídas ao processo. Os tempos de exibição acima usam SurfaceFlinger.
+5. **Validação** · Repetir em condições térmicas próximas, com mais transições, deslocamento prolongado e novas cenas. Confirmar a estabilidade de imagem e da entrada e manter o áudio Wwise desligado enquanto a validação for de desempenho. A cada experimento alterar apenas um fator de cada vez. Interromper testes prolongados se o comportamento térmico mudar e preservar o estado anterior.
+
+## Reprodução local
+
+O relatório se refere à árvore de trabalho com os objetos ARM64, DXVK Native 1.9.2b Android e os recursos já preparados localmente. Os artefatos e os registros brutos ficam fora do Git.
+
+- Gerar a 0.20.31 com ORI_COVERAGE=1 e `python tools/apk.py --managed --mobile --profiled`. A opção profiled escolhe o objeto otimizado de GameAssembly. O amostrador por sinal só liga com samplecpu. Na 0.20.30 foi necessário acrescentar `--rcpc-trial`.
+- Validar com `python tools/test_managed.py --check`. O modo `--install-only` usa a atualização assinada, preservando dados. Manter a versão instalada ou subir a versão, sem desinstalar para voltar a um código anterior.
+- Com o processo encerrado normalmente, abrir MainActivity com autocheck ligado, inspectpasses, inspectactor e samplecpu desligados. Na 0.20.30 ativar pool16, logbig e rcpcbench para a comparação. Na 0.20.31, no modelo 2311DRK48I com identificador duchamp, pool16 e rcpcplay ficam ligados por padrão. `--ez rcpcplay false` desativa a troca e `--ez pool16 false` escolhe o bloco anterior. O modo rcpcbench tem precedência sobre rcpcplay. Não alternar extras dentro de um processo já iniciado.
+- Registrar a camada do SurfaceView com [poco_frames.py](tools/poco_frames.py), [poco_gpu_work.py](tools/poco_gpu_work.py) e os logs OriNative, OriTextures e OriUnwind do mesmo processo. Confirmar a primeira amostra em jogo com uma captura. Em seguida deixar a tela sem comandos. Processar com `python tools/poco_trial.py VERSAO PID PRIMEIRO_QUADRO COMMIT`. Usar o número 230 ou 231 para VERSAO e acrescentar `--play` para a janela da 0.20.31.
+- Coletar [Perfetto](tools/poco_trace.py) e [IDs de buffers](tools/poco_buffers.py) em períodos separados da medição. Extrair estados de execução, despertares e frequências com [poco_trace_report.py](tools/poco_trace_report.py). Os tempos de espera são classificados pela origem do despertar. Não medem a CPU do serviço que acordou a thread.

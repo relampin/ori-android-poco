@@ -1,0 +1,39 @@
+"""Verify launch flags and preservation of an active session without invoking ADB."""
+import unittest
+from unittest.mock import Mock, patch
+
+import poco_reuse
+
+
+class LaunchTests(unittest.TestCase):
+    def launch(self,mode,answers):
+        phone=Mock(side_effect=answers)
+        with patch.object(poco_reuse,"device",return_value=(phone,{"model":"2311DRK48I"})):
+            poco_reuse.start(mode)
+        return phone.call_args_list
+
+    def test_720p_modes(self):
+        for version in ("0.20.33","0.20.34","0.20.35"):
+            for mode in ("reuse","diagnose","compare"):
+                with self.subTest(version=version,mode=mode):
+                    calls=self.launch(mode,["showing=false","versionName="+version,"","Status: ok","2345"])
+                    args=calls[3].args
+                    self.assertEqual(args[:6],("shell","am","start","-W","-n",poco_reuse.PACKAGE+"/.MainActivity"))
+                    self.assertNotIn("fullhd",args)
+                    self.assertNotIn("pool8",args)
+                    self.assertEqual("presentprobe" in args,mode=="diagnose")
+                    self.assertEqual("presentbench" in args,mode=="compare")
+                    self.assertEqual("reusepresent" in args,mode!="compare")
+
+    def test_preserves_running_process(self):
+        with self.assertRaisesRegex(SystemExit,"preservada"):
+            self.launch("reuse",["showing=false","versionName=0.20.35","2345"])
+
+    def test_locked_or_unrecognized(self):
+        for answers in (["showing=true"],["showing=false","versionName=0.20.32"]):
+            with self.assertRaises(SystemExit):
+                self.launch("compare",answers)
+
+
+if __name__=="__main__":
+    unittest.main()
