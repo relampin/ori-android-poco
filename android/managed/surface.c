@@ -12,6 +12,10 @@
 #include <inttypes.h>
 #include <stdlib.h>
 #include "worker_cost.h"
+#ifdef ORI_NATIVE_JOBS
+#include "scheduler.h"
+extern unsigned ori_rcpc_enabled(void);
+#endif
 #endif
 
 #include <unistd.h>
@@ -199,6 +203,9 @@ void inspect_frame(unsigned number){
     int level=atomic_load_explicit(&requested_level,memory_order_relaxed);
     unsigned color=atomic_load_explicit(&last_color,memory_order_relaxed);
     ori_trial_frame(number,level,color);
+#ifdef ORI_NATIVE_JOBS
+    ori_schedule_frame(number,level,color,ori_rcpc_enabled());
+#endif
     static int worker_cost_enabled=-1;
     if(worker_cost_enabled<0){
         const char *option=getenv("ORI_WORKER_COST");
@@ -271,6 +278,9 @@ void *guest_surface(unsigned width,unsigned height) {
     return screen;
 }
 JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_closeDisplay(JNIEnv *env,jclass cls) {
+#ifdef ORI_NATIVE_JOBS
+    ori_schedule_stop();
+#endif
     for(int i=0;i<SCENE_COUNT;i++) if(scene_inputs[i]) {
         munmap((void*)scene_inputs[i],scene_sizes[i]);
         scene_inputs[i]=NULL;

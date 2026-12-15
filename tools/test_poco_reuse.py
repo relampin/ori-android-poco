@@ -13,13 +13,14 @@ class LaunchTests(unittest.TestCase):
         return phone.call_args_list
 
     def test_720p_modes(self):
-        for version in ("0.20.33","0.20.34","0.20.35","0.20.37","0.20.38","0.20.39","0.20.40"):
+        for version in ("0.20.33","0.20.34","0.20.35","0.20.37","0.20.38","0.20.39","0.20.40","0.20.41"):
             for mode in ("reuse","diagnose","compare"):
                 with self.subTest(version=version,mode=mode):
                     calls=self.launch(mode,["showing=false","versionName="+version,"","Status: ok","2345"])
                     args=calls[3].args
                     self.assertEqual(args[:6],("shell","am","start","-W","-n",poco_reuse.PACKAGE+"/.MainActivity"))
                     self.assertNotIn("fullhd",args)
+                    self.assertNotIn("nativejobs",args)
                     self.assertNotIn("pool8",args)
                     self.assertNotIn("workercost",args)
                     self.assertNotIn("parallelbc7",args)
@@ -47,6 +48,16 @@ class LaunchTests(unittest.TestCase):
         self.assertIn("reusepresent",args)
         for opt in ("parallelbc7","workercost","fullhd","presentbench","presentprobe"):
             self.assertNotIn(opt,args)
+
+    def test_jobs_are_independent(self):
+        for mode,value in [("scheduler","copy"),("pooltextures","textures")]:
+            with self.assertRaises(SystemExit):
+                self.launch(mode,["showing=false","versionName=0.20.40",""])
+            args=self.launch(mode,["showing=false","versionName=0.20.41","","Status: ok","2345"])[3].args
+            self.assertEqual(args[-3:],("--es","nativejobs",value))
+            self.assertIn("reusepresent",args)
+            for option in ("parallelbc7","workercost","samplecpu","fullhd","presentbench","presentprobe"):
+                self.assertNotIn(option,args)
 
     def test_textures_are_isolated(self):
         args=self.launch("textures",["showing=false","versionName=0.20.38","","Status: ok","2345"])[3].args

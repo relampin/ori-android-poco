@@ -1543,6 +1543,19 @@ static Allocation *allocation_at(size_t offset) {
 }
 static uint8_t modes[PAGE_POOL_LIMIT/4096];
 static size_t next_page;
+#if defined(POCO_SCENE) && defined(AK_OFFLINE)
+// Valid only while the translated scheduler holds the guest. No mapped
+// graphics pointers, image data, address wrap, guard pages or guest stacks.
+int ori_guest_range(uintptr_t address,size_t length,int write){
+    if(!length || address>UINTPTR_MAX-length)return 0;
+    if(host_arena && length<=state.used && address-G(host_arena)<=state.used-length)return 1;
+    if(pages==offline_pages || length>next_page || address-G(pages)>next_page-length)return 0;
+    size_t off=address-G(pages);
+    for(size_t i=off>>12;i<=((off+length-1)>>12);i++)
+        if(modes[i]!=4 && (write || modes[i]!=2))return 0;
+    return 1;
+}
+#endif
 static int set_pages(size_t off,size_t n,unsigned mode) {
     if(mode!=1 && mode!=2 && mode!=4) return -1;
     if(off>=page_limit || n>page_limit-off || (off&4095) || !n) return -1;

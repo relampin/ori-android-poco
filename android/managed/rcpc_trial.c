@@ -11,6 +11,10 @@ extern void ori_standard_copy(CPU *);
 extern void ori_rcpc_copy(CPU *);
 static _Atomic unsigned use_rcpc;
 
+unsigned ori_rcpc_enabled(void){
+    return atomic_load_explicit(&use_rcpc,memory_order_relaxed);
+}
+
 void F_1611caa80(CPU *c) {
     if (atomic_load_explicit(&use_rcpc, memory_order_relaxed))
         ori_rcpc_copy(c);

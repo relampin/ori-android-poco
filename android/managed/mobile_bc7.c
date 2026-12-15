@@ -6,6 +6,10 @@
 #define BCDEC_IMPLEMENTATION
 #include "../third_party/bcdec/bcdec.h"
 #include "bc7_rows.h"
+#ifdef ORI_NATIVE_JOBS
+#include "scheduler.h"
+#include "job_kernels.h"
+#endif
 #ifdef ORI_BC7_THREADS
 #include <stdlib.h>
 #include <android/log.h>
@@ -32,6 +36,20 @@ __attribute__((visibility("hidden"))) void ori_bc7(CPU *c){
         return F_160768840(c);
     Bc7Rows job={(const unsigned char *)src,(unsigned char *)dst,w,stride,0,h};
 #ifdef ORI_BC7_THREADS
+#ifdef ORI_NATIVE_JOBS
+    // Pool mode is mutually exclusive with the original three-thread test.
+    if(ori_texture_lanes>1 && (uint64_t)w*h>=262144 &&
+       !atomic_flag_test_and_set_explicit(&decoding,memory_order_acquire)){
+        uint64_t start=decode_us();
+        OriRun r=ori_jobs_run(ori_texture_rows,&job,h,4,ori_texture_lanes);
+        uint64_t finish=decode_us();
+        atomic_flag_clear_explicit(&decoding,memory_order_release);
+        __android_log_print(ANDROID_LOG_INFO,"OriJobs",
+            "Texture blocks=%u lanes=%u active=%u cpus=%x us=%llu",w*h,r.lanes,r.active,
+            r.cpu_mask,(unsigned long long)(start && finish>=start?finish-start:0));
+        goto decoded;
+    }
+#endif
     // Keep the 1024-square case serial. It showed no speedup on the POCO.
     const char *opt=(uint64_t)w*h>=262144 ? getenv("ORI_PARALLEL_BC7") : NULL;
     if (opt && opt[0]=='1' && !opt[1] &&
@@ -46,6 +64,9 @@ __attribute__((visibility("hidden"))) void ori_bc7(CPU *c){
     } else
 #endif
     bc7_decode_rows(&job);
+#ifdef ORI_NATIVE_JOBS
+decoded:
+#endif
     atomic_fetch_add_explicit(&ori_bc7_blocks,(uint64_t)w*h,memory_order_relaxed);
     // Void Win64 call, no output registers. Pop the guest return address.
     c->rsp+=8;

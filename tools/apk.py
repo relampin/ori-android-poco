@@ -73,7 +73,8 @@ if managed:
     import mobile_continuations
     extra_native.extend(mobile_continuations.build(B))
     if "--mobile" in sys.argv:
-        extra_native.extend(["-DORI_RCPC_TRIAL",source/"rcpc_trial.c"])
+        extra_native.extend(["-DORI_RCPC_TRIAL","-DORI_NATIVE_JOBS",source/"rcpc_trial.c",
+                             source/"native_jobs.c",source/"scheduler.c"])
 shaders=LOCAL/"android-ndk-r27d/shader-tools/windows-x86_64"
 with (B/"monitor.h").open("w",encoding="ascii") as f:
     for stage in ("vert","frag"):
