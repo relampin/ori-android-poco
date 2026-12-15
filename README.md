@@ -1,12 +1,38 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**A 0.20.26 mostrou Ori no Pântano Tinteiro no Poco X6 Pro.** O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. Movimento, salto, aterrissagem e pausa responderam ao toque. A média na partida foi de 6,78 FPS com a inspeção do personagem ligada. O áudio Wwise está desativado.
+**A 0.20.29 abriu o Pântano Tinteiro no Poco X6 Pro a 7,60 FPS.** Ori respondeu a salto, aterrissagem e movimento para os dois lados. A 0.20.26 mediu 8,13 FPS com o aparelho mais frio. Ainda não há ganho de desempenho confirmado. O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. O áudio Wwise está desativado.
 
 [Retomar no Obsidian](../../obsidian/primeiro/Projetos/Ori/Ori%20-%20Retomada%20do%20port.md) · [Diário de testes](../../obsidian/primeiro/Projetos/Ori/Ori%20-%20Di%C3%A1rio%20de%20testes.md)
 
-Este repositório privado contém o código de compatibilidade, as ferramentas e os testes. As referências ao diretório `build/` e ao Obsidian abrem evidências locais. Os APKs, arquivos de cena e som, bibliotecas compiladas e chaves ficam fora do Git.
+Este repositório contém o código de compatibilidade, as ferramentas e os testes. As referências ao diretório `build/` e ao Obsidian abrem evidências locais. Os APKs, arquivos de cena e som, bibliotecas compiladas e chaves ficam fora do Git.
 
 ## Desempenho e entrada na partida
+
+### Versões 0.20.27 a 0.20.29 · Tempo de CPU na partida
+
+Na 0.20.26, a referência sem inspeção foi de **8,13 FPS** em 60,509 s, com Ori parado no Pântano Tinteiro. A medição anterior de 6,78 FPS incluía movimentos e inspeção do personagem.
+
+A 0.20.27 inclui uma busca por faixa para chamadas indiretas e um amostrador opcional. Na cena 299, o amostrador registrou 4.306 posições de execução da thread do Unity em intervalos completos, sem perdas nesse recorte. Dessas, 976 (22,67%) estavam na função de cópia de memória e 69 na busca de chamadas indiretas. A média de 7,08 FPS foi medida com o amostrador ativo e o aparelho mais quente.
+
+Na 0.20.28, uma tentativa de acelerar cópias de memória passou em 960 comparações isoladas de bytes e registradores. O menu fez 13,59 e 12,99 FPS. As duas tentativas de abrir a partida terminaram com SIGSEGV no módulo Mali na vinculação de memória de um buffer do DXVK. Uma falha anterior na 0.20.25 já compartilhava os dois primeiros endereços do driver, com outro chamador. A causa da falha permanece em investigação.
+
+A 0.20.29 restaura o objeto do Unity da 0.20.27, verificado por SHA-256. [A compilação do GameAssembly](tools/mobile_assembly.py) aplica `-O1` a 88 unidades adicionais com pelo menos duas amostras de CPU cada no Pântano. Elas concentraram 370 das 479 amostras do módulo. As opções de ponto flutuante e os símbolos exportados são preservados.
+
+Na única execução da 0.20.29 nesta comparação, o jogo passou do trecho das duas falhas da 0.20.28. A partida continuou pelo menos até o quadro 8.172. O teste foi encerrado manualmente. Ainda falta repetir a entrada para verificar a estabilidade.
+
+| Medição no Poco, com Ori parado e sem inspeção | 0.20.26 | 0.20.29 |
+| --- | ---: | ---: |
+| Tempo da janela | 60,509 s | 60,558 s |
+| FPS médio na cena 299 | 8,13 | 7,60 |
+| Temperatura da bateria durante a janela | 38,0 a 38,5 °C | 41,5 a 41,9 °C |
+| CPU da thread principal fora de Present | 94,112 ms | 97,593 ms |
+| CPU da mesma thread em Present | 5,953 ms | 5,976 ms |
+| Duração de Present | 24,393 ms | 26,275 ms |
+| Trabalho de GPU do aplicativo | 39,29% em 63,05 s | 37,16% em 58,975 s |
+
+As medições de CPU e de apresentação usam 360 quadros por versão. O trabalho de GPU é a fração de tempo ativo atribuída ao aplicativo pelo sistema. O contador tem janela própria. A bateria é um indicador das condições do teste e não mede diretamente a temperatura do chip. Para isolar o efeito da recompilação, repetir as duas versões na mesma faixa de temperatura e manter o mesmo save, ponto da cena e opções de diagnóstico.
+
+Para localizar custos, inicie o app com `--ez samplecpu true`. Preserve o log OriPerf e a biblioteca da mesma compilação. Use `tools/poco_cpu.py LOG PID INICIO FIM --image BIBLIOTECA`. Desative o amostrador para comparar FPS. A opção `--idle-seconds 60` de [poco_timing.py](tools/poco_timing.py) exige cor na superfície e contador de comandos constante. Use como limite inicial um quadro de superfície do cenário já confirmado na tela. O contador de pixels sozinho não identifica a cena.
 
 ### Versões 0.20.25 e 0.20.26 · Geometria do personagem
 

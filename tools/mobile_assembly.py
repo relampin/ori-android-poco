@@ -11,6 +11,19 @@ source=OUT/"managed"
 dest=source/"assembly-mobile"
 # PC or LR in the captured extended run on this build.
 sampled=[180,358,360,531,1180,1375,1469]
+# At least two CPU samples in the same 390 frames of the visible swamp.
+# Keep all previously optimized chunks, including the split unit 360.
+gameplay=[
+    114,129,133,137,140,141,243,244,269,272,313,346,
+    359,374,378,379,393,410,415,423,429,433,440,457,
+    458,467,471,490,491,493,515,532,544,545,550,554,
+    562,565,566,567,575,598,600,601,602,605,631,632,
+    643,646,653,664,671,673,679,696,726,740,748,751,
+    825,840,846,848,883,889,890,1147,1172,1177,1178,1179,
+    1185,1232,1292,1293,1294,1297,1356,1358,1366,1381,1387,1392,
+    1416,1438,1506,1513,
+]
+sampled=sorted(set(sampled+gameplay))
 opts=["-O1","-fhosted","-fno-strict-aliasing","-fwrapv","-ffp-contract=off"]
 def link(args,output):
     path=dest/output
@@ -57,7 +70,7 @@ def run():
         groups[name]=parts
     jobs=sorted([p for g in groups.values() for p in g],key=lambda p:-p.stat().st_size)
     outputs={}
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         work={pool.submit(compile_one,p):p for p in jobs}
         for task in as_completed(work):
             outputs[work[task]]=task.result()

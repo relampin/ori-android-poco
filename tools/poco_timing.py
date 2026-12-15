@@ -13,6 +13,39 @@ from pathlib import Path
 import re
 from poco_gpu_work import OUT, summary
 
+def idle_window(native,pid,first,last,seconds):
+    """Find the first uninterrupted run after a confirmed visible frame.
+
+    The final Live field is a historical maximum. Only Surface reports
+    describe current pixels. A user still has to verify the scene visually.
+    """
+    if seconds<=0:raise ValueError("Expected positive duration")
+    line=re.compile(rf"(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+{pid}\s+\d+ I OriNative: (.+)")
+    visible=False
+    start=None
+    for stamp,payload in line.findall(native):
+        surface=re.fullmatch(r"Surface 0 nonblack=(\d+) frame=(\d+)",payload.strip())
+        if surface:
+            if first<=int(surface[2])<=last:
+                visible=int(surface[1])>0
+                if not visible:start=None
+            continue
+        live=re.fullmatch(r"Live (\d+) \d+ \d+ (\d+) \d+ (\d+) \d+",payload.strip())
+        if not visible or not live:continue
+        frame,level,keys=map(int,live.groups())
+        if not first<=frame<=last:continue
+        now=datetime.strptime("2000-"+stamp,"%Y-%m-%d %H:%M:%S.%f")
+        if start and start[2]!=level:
+            start=None
+            visible=False
+            continue
+        if not start or keys!=start[3]:
+            start=(frame,now,level,keys)
+        if (now-start[1]).total_seconds()>=seconds:
+            return start[0],frame,keys
+    raise ValueError("No complete visible window with a constant input counter")
+
+
 def report(native,graphics,cost,gpu,pid,first,last):
     pattern=rf"(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+{pid}\s+\d+ I OriNative: Live (\d+) \d+ \d+ (\d+)"
     live=[(int(f),datetime.strptime("2000-"+t,"%Y-%m-%d %H:%M:%S.%f"),int(l))
@@ -68,6 +101,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for key in ("version","pid","first","last"):p.add_argument(key,type=int)
     p.add_argument("--gpu",type=Path)
+    p.add_argument("--idle-seconds",type=float,help="Require a visible Surface sample and unchanged input counter")
     args=p.parse_args()
     def log(tag):
         f=OUT/f"foreground-{args.version}-{args.pid}-{tag}.log"
@@ -76,7 +110,13 @@ def main():
     if args.gpu:
         with args.gpu.open(encoding="utf8") as f:gpu=list(csv.DictReader(f))
         if not gpu:raise ValueError("Empty GPU log")
-    print(json.dumps(report(log("OriNative"),log("OriTextures"),log("OriUnwind"),
-                            gpu,args.pid,args.first,args.last),indent=2))
+    native=log("OriNative")
+    first,last=args.first,args.last
+    if args.idle_seconds is not None:
+        first,last,keys=idle_window(native,args.pid,first,last,args.idle_seconds)
+    result=report(native,log("OriTextures"),log("OriUnwind"),gpu,args.pid,first,last)
+    if args.idle_seconds is not None:
+        result.update(keys_start=keys,keys_end=keys)
+    print(json.dumps(result,indent=2))
 
 if __name__=="__main__":main()

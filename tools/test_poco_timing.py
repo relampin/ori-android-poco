@@ -1,5 +1,5 @@
 """Check frame windows and UID work without a phone."""
-from poco_timing import report
+from poco_timing import report,idle_window
 
 native="""12-14 23:59:45.500 100 100 I OriNative: Live 100 47874 10 8 5 0 576
 12-14 23:59:59.500 100 100 I OriNative: Live 260 47874 20 8 5 0 576
@@ -29,4 +29,15 @@ for args in [(native,graphics,cost,gpu,200,100,400),
     try:report(*args)
     except ValueError:pass
     else:raise AssertionError("Invalid window accepted")
-print("Midnight, stable scene, PID isolation, missing counters and complete presentation windows passed")
+visible="12-14 23:59:45.400 100 222 I OriNative: Surface 0 nonblack=560 frame=99\n"
+assert idle_window(visible+native,100,99,400,30)==(100,400,0)
+with_touch=native.replace(" 5 0 576"," 5 1 576",1)
+assert idle_window(visible+with_touch,100,99,400,16)==(260,400,0)
+black="12-14 23:59:58.700 100 222 I OriNative: Surface 0 nonblack=0 frame=199\n"
+for text in (native,visible.replace("100 222","101 222")+native,visible+with_touch,
+             visible+native.replace("12-14 23:59:59",black+"12-14 23:59:59"),
+             visible+native.replace("20 8","20 7")):
+    try:idle_window(text,100,99,400,30)
+    except ValueError:pass
+    else:raise AssertionError("Invalid idle interval accepted")
+print("Midnight, stable scene, idle inputs, black frames, PID isolation and presentation windows passed")
