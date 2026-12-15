@@ -22,6 +22,8 @@ def phases(graphics):
         if "PresentTiming " not in line:
             continue
         row={k:int(v) for k,v in re.findall(r"(\w+)=(\d+)",line)}
+        if not any(lo<row["frame"]<=hi for _,lo,hi in REGIONS):
+            continue
         if row["frame"] in batches or row["samples"]!=120 or row["inspect"]:
             raise ValueError("Duplicate or invalid batch")
         batches[row["frame"]]=row

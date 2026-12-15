@@ -14,7 +14,8 @@ def fixture():
 
 class TestSwap(unittest.TestCase):
     def test_boundaries(self):
-        r=phases(fixture())
+        # Startup lacks a preceding frame, so the first block has 119 samples.
+        r=phases(fixture().replace("samples=120","samples=119",1))
         self.assertEqual([x["frames"] for x in r.values()],[360,600,360])
         self.assertEqual([x["present"] for x in r.values()],[30,10,30])
         self.assertEqual(r["B"]["internal_fps"],33.333)
