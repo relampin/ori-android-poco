@@ -37,7 +37,32 @@ def windows(native,first_visible,level=299):
     return result
 
 
-def analyze(path,pid,version,first_visible,commit):
+def play_window(native,first_visible,level=299):
+    start=re.findall(r"CopyPlay start=(\d+) on=(\d+)",native)
+    if len(start)!=1 or "CopyTrial supported=1 run=2" not in native:
+        raise ValueError("Missing play mode or repeated entry")
+    origin,on=map(int,start[0])
+    if on-origin!=1200 or first_visible<origin:
+        raise ValueError("Invalid scene boundary")
+    switches=re.findall(r"CopyTrial frame=(\d+) rcpc=(\d+)",native)
+    if not switches or switches[0]!=(str(on),"1"):
+        raise ValueError("Missing play switch")
+    lo=max(on+40,first_visible+40)
+    hi=lo+600
+    if any(int(f)<=hi for f,_ in switches[1:]) or any(
+            int(f)<=hi for f in re.findall(r"CopyTrial exit frame=(\d+)",native)):
+        raise ValueError("Copy mode changed during measurement")
+    live=[tuple(map(int,fields)) for fields in re.findall(
+        r"OriNative: Live (\d+) \d+ \d+ (\d+) \d+ (\d+)",native)]
+    selected=[(f,l,k) for f,l,k in live if lo<=f<=hi]
+    if not live or live[-1][0]<hi or not selected or selected[-1][0]-selected[0][0]<500:
+        raise ValueError("Need a full play window")
+    if any(l!=level or k!=selected[0][2] for f,l,k in selected):
+        raise ValueError("Scene or input changed")
+    return {"play":(selected[0][0],selected[-1][0])}
+
+
+def analyze(path,pid,version,first_visible,commit,play=False):
     base=f"foreground-{version}-{pid}-"
     def read(key):
         return (path/(base+key)).read_text(encoding="utf8")
@@ -50,12 +75,15 @@ def analyze(path,pid,version,first_visible,commit):
     with next(path.glob(f"gpu-work-{pid}-*.csv")).open() as f:
         gpu=list(csv.DictReader(f))
     rows={}
-    for label,(lo,hi) in windows(native,first_visible).items():
+    select=play_window if play else windows
+    for label,(lo,hi) in select(native,first_visible).items():
         r=report(native,graphics,cost,gpu,pid,lo,hi)
         if r.get("inspection_enabled",True):raise ValueError("Inspected or incomplete window")
         r["display"]=parse(sf,pid,lo,hi)
         r["thread_cpu_ms"]=round(r["outside_cpu_ms"]+r["present_cpu_ms"],3)
         rows[label]=r
+    if play:
+        return dict(version=version,commit=commit,pid=pid,windows=rows)
     means={}
     for letter in "AB":
         pair=[rows[letter+number] for number in "12"]
@@ -75,11 +103,13 @@ if __name__=="__main__":
     p.add_argument("pid",type=int)
     p.add_argument("first_visible",type=int)
     p.add_argument("commit")
+    p.add_argument("--play",action="store_true",help="Measure a fresh launch with automatic activation")
     a=p.parse_args()
-    result=analyze(OUT,a.pid,a.version,a.first_visible,a.commit)
-    (OUT/f"foreground-{a.version}-{a.pid}-abba.json").write_text(json.dumps(result,indent=2))
+    result=analyze(OUT,a.pid,a.version,a.first_visible,a.commit,a.play)
+    label="play" if a.play else "abba"
+    (OUT/f"foreground-{a.version}-{a.pid}-{label}.json").write_text(json.dumps(result,indent=2))
     for label,row in result["windows"].items():
         d=row["display"]
         print(label,d["first"],d["last"],d["fps"],d["low_1"],d["p99_ms"],row["thread_cpu_ms"],
               d.get("battery_deci_c"),row["gpu_work"]["gpu_active_percent"])
-    print(result["combined"],result["fps_delta_percent"])
+    if not a.play:print(result["combined"],result["fps_delta_percent"])
