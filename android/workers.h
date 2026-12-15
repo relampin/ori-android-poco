@@ -22,6 +22,14 @@ typedef struct {
 static Worker workers[MAX_WORKERS+1];
 static WorkerSpace workspaces[MAX_WORKERS];
 unsigned worker_count,worker_runs,worker_switches;
+#if defined(POCO_SCENE) && defined(AK_OFFLINE)
+#include "managed/worker_cost.h"
+_Static_assert(MAX_WORKERS+1<=WORKER_SLOTS,"worker meter slot count");
+static WorkerCost worker_meter;
+void ori_worker_frame(unsigned frame,int level,unsigned color,WorkerCostSink emit){
+    worker_cost_frame(&worker_meter,frame,level,color,active_worker,state.host.tid,thread_clock_100ns,emit);
+}
+#endif
 static int thread_index(uint64_t id) {
     if(id==UINT64_MAX-1) return active_worker;
     if(id-THREAD_BASE<THREAD_LIMIT) return (int)thread_handles[id-THREAD_BASE]-1;
@@ -100,6 +108,12 @@ again:
         old->tid=state.host.tid;
         old->last_error=state.last_error;
         memcpy(old->tls,state.tls,sizeof state.tls);
+#if defined(POCO_SCENE) && defined(AK_OFFLINE)
+        // Only a real handoff ends an interval. swap_worker returns much
+        // later on a resumed stack, so do not charge anything on return.
+        if(__builtin_expect(worker_meter.active,0))
+            worker_cost_switch(&worker_meter,active_worker,old->tid,thread_clock_100ns);
+#endif
         active_worker=id;
         state.host.tid=next->tid;
         state.last_error=next->last_error;

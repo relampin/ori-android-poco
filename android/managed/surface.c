@@ -8,6 +8,11 @@
 #include <android/log.h>
 #include "engine_files.h"
 #include "scene_sizes.h"
+#if defined(MANAGED_EH) && defined(ORI_RCPC_TRIAL)
+#include <inttypes.h>
+#include <stdlib.h>
+#include "worker_cost.h"
+#endif
 
 #include <unistd.h>
 #include <stdatomic.h>
@@ -171,14 +176,36 @@ JNIEXPORT jlong JNICALL Java_com_poiopro_orinative_MainActivity_loadingProgress(
 #endif
     return (jlong)value;
 }
+#if defined(MANAGED_EH) && defined(ORI_RCPC_TRIAL)
+static void report_worker_cost(unsigned frame,const WorkerCost *m){
+    unsigned count=m->error ? 0 : m->count;
+    for(unsigned i=0;i<count;i++){
+        const WorkerCostRow *r=&m->rows[i];
+        __android_log_print(ANDROID_LOG_INFO,"OriPerf",
+            "WorkerCost frame=%u id=%u tid=%u ticks=%" PRIu64 " switches=%u presents=%u",
+            frame,r->id,r->tid,r->ticks,r->switches,r->presents);
+    }
+    __android_log_print(ANDROID_LOG_INFO,"OriPerf",
+        "WorkerEnd frame=%u frames=%u ticks=%" PRIu64 " switches=%u rows=%u error=%u",
+        frame,WORKER_WINDOW,m->error ? (uint64_t)0 : m->previous-m->start,m->switches,count,m->error);
+}
+#endif
 void inspect_frame(unsigned number){
 #ifdef MANAGED_EH
     extern void cpu_cost_frame(unsigned);
     cpu_cost_frame(number);
 #ifdef ORI_RCPC_TRIAL
     extern void ori_trial_frame(unsigned,int,unsigned);
-    ori_trial_frame(number,atomic_load_explicit(&requested_level,memory_order_relaxed),
-                    atomic_load_explicit(&last_color,memory_order_relaxed));
+    int level=atomic_load_explicit(&requested_level,memory_order_relaxed);
+    unsigned color=atomic_load_explicit(&last_color,memory_order_relaxed);
+    ori_trial_frame(number,level,color);
+    static int worker_cost_enabled=-1;
+    if(worker_cost_enabled<0){
+        const char *option=getenv("ORI_WORKER_COST");
+        worker_cost_enabled=option && !strcmp(option,"1");
+        if(worker_cost_enabled)__android_log_print(ANDROID_LOG_INFO,"OriPerf","WorkerTimer enabled=1");
+    }
+    if(worker_cost_enabled)ori_worker_frame(number,level,color,report_worker_cost);
 #endif
 #endif
     uint64_t total=0;
