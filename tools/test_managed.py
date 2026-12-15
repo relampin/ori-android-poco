@@ -41,6 +41,14 @@ def main():
                 raise SystemExit("Pacote, versão ou ABI no manifesto incorretos.")
         if {n for n in z.namelist() if n.startswith("lib/")}!=set(expected): raise SystemExit("Bibliotecas inesperadas.")
         if any((Path(n).name=="shared307.bin" or n.endswith((".assets",".resS",".resource",".pcm",".wav",".ogg",".bnk",".wem",".dll",".exe")) or re.fullmatch(r"level\d+",Path(n).name)) for n in z.namelist()):raise SystemExit("Conteúdo indevido no APK.")
+        # The normal launcher should also verify a locally built probe APK.
+        # Explicit --probe-present still requires that exact library.
+        if dx=="trial" and release>=(0,20,32):
+            probe=OUT/"dx-android/probe-present/libdxandroid.so"
+            lib="lib/arm64-v8a/libdxandroid.so"
+            if probe.is_file():
+                with z.open(lib) as f:
+                    if sha(f)==digest(probe):expected[lib]=probe
         for name,p in expected.items():
             with p.open("rb") as f: header=f.read(20)
             if header[:6]!=bytes.fromhex("7f454c460201") or header[18:20]!=bytes.fromhex("b700"):
