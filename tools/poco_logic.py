@@ -83,6 +83,44 @@ def analyze(jobs,graphics,perf,pid):
     return report
 
 
+def by_frequency(report,events):
+    """Sensitivity check using sampled policy 7 clocks, not thread placement."""
+    samples={}
+    for event in events:
+        if (event["pid"],event["tid"])!=(report["pid"],report["host_tid"]):
+            raise ValueError("Mixed frequency data")
+        prefix,tail=event["data"].replace("\r","").split("\nTimes\n")
+        live=re.findall(r"I OriNative: Live (\d+) ",prefix)
+        if not live:continue
+        frame=int(live[-1])
+        if not report["start"]<frame<=report["start"]+report["frames"]:continue
+        # Same policy order as the collector in poco_frames. Missing clocks
+        # invalidate this poll rather than shifting the policy indices.
+        rates=list(map(int,re.findall(r"(?m)^(\d+)$",tail.split("\nTask\n")[1])))
+        samples.setdefault(frame,set()).add(rates[2] if len(rates)==3 else 0)
+    groups={}
+    omitted=[]
+    key="logic_cpu_ms_frame" if report["diagnostic"] else "host_cpu_ms_frame"
+    for w in report["windows"]:
+        clocks=[values for f,values in samples.items() if w["frame"]-120<f<=w["frame"]]
+        rates=set().union(*clocks)
+        if len(clocks)<2 or len(rates)!=1 or 0 in rates:
+            omitted.append(w["index"])
+            continue
+        groups.setdefault(rates.pop(),[[],[]])[w["fast"]].append(w)
+    result={}
+    for khz,(ref,trial) in sorted(groups.items()):
+        item=dict(reference_windows=[w["index"] for w in ref],trial_windows=[w["index"] for w in trial])
+        for name,arm in (("reference",ref),("trial",trial)):
+            if arm:item[name+"_ms"]=round(mean(w[key] for w in arm),5)
+        if ref and trial:
+            a,b=(mean(w[key] for w in arm) for arm in (ref,trial))
+            if a<=0:raise ValueError("Invalid CPU reference")
+            item.update(saved_ms=round(a-b,5),saved_pct=round((1-b/a)*100,3))
+        result[str(khz)]=item
+    return dict(metric=key,policy7_khz=result,mixed_or_missing=omitted)
+
+
 def analyze_display(report,native,events):
     if report["diagnostic"]:raise ValueError("Worker timer active, rerun without cost for FPS")
     out=with_display(report,native,events)
@@ -97,10 +135,17 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prefix",type=Path)
     parser.add_argument("pid",type=int)
+    parser.add_argument("--conditions",action="store_true",
+                        help="Match sampled CPU frequencies from the same SurfaceFlinger capture")
     args=parser.parse_args()
     def read(suffix):return Path(str(args.prefix)+suffix).read_text(encoding="utf8")
     report=analyze(read("OriJobs.log"),read("OriTextures.log"),read("OriPerf.log"),args.pid)
-    if not report["diagnostic"]:
+    if args.conditions or not report["diagnostic"]:
         events=[json.loads(line) for line in read("sf.jsonl").splitlines()]
-        report=analyze_display(report,read("OriNative.log"),events)
+        if report["diagnostic"]:
+            # Validate the scene and presentation without reporting profiled FPS.
+            with_display(report,read("OriNative.log"),events)
+        else:
+            report=analyze_display(report,read("OriNative.log"),events)
+        if args.conditions:report["frequency_check"]=by_frequency(report,events)
     print(json.dumps(report,indent=2))

@@ -1,6 +1,6 @@
 """Synthetic validation only. No device data or timings are used here."""
 import unittest
-from poco_logic import analyze,analyze_display
+from poco_logic import analyze,analyze_display,by_frequency
 from test_poco_frames import batch
 
 
@@ -57,6 +57,24 @@ class TestLogic(unittest.TestCase):
             with self.subTest(src=src),self.assertRaises(ValueError):analyze(a.replace(src,dst,1),t,p,100)
         for bad in ("",p.replace("tid=103","tid=102",1),p.replace("ticks=660","ticks=600",1)):
             with self.assertRaises(ValueError):analyze(a,t,bad,100)
+
+    def test_clock_match(self):
+        report=analyze(*fixture(True),100)
+        def poll(frame,khz=2100000):
+            event=dict(batch(frame-1,frame,pid=100),tid=101)
+            event["data"]=event["data"].replace("2100000",str(khz))
+            return event
+        series=[poll(f) for f in range(7460,8880,50)]
+        matched=by_frequency(report,series)
+        self.assertEqual(matched["policy7_khz"]["2100000"]["saved_ms"],1)
+        self.assertEqual(matched["mixed_or_missing"],[])
+        self.assertEqual(by_frequency(report,series+[poll(7460,1800000)])["mixed_or_missing"],[0])
+        only=by_frequency(report,[poll(7460),poll(7470),poll(7830),poll(7830)])
+        self.assertNotIn("saved_ms",only["policy7_khz"]["2100000"])
+        self.assertEqual(only["policy7_khz"]["2100000"]["reference_ms"],55)
+        self.assertNotIn("trial_ms",only["policy7_khz"]["2100000"])
+        self.assertIn(3,only["mixed_or_missing"])
+        with self.assertRaises(ValueError):by_frequency(report,[dict(poll(7460),tid=123)])
 
     def test_display(self):
         report=analyze(*fixture(),100)

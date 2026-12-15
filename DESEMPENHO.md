@@ -6,7 +6,7 @@
 
 ### 0.20.43 · Duas rotinas da tarefa principal em 720p
 
-**Estado em 15/12/2026** · APK ARM64 compilado, assinado e verificado no PC. Sem instalação ou benchmark desta versão no Poco. O último resultado de partida parada no aparelho continua em 11,54 FPS na 0.20.42. O APK local da 0.20.43 tem SHA-256 `4f4ad7ad51c959a84f1a57b7988555d4ed0debab1fbdee7369e3e498e15a27f8`. O hash do DXVK coincide com o da 0.20.42, cuja cópia de recuperação também foi verificada.
+**Estado em 15/12/2026** · APK ARM64 compilado, assinado e verificado no Poco. A rotina 426 completou o diagnóstico de CPU em 720p. A última medição de partida parada sem contadores de tarefas foi de 11,54 FPS na 0.20.42. O APK local da 0.20.43 tem SHA-256 `4f4ad7ad51c959a84f1a57b7988555d4ed0debab1fbdee7369e3e498e15a27f8`. O hash do DXVK coincide com o da 0.20.42, cuja cópia de recuperação também foi verificada.
 
 O diagnóstico da 0.20.42 atribuiu 55,566 ms de CPU por quadro à tarefa 0 e 28,908 ms à 11 no mesmo executor. Mesmo com sobreposição perfeita e sem outros custos, a principal teria de economizar **pelo menos 22,23 ms** para caber em 33,33 ms. A identificação das funções vem de outro ensaio, na 0.20.40, antes da ativação de RCpc. As duas primeiras funções da tarefa 0 somaram 647 de 2.874 amostras, cerca de 22,5%. O perfil precisa ser repetido após RCpc. Essas duas mudanças, sozinhas, provavelmente serão insuficientes para alcançar a meta.
 
@@ -40,9 +40,27 @@ A primeira versão do seletor acrescentava nove instruções à referência da 3
 
 Para reproduzir no PC com as entradas locais já preparadas, usar `python tools/apk.py --managed --mobile --profiled --probe-present`, `python tools/test_managed.py --check`, `python tools/test_mobile_logic.py --linked`, `python tools/test_logic_gate.py` e `python tools/test_poco_logic.py`.
 
-#### Próxima medição no Poco
+#### Resultado no Poco · rotina 426 com contadores
 
-1. Confirmar a versão instalada e medir a referência na cena 299, save Normal a 0%, em 1280 × 720. Repetir o perfil da tarefa 0 depois da ativação de RCpc. Guardar a identificação da compilação, temperatura, frequências, RAM e estado térmico.
+**Ainda não há redução comprovada frente aos 55,57 ms da 0.20.42.** A 0.20.43 do commit `ef7fea9` foi instalada por cima da 0.20.42 e o SHA-256 do APK no aparelho foi confirmado. No ensaio `logic426cost` o PID foi 18948, a thread Android do Unity foi 31984 e a tarefa de apresentação tinha o identificador 31995. O save Normal a 0% abriu em 1280 × 720. Ori ficou visível sobre a plataforma antes e depois. A cena 299, os 6.626.725 blocos BC7 e os quatro comandos acumulados ficaram constantes.
+
+A comparação começou após o quadro 7.440 e terminou no 8.880. A tarefa 0 consumiu 61,347 ms por quadro nas três primeiras janelas de controle e 61,077 ms nas três últimas. Nas seis janelas centrais houve duas com frequências mais altas. A CPU da tarefa 11 também caiu para 29,67 e 28,12 ms nessas duas janelas, embora a mudança estivesse restrita à tarefa 0.
+
+| Amostras de frequência da política 7 | Referência 0.20.43 | Alternativa 426 | Diferença |
+|---|---:|---:|---:|
+| Todas as 12 janelas | 61,212 ms | 58,815 ms | 2,396 ms |
+| 1,6 GHz em 6 janelas de controle e 4 da alternativa | 61,212 ms | 60,501 ms | 0,711 ms (1,16%) |
+| 1,8 GHz em 2 janelas da alternativa | Sem controle | 55,445 ms | Indeterminada |
+
+O desvio padrão entre as seis janelas de controle foi 0,80 ms. Os 0,71 ms são um indício de ganho pequeno em uma única execução. As duas janelas históricas de controle da 0.20.42 tinham amostras a 1,8 GHz e custaram 55,791 e 55,340 ms. A diferença entre a média histórica e os 55,445 ms das duas janelas a 1,8 GHz da 0.20.43 foi 0,121 ms. As compilações, os contadores e as condições térmicas diferiam. O valor foi calculado antes do arredondamento.
+
+Para reproduzir, usar `python tools/poco_logic.py PREFIXO PID --conditions`. O relatório mostra a comparação completa e agrupa janelas de 120 quadros com pelo menos dois registros Live distintos e a mesma frequência amostrada na política 7. A frequência de cada consulta é associada ao último Live observado. A amostragem não identifica o núcleo que executou a tarefa nem garante frequência constante entre consultas. A bateria ficou entre 44,7 e 44,8 °C no recorte. O SurfaceFlinger confirmou 133,58 s entre os limites internos. A medição com contadores serve para diagnóstico de CPU.
+
+**Achado para o próximo experimento** · As 26.145.088 chamadas com contagem positiva estavam todas na faixa de um a três itens. A soma de 78.435.264 itens equivale exatamente ao limite superior dessa faixa. Cada chamada processou três itens, cerca de 18.156 chamadas por quadro. Antes de mudar a lógica, vale medir o custo de preparar e restaurar o estado de cada chamada curta. Uma especialização deve preservar acessos sobrepostos, barreiras, estado e ordem das operações.
+
+#### Protocolo de medição no Poco
+
+1. Confirmar a versão instalada e medir a referência na cena 299, save Normal a 0%, em 1280 × 720. Repetir o perfil da tarefa 0 depois da ativação de RCpc em uma execução própria. Guardar a identificação da compilação, temperatura, frequências, RAM e estado térmico.
 2. Testar primeiro `python tools/poco_reuse.py logic426cost` e depois `logic426`, em processos distintos. Repetir com `logic330cost` e `logic330`. Evitar comandos durante as medições. Cada execução compara 360 quadros de referência, 720 da alternativa e mais 360 de referência. A ativação requer RCpc, imagem recente e apresentação pela tarefa 11. Um salto na sequência, perda da imagem, troca de cena ou da tarefa de apresentação cancela o ensaio.
 3. Coletar com o mesmo prefixo `OriJobs.log`, `OriTextures.log`, `OriPerf.log`, `OriNative.log` e, nas execuções sem contadores, `sf.jsonl` de [poco_frames.py](tools/poco_frames.py). Usar `python tools/poco_logic.py PREFIXO PID`. O [analisador](tools/poco_logic.py) separa os tempos de CPU por tarefa dos intervalos apresentados pelo SurfaceFlinger e compara as duas referências. O teste de CPU não emite FPS.
 4. Confirmar um eventual ganho em repetições sob condições térmicas semelhantes e depois no percurso com movimento, salto, aterrissagem e transição. Manter as alternativas desligadas por padrão até essa validação.
