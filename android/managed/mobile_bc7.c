@@ -33,7 +33,8 @@ __attribute__((visibility("hidden"))) void ori_bc7(CPU *c){
     Bc7Rows job={(const unsigned char *)src,(unsigned char *)dst,w,stride,0,h};
 #ifdef ORI_BC7_THREADS
     // Keep the 1024-square case serial. It showed no speedup on the POCO.
-    if ((uint64_t)w*h>=262144 && getenv("ORI_PARALLEL_BC7") &&
+    const char *opt=(uint64_t)w*h>=262144 ? getenv("ORI_PARALLEL_BC7") : NULL;
+    if (opt && opt[0]=='1' && !opt[1] &&
         !atomic_flag_test_and_set_explicit(&decoding,memory_order_acquire)) {
         uint64_t begin=decode_us();
         unsigned lanes=bc7_run(&job,3);

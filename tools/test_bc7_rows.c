@@ -1,4 +1,7 @@
 // Standalone Android test with synthetic blocks only. No APK, assets or saves.
+#ifdef NDEBUG
+#error Tests require active assertions
+#endif
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -67,16 +70,18 @@ static void check(unsigned w,unsigned h,unsigned pad,unsigned bench) {
         CPU before={0};
         before.rcx=w;before.rdx=h;before.r8=pitch;before.r9=(uintptr_t)input.src;
         before.rsp=(uintptr_t)stack;
-        for (int i=0;i<4;i++) {
+        for (int i=0;i<6;i++) {
             CPU ctx=before,expected=before;
             expected.rsp+=8;
             uint64_t count=atomic_load(&ori_bc7_blocks);
             if (i==0)assert(unsetenv("ORI_PARALLEL_BC7")==0);
-            else assert(setenv("ORI_PARALLEL_BC7","1",1)==0);
-            budget=i==0?2:i==1?0:i==2?1:2;
+            else assert(setenv("ORI_PARALLEL_BC7",i==4?"0":"1",1)==0);
+            if(i==5)assert(!atomic_flag_test_and_set(&decoding));
+            budget=i==1?0:i==2?1:2;
             memset(dest,0x5a,bytes);
             ori_bc7(&ctx);
-            assert(budget==(i?0:2) && atomic_load(&ori_bc7_blocks)==count+blocks);
+            assert(budget==((i==0||i>=4)?2:0) && atomic_load(&ori_bc7_blocks)==count+blocks);
+            if(i==5)atomic_flag_clear(&decoding);
             assert(!memcmp(&ctx,&expected,sizeof ctx) && !memcmp(ref,dest,bytes));
         }
         assert(!fallback);

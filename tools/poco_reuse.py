@@ -15,8 +15,8 @@ def start(mode):
         raise SystemExit("Para iniciar, o aparelho precisa estar desbloqueado.")
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")
     version=version.strip().removeprefix("versionName=")
-    if version not in ("0.20.33","0.20.34","0.20.35","0.20.37"):
-        raise SystemExit("Use a 0.20.37 ou uma das versões 0.20.33 a 0.20.35 com reuso.")
+    if version not in ("0.20.33","0.20.34","0.20.35","0.20.37","0.20.38"):
+        raise SystemExit("Use a 0.20.38, a 0.20.37 ou uma das versões 0.20.33 a 0.20.35 com reuso.")
     if phone("shell",f"pidof {PACKAGE} || true"):
         raise SystemExit("O jogo já está rodando. A execução atual foi preservada.")
     args=["--ez","autocheck","true","--ez","inspectpasses","false","--ez","inspectactor","false"]
@@ -25,8 +25,8 @@ def start(mode):
     else:
         args+=["--ez","reusepresent","true"]
     if mode in ("workers","textures"):
-        if version!="0.20.37":
-            raise SystemExit("O diagnóstico de tarefas e o teste de texturas requerem a 0.20.37.")
+        if version not in ("0.20.37","0.20.38"):
+            raise SystemExit("O diagnóstico de tarefas e o teste de texturas requerem a 0.20.37 ou a 0.20.38.")
         args+=["--ez","workercost" if mode=="workers" else "parallelbc7","true"]
     if mode=="diagnose":
         args+=["--ez","presentprobe","true"]

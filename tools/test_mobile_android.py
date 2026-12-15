@@ -78,7 +78,7 @@ int main(){
 with tempfile.TemporaryDirectory() as tmp:
     path=Path(tmp)
     subprocess.run(["javac","--release","8","-encoding","UTF-8","-cp",LOCAL/"android-35/android.jar","-d",path,
-        app/"MainActivity.java",app/"PadState.java",app/"GamePad.java",b/"Inputs.java",ROOT/"tools/SurfaceCheck.java",ROOT/"tools/FadeProbe.java",ROOT/"tools/PadCheck.java"],check=True)
+        app/"MainActivity.java",app/"StartupDisplay.java",app/"PadState.java",app/"GamePad.java",b/"Inputs.java",ROOT/"tools/SurfaceCheck.java",ROOT/"tools/FadeProbe.java",ROOT/"tools/PadCheck.java"],check=True)
     subprocess.run(["java","-ea","-cp",path,"com.poiopro.orinative.PadCheck"],check=True)
     print("Foreground activity and offscreen reader compiled together")
     exe=path/"fixture"

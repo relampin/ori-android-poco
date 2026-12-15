@@ -139,6 +139,7 @@ public final class MainActivity extends Activity {
     private static native boolean previewReady();
     private static native void previewDone(boolean hasColor);
     private static boolean started;
+    private static final StartupDisplay<MainActivity> displays=new StartupDisplay<>();
     private static volatile String summary;
     private static volatile int lastPixels=-1;
     private static volatile int maxPixels=-1;
@@ -147,7 +148,7 @@ public final class MainActivity extends Activity {
         File dir=getExternalFilesDir(null);
         if(dir==null)return;
         long start=SystemClock.elapsedRealtime();
-        String name="ori-progress-0.20.37-"+System.currentTimeMillis()+"-"+android.os.Process.myPid()+".csv";
+        String name="ori-progress-0.20.38-"+System.currentTimeMillis()+"-"+android.os.Process.myPid()+".csv";
         File file=new File(dir,name);
         try{
             if(!file.createNewFile())return;
@@ -253,7 +254,7 @@ public final class MainActivity extends Activity {
         scroll=new ScrollView(this);scroll.setBackgroundColor(0xff08181f);
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(22),dp(34),dp(22),dp(26));scroll.addView(panel);
-        line("ANDROID ARM64   /   0.20.37",12,0xff79d7c6,10).setTypeface(Typeface.MONOSPACE);
+        line("ANDROID ARM64   /   0.20.38",12,0xff79d7c6,10).setTypeface(Typeface.MONOSPACE);
         line("Ori and the Will of the Wisps",23,Color.WHITE,10).setTypeface(Typeface.DEFAULT_BOLD);
         line("Saída do Unity   ·   Direct3D 11 → Vulkan",14,0xffbacfd4,16);
         video=new SurfaceView(this);
@@ -286,8 +287,11 @@ public final class MainActivity extends Activity {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),17));
         line("O app abre os arquivos da versão 5845748 somente para leitura. O perfil é salvo na pasta privada do app. Desinstalar o app ou limpar os dados remove o perfil. As medições de tempo, quadros e memória ficam na pasta do app.",13,0xffa5bec8,12);
         video.getHolder().addCallback(new SurfaceHolder.Callback(){
-            public void surfaceCreated(SurfaceHolder h){}
-            public void surfaceDestroyed(SurfaceHolder h){pad.release();ready=false;run.setEnabled(false);}
+            public void surfaceCreated(SurfaceHolder h){displays.created(MainActivity.this);}
+            public void surfaceDestroyed(SurfaceHolder h){
+                displays.destroyed(MainActivity.this);
+                pad.release();ready=false;run.setEnabled(false);
+            }
             public void surfaceChanged(SurfaceHolder h,int f,int w,int height){
                 ready=true;
                 if(started){if(summary!=null) showReport();return;}
@@ -354,7 +358,8 @@ public final class MainActivity extends Activity {
         }).start();
     }
     private void startRuntime(){
-        if(!ready || started)return;
+        final long ticket=displays.ticket(this);
+        if(!ready || started || ticket<0 || isDestroyed() || isFinishing())return;
         started=true;run.setVisibility(View.GONE);select.setEnabled(false);
         immersive();
         scroll.setVisibility(View.GONE);
@@ -364,7 +369,25 @@ public final class MainActivity extends Activity {
         detail.setText("Verificando a instalação e preparando os shaders.");
         new Thread(null,()->{
             Input[] opened=new Input[Inputs.names.length];boolean attached=false;
+            boolean retry=false;
             try{
+                int[] descriptors=new int[Inputs.names.length-8];
+                Arrays.fill(descriptors,-1);
+                for(int i=0;i<Inputs.names.length;i++){
+                    if(!displays.valid(this,ticket)){retry=true;return;}
+                    Uri uri=location(i);
+                    if(i>=8 && uri==null)continue;
+                    opened[i]=new Input(uri,i);
+                    if(i>=8) descriptors[i-8]=opened[i].fd.getFd();
+                }
+                Surface surface=video.getHolder().getSurface();
+                if(!displays.valid(this,ticket)){retry=true;return;}
+                if(surface==null || !surface.isValid()){
+                    retry=true;return;
+                }
+                attached=attachDisplay(surface,descriptors);
+                if(!displays.valid(this,ticket) || !surface.isValid()){retry=true;return;}
+                if(!attached)throw new IOException("Falha ao preparar a superfície ou os arquivos.");
                 try{
                     if(fullHD){
                         android.system.Os.setenv("ORI_FHD","1",true);
@@ -409,17 +432,6 @@ public final class MainActivity extends Activity {
                 }catch(android.system.ErrnoException e){
                     Log.w(TAG,"Sem cache temporário",e);
                 }
-                int[] descriptors=new int[Inputs.names.length-8];
-                Arrays.fill(descriptors,-1);
-                for(int i=0;i<Inputs.names.length;i++){
-                    Uri uri=location(i);
-                    if(i>=8 && uri==null)continue;
-                    opened[i]=new Input(uri,i);
-                    if(i>=8) descriptors[i-8]=opened[i].fd.getFd();
-                }
-                if(!attachDisplay(video.getHolder().getSurface(),descriptors))
-                    throw new IOException("Falha ao preparar a superfície ou os arquivos.");
-                attached=true;
                 int profile=prepareProfile();
                 Log.i(TAG,"Profile start="+profile+" generation="+profileStatus());
                 if(profile==2)runOnUiThread(()->Toast.makeText(this,"Perfil recuperado da cópia anterior.",Toast.LENGTH_LONG).show());
@@ -472,7 +484,18 @@ public final class MainActivity extends Activity {
                 }
                 if(attached)closeDisplay();
                 for(Input item:opened)if(item!=null)try{item.close();}catch(IOException ignored){}
-                runOnUiThread(this::showReport);
+                if(retry){
+                    Log.i(TAG,"Startup display replaced before boot");
+                    // All old descriptors and mappings have been released before a new owner may start.
+                    runOnUiThread(()->{
+                        started=false;
+                        MainActivity current=displays.current();
+                        if(current!=null && current.ready && current.video.getHolder().getSurface().isValid()){
+                            current.refresh();
+                            current.startRuntime();
+                        }
+                    });
+                }else runOnUiThread(this::showReport);
             }
         },"Unity ARM64",16777216).start();
     }

@@ -64,7 +64,7 @@ if managed:
         assembly=dest/"assembly.o"
         if json.loads((dest/"report.json").read_text())["sha256"]!=digest_file(assembly):
             raise RuntimeError("Profiled object does not match its build report")
-    extra_java=[B/"Inputs.java",source/"PadState.java",source/"GamePad.java"]
+    extra_java=[B/"Inputs.java",source/"PadState.java",source/"GamePad.java",source/"StartupDisplay.java"]
     frames=re.findall(r"^EH_FRAME\((F_[a-f0-9]+)\)$",(SRC/"eh_probe.h").read_text(),re.M)
     if not frames or len(set(frames))!=len(frames):raise RuntimeError("Invalid catch frame list")
     # module-managed.o is compiled with AK_OFFLINE. Only its one-shot
