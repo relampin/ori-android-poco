@@ -37,11 +37,11 @@ def start(mode,*,connected=None):
     if mode=="dual":
         if version not in ("0.20.42","0.20.43","0.20.44","0.20.45","0.20.46"):raise SystemExit("O teste das tarefas 0 e 11 requer a 0.20.42 a 0.20.46.")
         args+=["--es","nativejobs","dual"]
-    if mode in ("logicpair","logicpaircost") and version!="0.20.46":
-        raise SystemExit("O teste da função e seu chamador requer a 0.20.46.")
+    if mode in ("logicpair","logicpaircost","logicblock","logicblockcost") and version!="0.20.46":
+        raise SystemExit("O teste da lógica principal requer a 0.20.46.")
     if mode in ("logic610","logic610cost") and version not in ("0.20.45","0.20.46"):
         raise SystemExit("O teste de preparação requer a 0.20.45 ou 0.20.46.")
-    if mode in ("logic330","logic426","logic330cost","logic426cost","logic610","logic610cost","logicpair","logicpaircost"):
+    if mode in ("logic330","logic426","logic330cost","logic426cost","logic610","logic610cost","logicpair","logicpaircost","logicblock","logicblockcost"):
         if version not in ("0.20.43","0.20.44","0.20.45","0.20.46"):raise SystemExit("O teste de lógica requer a 0.20.43 a 0.20.46.")
         args+=["--es","nativejobs",mode.removesuffix("cost")]
         if mode.endswith("cost"):args+=["--ez","workercost","true"]
@@ -61,5 +61,5 @@ def start(mode,*,connected=None):
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("compare","diagnose","reuse","workers","textures","profile","scheduler","pooltextures","dual","split","splitorder","splitcost","logic330","logic426","logic330cost","logic426cost","logic610","logic610cost","logicpair","logicpaircost"))
+    parser.add_argument("mode",choices=("compare","diagnose","reuse","workers","textures","profile","scheduler","pooltextures","dual","split","splitorder","splitcost","logic330","logic426","logic330cost","logic426cost","logic610","logic610cost","logicpair","logicpaircost","logicblock","logicblockcost"))
     start(parser.parse_args().mode)

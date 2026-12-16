@@ -1,4 +1,5 @@
 #include "logic_trial.h"
+#include "logic_block.h"
 #include <android/log.h>
 #include <inttypes.h>
 #include <stdlib.h>
@@ -15,10 +16,12 @@ static unsigned configured,wanted,visit,last,window,owner;
 
 static void disable(void){
     ori_prep_forget();
+    if(wanted==1330)ori_copy_mode=0;
     wanted=ori_logic_selected=ori_logic_fast=ori_logic_active=ori_logic_mask=0;
     ori_logic_counts=(LogicCounts){0};
     ori_prep_counts=(PrepCounts){0};
     ori_pair_counts=(PairCounts){0};
+    ori_block_counts=(BlockCounts){0};
 }
 void ori_logic_reset(void){
     disable();
@@ -35,6 +38,7 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         if(!strcmp(kind,"logic426"))wanted=426;
         if(!strcmp(kind,"logic610"))wanted=610;
         if(!strcmp(kind,"logicpair"))wanted=1426;
+        if(!strcmp(kind,"logicblock"))wanted=1330;
         const char *meter=getenv("ORI_WORKER_COST");
         ori_logic_details=meter && !strcmp(meter,"1");
     }
@@ -58,7 +62,12 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         LOGIC("LogicStart frame=%u unit=%u details=%u owner=%u",frame,wanted,ori_logic_details,owner);
     }else{
         LogicCounts s=ori_logic_counts;
-        if(wanted==1426){
+        if(wanted==1330){
+            BlockCounts p=ori_block_counts;
+            LOGIC("BlockWindow frame=%u index=%u fast=%u calls=%" PRIu64 " large=%" PRIu64
+                  " eligible=%" PRIu64 " prefix=%" PRIu64 " ran=%" PRIu64,
+                  frame,window,ori_logic_fast,p.calls,p.large,p.eligible,p.prefix,p.ran);
+        }else if(wanted==1426){
             PairCounts p=ori_pair_counts;
             LOGIC("PairWindow frame=%u index=%u fast=%u calls=%" PRIu64 " used=%" PRIu64 " ran=%" PRIu64,
                   frame,window,ori_logic_fast,p.calls,p.used,p.ran);
@@ -82,11 +91,16 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
     ori_logic_counts=(LogicCounts){0};
     ori_prep_counts=(PrepCounts){0};
     ori_pair_counts=(PairCounts){0};
+    ori_block_counts=(BlockCounts){0};
     ori_logic_fast=window>=3 && window<9;
     unsigned bit=wanted==330?1u:2u;
     ori_logic_mask=(ori_logic_fast?bit:0)|(ori_logic_details?bit<<2:0);
     if(wanted==610)ori_logic_mask=(ori_logic_fast?16u:0)|(ori_logic_details?32u:0);
     if(wanted==1426)ori_logic_mask=(ori_logic_fast?64u:0)|(ori_logic_details?128u:0);
+    if(wanted==1330){
+        ori_logic_mask=0;
+        ori_copy_mode=ori_logic_details?3u+ori_logic_fast:(ori_logic_fast?5u:0u);
+    }
     ori_logic_switch(slot);
     return;
 cancel:

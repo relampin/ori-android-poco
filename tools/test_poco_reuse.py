@@ -39,11 +39,11 @@ class LaunchTests(unittest.TestCase):
             self.assertNotIn(option,args)
 
     def test_isolate_main_pair(self):
-        for mode in ("logicpair","logicpaircost"):
+        for mode in ("logicpair","logicpaircost","logicblock","logicblockcost"):
             with self.assertRaises(SystemExit):
                 self.launch(mode,["showing=false","versionName=0.20.45",""])
             args=self.launch(mode,["showing=false","versionName=0.20.46","","Status: ok","2345"])[3].args
-            self.assertIn("logicpair",args)
+            self.assertIn(mode.removesuffix("cost"),args)
             self.assertIn("reusepresent",args)
             self.assertEqual("workercost" in args,mode.endswith("cost"))
             for flag in ("fullhd","samplecpu","logic610","parallelbc7","presentprobe"):

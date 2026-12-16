@@ -1,4 +1,6 @@
 #include "scheduler.h"
+#include "logic_block.h"
+BlockCounts ori_block_counts;
 #include "job_kernels.h"
 #include <android/log.h>
 #include <stdlib.h>
@@ -18,6 +20,7 @@ static struct {
 // element on the guest thread to preserve XMM0, end addresses and flags.
 int ori_copy_prefix(uint64_t src,uint64_t dst,uint64_t blocks){
     if(!ori_copy_mode || current_guest_worker()!=0)return 0;
+    if(ori_copy_mode>=3)return ori_block_copy(src,dst,blocks,ori_copy_mode);
     if(!src || !dst || !blocks || blocks>65535)return 0;
     size_t bytes=blocks*16;
     stats.calls++;

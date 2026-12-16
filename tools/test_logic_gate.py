@@ -10,19 +10,21 @@ from boot import FLAGS, SRC
 
 HARNESS=r"""
 #include "logic_trial.c"
+unsigned ori_copy_mode;
+BlockCounts ori_block_counts;
 static unsigned choice,detail,logs;
 int strcmp(const char *a,const char *b){
     while(*a && *a==*b){++a;++b;}
     return (unsigned char)*a-(unsigned char)*b;
 }
 char *getenv(const char *key){
-    if(!strcmp(key,"ORI_LOGIC"))return choice==330?"logic330":choice==426?"logic426":choice==610?"logic610":choice==1426?"logicpair":choice?"other":0;
+    if(!strcmp(key,"ORI_LOGIC"))return choice==330?"logic330":choice==426?"logic426":choice==610?"logic610":choice==1426?"logicpair":choice==1330?"logicblock":choice?"other":0;
     return !strcmp(key,"ORI_WORKER_COST") && detail?"1":0;
 }
 int __android_log_print(int prio,const char *tag,const char *fmt,...){++logs;return 0;}
 #define VERIFY(x) if(!(x))return __LINE__
 unsigned check(unsigned mode){
-    choice=mode>=42?1426:mode>=28?610:(mode & 1)?426:330;
+    choice=mode>=56?1330:mode>=42?1426:mode>=28?610:(mode & 1)?426:330;
     if(mode>=28)mode=(mode%14)*2;
     detail=(mode>>1)&1;
     unsigned reason=mode>>2;
@@ -49,7 +51,11 @@ unsigned check(unsigned mode){
     for(unsigned f=1;f<=1440;f++){
         unsigned fast=f>360 && f<=1080;
         VERIFY(ori_logic_fast==fast);
-        if(choice==1426){
+        if(choice==1330){
+            VERIFY(!ori_logic_active && ori_copy_mode==(detail?3u+fast:(fast?5u:0u)));
+            ori_logic_switch(0);VERIFY(!ori_logic_active);
+            ori_logic_switch(11);VERIFY(!ori_logic_active);
+        }else if(choice==1426){
             VERIFY(!ori_logic_active);
             ori_logic_switch(0);
             VERIFY(ori_logic_active==64u*fast+128u*detail);
@@ -105,7 +111,7 @@ unsigned check(unsigned mode){
     }
     ori_logic_frame(2400,299,2400,1,tag);
     ori_logic_switch(0);
-    VERIFY(!ori_logic_active && !ori_logic_fast && !ori_logic_selected && logs==(reason?5:14));
+    VERIFY(!ori_copy_mode && !ori_logic_active && !ori_logic_fast && !ori_logic_selected && logs==(reason?5:14));
     return 0;
 }
 """
@@ -116,7 +122,7 @@ with TemporaryDirectory() as tmp:
                     "-Wl,-e,check","-Wl,--image-base=0x4000000","-x","c","-","-o",path],
                    input=HARNESS,text=True,check=True)
     elf=lief.parse(str(path))
-    for mode in range(56):
+    for mode in range(70):
         cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         cpu.mem_map(0x4000000,0x200000)
         for seg in elf.segments:
@@ -130,4 +136,4 @@ with TemporaryDirectory() as tmp:
         assert cpu.reg_read(UC_ARM64_REG_PC)==stop
         status=cpu.reg_read(UC_ARM64_REG_X0)
         assert status==0,(mode,status,HARNESS.splitlines()[status-1])
-    print("56 ARM64 schedules passed, including 8 complete 1440-frame runs and 48 cancellations")
+    print("70 ARM64 schedules passed, including 10 complete 1440-frame runs and 60 cancellations")

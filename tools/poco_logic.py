@@ -24,7 +24,7 @@ def analyze(jobs,graphics,perf,pid):
 
     head=take("LogicStart","frame unit details owner")
     start,unit,details,owner=head.values()
-    if (not start or start%120 or unit not in (330,426,610,1426) or details not in (0,1)
+    if (not start or start%120 or unit not in (330,426,610,1426,1330) or details not in (0,1)
             or not owner):raise ValueError("Invalid start")
     for tid,line in rows(perf,pid,"OriPerf"):
         if ("enabled=1" in line or line.startswith(("WorkerCost ","WorkerEnd "))) and (
@@ -41,14 +41,22 @@ def analyze(jobs,graphics,perf,pid):
 
     counters=('calls bytes alias eligible prefix foreignSrc foreignDst mapped ran' if unit==610 else 'calls items small used')
     if unit==1426:counters="calls used ran"
+    if unit==1330:counters="calls large eligible prefix ran"
+    record_name={610:"PrepWindow",1426:"PairWindow",1330:"BlockWindow"}.get(unit,"LogicWindow")
     windows=[]
     for i in range(12):
         end=start+120*(i+1)
-        w=take("PairWindow" if unit==1426 else "PrepWindow" if unit==610 else "LogicWindow","frame index fast "+counters)
+        w=take(record_name,"frame index fast "+counters)
         if (w["frame"],w["index"],w["fast"])!=(end,i,int(3<=i<9)):
             raise ValueError("Broken schedule")
         n=w["calls"]
-        if unit==1426:
+        if unit==1330:
+            if w["ran"]!=w["fast"] or bool(n)!=bool(details) or not w["eligible"]<=w["large"]<=n:
+                raise ValueError("Missing or inactive local block experiment")
+            if (details and w["fast"] and not w["eligible"] or w["prefix"]%16 or
+                not w["eligible"]*240<=w["prefix"]<=w["eligible"]*65534*16):
+                raise ValueError("Invalid local copy volume")
+        elif unit==1426:
             if w["ran"]!=w["fast"] or bool(n)!=bool(details) or w["used"]!=n*w["fast"]:
                 raise ValueError("Inactive or unexpected pair dispatch")
         elif unit==610:
@@ -87,7 +95,7 @@ def analyze(jobs,graphics,perf,pid):
         if not index:identity=logic[0]["slot_tid"]
         if identity!=logic[0]["slot_tid"]:raise ValueError("Recycled worker")
         w["logic_cpu_ms_frame"]=logic[0]["cpu_ms_frame"]
-        if unit in (610,1426):w["render_cpu_ms_frame"]=next(r["cpu_ms_frame"] for r in costs["workers"] if r["presents"])
+        if unit in (610,1426,1330):w["render_cpu_ms_frame"]=next(r["cpu_ms_frame"] for r in costs["workers"] if r["presents"])
     if details:report["logic_worker"]=identity
     for name,group in (("first",windows[:3]),("trial",windows[3:9]),("last",windows[9:]),
                        ("reference",windows[:3]+windows[9:])):

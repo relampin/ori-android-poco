@@ -82,6 +82,21 @@ class TestPrep(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,1426)
 
+    def test_local_block(self):
+        for cost in (True,False):
+            d,events=self.data(cost)
+            n=500 if cost else 0
+            jobs=d["OriJobs"].replace("unit=610","unit=1330").replace("PrepWindow","BlockWindow")
+            jobs=jobs.replace(f"bytes={n*512} alias=0",f"large={n}").replace(f"foreignSrc=0 foreignDst=0 mapped={n} ","")
+            d["OriJobs"]=jobs
+            r=preparation_report(d.get,100,events,cost,1330)
+            self.assertEqual(r["unit"],1330)
+            if cost:self.assertEqual(r["trial"]["prefix"],768000)
+            else:self.assertEqual(r["reference_fps"],10)
+            for src,dest in [("ran=1","ran=0"),("ran=0","ran=1"),(f"prefix={n*256} ","prefix=111 ")]:
+                with self.assertRaises(ValueError):
+                    preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,1330)
+
     def test_collect_resumed_process(self):
         info=dict(model="2311DRK48I")
         phone=Mock(side_effect=["101"," versionName=0.20.45 "])

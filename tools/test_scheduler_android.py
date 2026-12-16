@@ -73,6 +73,32 @@ int main(void){
         }
     }
     assert(stats.ran==16);
+    unsigned sizes[]={1,3,4,15,16,17,127,512,65535};
+    for(unsigned mode=3;mode<=5;++mode){
+        ori_copy_mode=mode;
+        ori_block_counts=(BlockCounts){0};
+        for(unsigned i=0;i<sizeof(sizes)/sizeof(*sizes);++i){
+            for(unsigned k=0;k<4;++k){
+                unsigned s=(k&1)?1:0,d=(k&2)?3:0;
+                memset(other,0x5a,sizeof other);
+                memset(ref,0x5a,sizeof ref);
+                memcpy(ref+d,arena+s,sizes[i]*16);
+                loop(a+s,b+d,sizes[i]);
+                assert(!memcmp(ref,other,sizeof ref));
+            }
+        }
+        assert(ori_block_counts.ran==(mode!=3));
+        assert(ori_block_counts.calls==(mode==5?0:36));
+        assert(ori_block_counts.eligible==(mode==5?0:20));
+        assert(ori_block_counts.large==ori_block_counts.eligible);
+        assert(ori_block_counts.prefix==(mode==5?0:4*16*(16+17+127+512+65535-5)));
+        worker=11;assert(!ori_copy_prefix(a,b,17));worker=0;
+        assert(!ori_copy_prefix(a,a+255,16) && !ori_copy_prefix(a+255,a,16));
+        assert(!ori_copy_prefix(a,G(ref),16) && !ori_copy_prefix(G(ref),a,16));
+        assert(!ori_copy_prefix(UINTPTR_MAX-9,b,16));
+        assert(!ori_copy_prefix(a,b,65536));
+    }
+    ori_copy_mode=2;
     unsigned copy_active=stats.max_active;
     for(unsigned i=481;i<=1200;i++)ori_schedule_frame(i,299,i,1);
     assert(!ori_copy_mode);
@@ -102,7 +128,7 @@ int main(void){
     assert(atomic_load(&ori_bc7_blocks)==262144);
     free(pixels);free(serial);
     ori_schedule_stop();
-    printf("loop=28 parallel=16 max_active=%u texture_lanes=%u pixels=equal gates=ok\n",copy_active,texture_lanes);
+    printf("loop=28 local=108 parallel=16 max_active=%u texture_lanes=%u pixels=equal gates=ok\n",copy_active,texture_lanes);
 }
 """
 
