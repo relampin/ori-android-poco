@@ -30,7 +30,7 @@ def intervals(rows,pid,section):
     return pairs
 
 
-def decompose(pairs,states,offset):
+def decompose(pairs,states,offset,*,require_match=True):
     """Only keep fully observed intervals and never infer GPU time from thread state."""
     result=[]
     i=0
@@ -51,8 +51,30 @@ def decompose(pairs,states,offset):
         if edge!=b:continue
         result.append(dict(end_ns=b-offset,wall_ms=round((b-a)/1e6,3),
                            states_ms={k:round(v/1e6,3) for k,v in counts.items()}))
-    if not result:raise ValueError("Trace does not cover any whole display intervals")
+    if require_match and not result:raise ValueError("Trace does not cover any whole display intervals")
     return sorted(result,key=lambda r:r["wall_ms"],reverse=True)
+
+
+def match_executor(samples,states,offset):
+    """Join MONOTONIC executor intervals to scheduling, independently of display."""
+    matched=[]
+    previous=0
+    for item in samples:
+        end=item["end_ns"]
+        start=end-item["wall_us"]*1000
+        if start<previous or start>=end:raise ValueError("Invalid executor timeline")
+        previous=end
+        matched.append((start,end))
+    extra={r["end_ns"]:r["states_ms"] for r in decompose(matched,states,offset,require_match=False)}
+    result=[]
+    for item in samples:
+        row=dict(item)
+        times=extra.get(item["end_ns"])
+        if times is not None:
+            row["states_ms"]=times
+            row["thread_clock_delta_ms"]=round(item["cpu_us"]/1000-times.get("Running",0),3)
+        result.append(row)
+    return result
 
 
 def display_gaps(rows,pairs):
@@ -157,7 +179,8 @@ def analyze(prefix,processor):
     executor=None
     if r["diagnostic"]:
         start=r["start"]
-        executor=slow_frames(read("OriPerf.log"),pid,tid,start+360,start+1080)
+        raw=slow_frames(read("OriPerf.log"),pid,tid,start+360,start+1080)
+        executor=match_executor(raw,states,offset)
     return dict(pid=pid,tid=tid,diagnostic=True,observed=len(result),available=len(pairs),
                 executor_slow_frames=executor,display_gaps=display_gaps(rows,pairs),
                 above_200_ms=sum(x["wall_ms"]>200 for x in result),slowest=result[:12])

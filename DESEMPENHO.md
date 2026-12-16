@@ -6,6 +6,38 @@
 
 ### 0.20.46 · Lógica principal e intervalos lentos no Poco
 
+#### Retomada no Poco com o APK 04bfd724
+
+O instalador verificou o SHA-256 no aparelho após a atualização e preservou o save Normal a 0% no Pântano Tinteiro. No processo 15493 a rotina 426 e seu chamador ficaram ativos em seis janelas centrais. O experimento começou no quadro 6.120 e terminou no 7.560. Os controles permaneceram nas quatro entradas necessárias para abrir a partida. O SurfaceFlinger mediu os intervalos internos de cada trecho. Os tempos por tarefa e a captura Perfetto ficaram desligados.
+
+| Trecho a 1280 × 720 em repouso | Intervalos | Duração | FPS | Média | P95 | P99 | 1% low | Maior intervalo |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Controles da 426 reunidos | 628 | 48,28 s | 13,007 | 76,88 ms | 99,66 ms | 116,18 ms | 7,738 | 149,43 ms |
+| 426 com chamador | 667 | 48,42 s | 13,775 | 72,60 ms | 91,33 ms | 116,24 ms | 6,249 | 232,50 ms |
+
+Os controles antes e depois marcaram 13,090 e 12,924 FPS. A média melhorou 5,9%, mas o 1% low caiu. A variante registrou dois intervalos de 232,44 e 232,50 ms. O tempo entre quadros prontos foi de 238,82 e 236,25 ms. Os picos reapareceram mesmo com a cópia experimental da 610 desligada. Nenhum controle passou de 200 ms. A bateria foi de 36,9 a 38,3 °C e o estado térmico ficou em 0. O RSS mediano foi de 2.122 MiB. A política 7 marcou 2,10 GHz em 11 janelas comparáveis. A primeira teve amostras mistas ou insuficientes. Faltam intervalos para o 0,1% low.
+
+#### CPU e pausas no segundo diagnóstico da 426
+
+O processo 24139 registrou 1.440 quadros entre 6.960 e 8.400, com 407.884 chamadas na variante. O controle inicial marcou 49,289 ms de CPU por quadro da tarefa 0 e o final 49,359 ms. O controle combinado marcou 49,324 ms e a variante 43,319 ms, uma redução de 6,005 ms (12,2%). A tarefa 11 passou de 25,635 para 25,821 ms. O executor passou de 75,230 para 69,438 ms. Bateria de 39,6 a 39,7 °C, estado térmico 0 e política 7 a 2,10 GHz nas 12 janelas.
+
+A captura do Perfetto durou 59,989 s, sem perda de eventos. O executor ficou em execução durante 59,46 s. Os 630 intervalos de apresentação internos do teste tiveram cobertura da captura. O maior foi de 157,67 ms. A média registrada de memória gráfica foi 1.934,66 MiB, o RSS médio de 2.150,78 MiB e a memória em swap de 471,60 MiB. Esses contadores não devem ser somados. O tempo de GPU por quadro não foi medido.
+
+No quadro 7.684 do executor, a duração de 171,847 ms incluiu 124,931 ms de CPU pelo relógio da thread. A lógica usou 86,844 ms, a renderização 23,690 ms e as demais tarefas 14,396 ms. Houve 237 faltas de página maiores e 165 menores. O [analisador](tools/poco_trace_windows.py) cruza o intervalo do próprio executor com o escalonador e mantém em separado a duração entre exibições. Para esse intervalo ele apurou 133,699 ms em execução, 26,749 ms em espera ininterruptível e 11,398 ms pronto para executar. O tempo em execução divergiu do relógio de CPU em 8,768 ms.
+
+No aquecimento, antes da comparação, o quadro 6.889 demorou 238,802 ms e registrou 337 faltas maiores. Os dois picos de 232 ms do teste sem instrumentação não ocorreram no diagnóstico. As faltas são uma pista para investigar a memória. A captura não permite atribuir os dois picos a um arquivo ou a uma rotina específica.
+
+#### Como repetir o teste de movimento
+
+O processo 25903 iniciou `logicduoplay` com o mesmo save. O USB foi desconectado depois do quadro 7.285. O primeiro controle havia começado no quadro 7.200 e a variante só seria ativada após o 7.560. A gravação não contém uma janela completa de 120 quadros. Não há medida das rotinas combinadas nem de movimento nessa execução.
+
+1. Com o app fechado, executar `python tools/poco_split_run.py logicduoplay`. Abrir o save Normal a 0% do Pântano Tinteiro. Não tocar nos controles durante as 12 janelas. Esperar a criação de `conditions.json`.
+2. Manter o jogo em primeiro plano e aguardar `PlayStart` no log `OriJobs` do processo. Ele aparece 120 quadros após `LogicEnd`. Esperar a próxima linha `Live` na cena 299 antes de iniciar o percurso. Conferir se Ori está na plataforma e se o controle direcional e o botão Espaço estão visíveis na configuração padrão.
+3. Executar `python tools/poco_route.py PREFIXO` com o caminho impresso no primeiro passo até o hífen anterior a `conditions.json`. A [ferramenta de percurso](tools/poco_route.py) requer o Poco 2712 × 1220 desbloqueado e o mesmo processo do teste. O render continua em 1280 × 720. São quatro ciclos de salto, direita, salto e esquerda, com intervalo planejado de 3,9 s entre ações. O coletor exige a confirmação da última janela de atividade e 16 entradas na cena 299. A captura fica em `movement.jsonl`, com os resultados em `movement.json`.
+4. Conferir visualmente o personagem, o salto e a aterrissagem após a coleta. Os contadores de comandos não comprovam a animação. Uma interrupção ou troca de processo exige uma nova rodada. Não somar dados de processos diferentes para preencher lacunas.
+
+O teste de percurso completo foi simulado no PC. A execução desse roteiro no aparelho está pendente.
+
 #### O que o perfil permitiu testar
 
 No perfil da 0.20.43, a função da unidade 426 e seu chamador somaram 711 das 4.224 amostras da tarefa principal. Naquela versão, especializar apenas o laço interno não trouxe ganho reproduzível. A [nova compilação](tools/mobile_pair.py) seleciona as duas funções uma vez na entrada do chamador. As quatro chamadas internas vão direto à variante. A verificação das 2.834 instruções do chamador e das 139 da rotina interna permite somente a substituição de 161 e 6 leituras de aquisição por RCpc. As barreiras explícitas e as escritas foram mantidas. O teste exige um aparelho com suporte a RCpc, cena 299 estável, imagem recente, tarefa principal 0 e apresentação pela tarefa 11. O retorno ao caminho anterior ocorre também em caso de mudança de cena, apresentador ou sequência de quadros.
@@ -59,11 +91,11 @@ O 1% low no trecho experimental foi 9,922 FPS. Os trechos de controle isolados n
 - **323, leitura vetorial**. A [variante](tools/mobile_scan.py) agrupa oito leituras de 16 bytes por iteração com uma barreira de aquisição. Exige de 32 a 65.536 elementos, intervalo legível e separado da pilha local. A lógica de comparação, os últimos elementos e os endereços fora das condições seguem o caminho anterior. As [4.200 comparações ARM64](tools/test_mobile_scan.py) verificaram registradores, pilha e buffers, incluindo sobreposição com a pilha, limites e recusa de acesso. Em uma busca sintética sem acerto, as instruções executadas passaram de 287 para 302 com 32 itens, de 608 para 524 com 128 e de 3.604 para 2.596 com 1.024. São contagens no emulador. Falta medir a distribuição de tamanhos e o custo no Poco.
 - **Composição dos testes**. O [seletor](android/managed/logic_trial.c) inclui a combinação da 426 com a cópia de renderização da 610. Uma segunda combinação acrescenta a 330. A 323 permanece isolada. Os testes combinados verificam se cada rotina entrou nas seis janelas centrais. As variantes de partida retomam as otimizações 120 quadros após a comparação e desarmam a seleção ao perder as condições de cena, apresentação ou atividade.
 
-#### Estado da compilação
+#### Estado da compilação antes da reconexão
 
-A compilação mais recente da 0.20.46 (código 109, SHA-256 `04bfd72472b187099c00785bb7ab448dc22264ebbac660b9f2756e81f571d405`) inclui o diagnóstico por quadro, o teste da 323 e as variantes combinadas. Foi compilada e assinada no PC. Os testes do PC validaram o vínculo da biblioteca, a identidade da assinatura, o DXVK, 100 sequências ARM64 de seleção e 71 testes Python de análise e coleta. A desconexão USB impediu a atualização no Poco. O último APK confirmado no aparelho continua sendo o do commit `fcb18dc`. Os testes da 330 executados no Poco usaram um programa isolado.
+A compilação mais recente da 0.20.46 (código 109, SHA-256 `04bfd72472b187099c00785bb7ab448dc22264ebbac660b9f2756e81f571d405`) inclui o diagnóstico por quadro, o teste da 323 e as variantes combinadas. Foi compilada e assinada no PC. Os testes do PC validaram o vínculo da biblioteca, a identidade da assinatura, o DXVK, 100 sequências ARM64 de seleção e 71 testes Python de análise e coleta. A primeira desconexão USB adiou a instalação. Até a reconexão, o APK ativo era o do commit `fcb18dc`. O APK 04bfd724 foi instalado e conferido na retomada descrita acima. Os testes da 330 executados no Poco usaram um programa isolado.
 
-#### Roteiro de retomada
+#### Roteiro original para comparar as variantes
 
 1. Conferir o aparelho com `adb devices -l`. Com a versão de teste fechada, usar `python tools/test_managed.py --install-only` para atualizar sem remover o pacote. Os APKs e as evidências locais ficam fora do repositório.
 2. Usar `python tools/poco_split_run.py logicpair` para repetir a comparação recusada. Após abrir a partida Normal a 0% do Pântano Tinteiro em 720p, manter os controles em repouso até o resultado. A referência reúne 360 quadros iniciais e 360 finais, e o experimento usa os 720 centrais. Um processo por execução.

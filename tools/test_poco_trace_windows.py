@@ -42,6 +42,21 @@ class TestTraceWindows(unittest.TestCase):
         with self.assertRaises(ValueError):
             display_gaps([*rows,dict(data=data.replace("436000000","432000000"))],[(220000000,440000000)])
 
+    def test_slow_frame_coverage(self):
+        from poco_trace_windows import match_executor
+        ms=10**6
+        samples=[dict(end_ns=t*ms,wall_us=200000,cpu_us=155000) for t in (220,430,660)]
+        states=[(10*ms,260*ms,"Running"),(260*ms,305*ms,"R"),(305*ms,530*ms,"Running")]
+        result=match_executor(samples,states,10*ms)
+        self.assertEqual(len(result),3)
+        self.assertEqual(result[1]["states_ms"],{"Running":155.0,"R":45.0})
+        self.assertEqual(result[1]["thread_clock_delta_ms"],0)
+        self.assertNotIn("states_ms",result[-1])
+        self.assertNotIn("states_ms",samples[0])
+        self.assertEqual(match_executor(samples,[],0),samples)
+        self.assertEqual(match_executor([],states,0),[])
+        with self.assertRaises(ValueError):match_executor(samples[::-1],states,0)
+
     def test_cpu_slices(self):
         line="12-15 14:22:45.009 100  101 I OriPerf : SlowFrame frame=3 endNs=752300000 wallUs=220010 cpuUs=185100 cpu=7 minor=12 major=1 voluntary=3 forced=2"
         times=" logicUs=140000 renderUs=34500 otherUs=7000"
