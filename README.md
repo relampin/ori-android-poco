@@ -1,5 +1,7 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
+**Na 0.20.46, a lógica do Unity passou de 49,25 para 43,55 ms de CPU por quadro no diagnóstico em 720p (−11,58%).** O teste de FPS com Ori parado foi interrompido por comandos na etapa final. O [relatório da 0.20.46](DESEMPENHO.md) explica os resultados parciais, os três intervalos acima de 200 ms da versão anterior e como repetir os testes no Poco. As variantes experimentais continuam desligadas ao abrir pelo ícone.
+
 **A 0.20.45 registrou 11,67 FPS com movimento e saltos em 720p no Pântano Tinteiro, na configuração padrão.** A meta é sustentar 30 FPS.
 
 Em duas comparações com Ori parado, a [cópia experimental de buffers](DESEMPENHO.md) elevou a média de 12,08 para 13,50 FPS. A tarefa de renderização consumiu 38,1% menos tempo de CPU no diagnóstico. O 1% low combinado caiu de 6,72 para 6,27 FPS e três intervalos passaram de 200 ms. A opção continua desligada ao abrir o aplicativo pelo ícone.

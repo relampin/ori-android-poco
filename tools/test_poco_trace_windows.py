@@ -29,6 +29,30 @@ class TestTraceWindows(unittest.TestCase):
         with self.assertRaises(ValueError):slow_frames(ok+"\n"+ok,100,101,1,4)
         with self.assertRaises(ValueError):slow_frames(fail.replace("minor=-1","minor=0"),100,101,1,4)
 
+    def test_display_timeline(self):
+        from poco_trace_windows import display_gaps
+        data="7\nTimes\n1000\n10 20000000 11000000\n20 220000000 200000000\n30 440000000 436000000\nTask\n"
+        rows=[dict(data=data)]*2
+        out=display_gaps(rows,[(20000000,220000000),(220000000,440000000)])
+        self.assertEqual(out,[dict(end_ns=440000000,display_ms=220.0,ready_interval_ms=236.0,
+                                   ready_to_display_ms=4.0,previous_ready_to_display_ms=20.0)])
+        for bad in ("0","9223372036854775807","450000000"):
+            out=display_gaps([dict(data=data.replace("436000000",bad))],[(220000000,440000000)])
+            self.assertIsNone(out[0]["ready_interval_ms"])
+        with self.assertRaises(ValueError):
+            display_gaps([*rows,dict(data=data.replace("436000000","432000000"))],[(220000000,440000000)])
+
+    def test_cpu_slices(self):
+        line="12-15 14:22:45.009 100  101 I OriPerf : SlowFrame frame=3 endNs=752300000 wallUs=220010 cpuUs=185100 cpu=7 minor=12 major=1 voluntary=3 forced=2"
+        times=" logicUs=140000 renderUs=34500 otherUs=7000"
+        out=slow_frames(line+times,100,101,1,5)[0]
+        self.assertEqual(out["logic_us"],140000)
+        self.assertEqual(out["unattributed_us"],3600)
+        miss=slow_frames(line+" logicUs=-1 renderUs=-1 otherUs=-1",100,101,1,5)[0]
+        self.assertNotIn("logic_us",miss)
+        with self.assertRaises(ValueError):slow_frames(line+times.replace("34500","-1"),100,101,1,5)
+        with self.assertRaises(ValueError):slow_frames(line+times.replace("140000","155000"),100,101,1,5)
+
     def test_incomplete_data(self):
         for start in (9,11):
             with self.assertRaises(ValueError):

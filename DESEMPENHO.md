@@ -4,6 +4,72 @@
 
 **O percurso com movimento e saltos no Pântano Tinteiro alcançou 11,67 FPS na 0.20.45, 11,34 FPS na 0.20.43, 11,15 na 0.20.41 e 11,07 na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 85,02 ms de CPU por quadro nas janelas completas do percurso da 0.20.43, com os experimentos desligados. O jogo continua em 720p até atingir a meta durante a partida.
 
+### 0.20.46 · Lógica principal e intervalos lentos no Poco
+
+#### O que o perfil permitiu testar
+
+No perfil da 0.20.43, a função da unidade 426 e seu chamador somaram 711 das 4.224 amostras da tarefa principal. Naquela versão, especializar apenas o laço interno não trouxe ganho reproduzível. A [nova compilação](tools/mobile_pair.py) seleciona as duas funções uma vez na entrada do chamador. As quatro chamadas internas vão direto à variante. A verificação das 2.834 instruções do chamador e das 139 da rotina interna permite somente a substituição de 161 e 6 leituras de aquisição por RCpc. As barreiras explícitas e as escritas foram mantidas. O teste exige um aparelho com suporte a RCpc, cena 299 estável, imagem recente, tarefa principal 0 e apresentação pela tarefa 11. O retorno ao caminho anterior ocorre também em caso de mudança de cena, apresentador ou sequência de quadros.
+
+No PC, [288 execuções ARM64](tools/test_mobile_pair.py) compararam memória, registradores e pilha da rotina original e do seletor com 32 chamadas por execução, cobrindo os dois primeiros locais de chamada do caminho sintético. Os outros dois foram verificados pelas referências do objeto compilado. Os testes com e sem a biblioteca empacotada das unidades 330 e 426 continuaram passando. O APK do commit `fcb18dc` tem código 109 e SHA-256 `d8146216bce1d91a198fb204c692606261da7ffe0040ea94ca879e128462b91f`. A 0.20.45 está preservada localmente. O APK da 0.20.46 manteve assinatura, biblioteca DXVK e correção de `geometryStreams`.
+
+#### Tarefa 0 no diagnóstico
+
+A execução `logicpaircost` começou após o quadro 7.080 e terminou no 8.520. Os controles de 360 quadros antes e depois consumiram 49,18 e 49,32 ms de CPU por quadro na lógica. A referência combinada ficou em 49,25 ms. No meio, 410.194 chamadas passaram pela via RCpc em 720 quadros e a lógica consumiu 43,55 ms. **Economia de 5,70 ms por quadro (11,58%).** A tarefa de renderização passou de 25,76 para 25,91 ms e a CPU total do executor de 75,29 para 69,74 ms. A política 7 marcou 2,10 GHz nas amostras das 12 janelas. Bateria de 39,8 a 40,0 °C, estado térmico 0.
+
+#### Investigação de pausas
+
+O diagnóstico marca intervalos de pelo menos 130 ms entre quadros do executor com os relógios de parede e CPU da thread. O [cruzamento com Perfetto](tools/poco_trace_windows.py) usa os relógios MONOTONIC e BOOTTIME do rastreamento para comparar os intervalos do SurfaceFlinger com o tempo em cada estado da thread do Unity. A ferramenta rejeita perdas, mudanças de base de tempo superiores a 1 ms e intervalos incompletos. O tempo de CPU entre apresentações não identifica o trabalho de uma única chamada de renderização.
+
+| Trecho com Perfetto | Intervalos cruzados | Maior intervalo | Thread executando nesse intervalo | Acima de 200 ms |
+|---|---:|---:|---:|---:|
+| 0.20.45 · cópia de renderização | 660 de 660 | 123,86 ms | 114,70 ms | 0 |
+| 0.20.46 · lógica 426 e chamador | 685 de 685 | 149,45 ms | 136,28 ms | 0 |
+
+Os rastreamentos duraram 57 e 60 segundos sem perda de eventos. A thread do Unity executou durante 56,35 e 58,86 segundos. O maior intervalo em cada captura foi dominado por execução na CPU. Nenhum deles reproduziu os três intervalos de 207 a 282 ms da 0.20.45. Durante a carga da 0.20.46 houve pausas de 2,43 e 2,84 s nos quadros 5.843 e 5.844, antes das otimizações. Os dados dessas capturas ficam separados dos testes de FPS.
+
+#### Em que momento apareceram os três picos da 0.20.45
+
+A opção `python tools/poco_trace_windows.py PREFIXO --display-only` analisa as duas coletas existentes de FPS. O [FrameTracker do Android](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/services/surfaceflinger/FrameTracker.cpp#170) registra o instante solicitado, o instante de apresentação e o instante em que o quadro ficou pronto. Para cada intervalo superior a 200 ms, foram comparados os mesmos dois quadros nas duas últimas colunas. O analisador recusa registros conflitantes e descarta tempos de prontidão ausentes, pendentes ou fora de ordem.
+
+| Execução de 720p | Intervalo entre exibições | Intervalo entre quadros prontos | Do segundo quadro pronto à exibição |
+|---|---:|---:|---:|
+| 1 · cópia 610 | 257,311 ms | 257,437 ms | 3,522 ms |
+| 1 · cópia 610 | 282,264 ms | 279,486 ms | 9,858 ms |
+| 2 · cópia 610 | 207,374 ms | 213,082 ms | 6,884 ms |
+
+Nos três episódios, o atraso já aparecia antes de o quadro ficar pronto. Isso desloca a investigação para a produção do quadro, que inclui trabalho na CPU, esperas e trabalho gráfico. O intervalo entre quadros prontos não mede a duração da GPU. A coleta de [estatísticas do escalonador](https://docs.kernel.org/scheduler/sched-stats.html) a cada quatro segundos é muito espaçada para atribuir a espera a um quadro. Como esses ensaios eram de FPS, não há uma captura simultânea do Perfetto que permita distinguir essas causas.
+
+Na compilação seguinte, o modo de diagnóstico registra os tempos das tarefas 0, 11 e demais tarefas em cada quadro de pelo menos 130 ms, além dos contadores de faltas de página e de trocas de contexto. A [leitura dos acumuladores](android/managed/worker_cost.h) reutiliza o relógio da thread, inclui o tempo desde a última troca e preserva os totais por janela. O tempo não atribuído inclui o custo do relatório na virada de janela. A coleta marca contagens indisponíveis com `-1`. O relógio do executor e os instantes de exibição têm limites diferentes. Comparar os registros pelo tempo e manter a distinção entre os dois.
+
+#### FPS e limite da primeira rodada
+
+O processo 16631 do APK `fcb18dc` usou `logicpair` sem amostrador, Perfetto ou temporizadores de tarefas. A contagem de comandos passou de 4 para 6 no registro do quadro 8.448 e para 8 no 8.494. O analisador rejeitou a rodada completa. Os trechos abaixo terminam antes da mudança e não entram como resultado confirmado de FPS.
+
+| Trecho em 720p | Quadros delimitadores | Intervalos | Duração | FPS | Maior intervalo |
+|---|---:|---:|---:|---:|---:|
+| Controle inicial | 7.233 a 7.550 | 316 | 24,17 s | 13,072 | 141,05 ms |
+| Par 426 | 7.606 a 8.237 | 630 | 44,44 s | 14,177 | 107,90 ms |
+| Controle final parcial | 8.293 a 8.400 | 105 | 8,02 s | 13,094 | 99,90 ms |
+
+O 1% low no trecho experimental foi 9,922 FPS. Os trechos de controle isolados não atingiram o mínimo de 500 intervalos. Sem amostra suficiente para o 0,1% low. Não há evidência de que os picos acima de 200 ms tenham sido eliminados. A referência de percurso validada continua sendo a 0.20.45.
+
+#### Outras variantes preparadas
+
+- **330, cópia em blocos**. A [rotina](android/managed/logic_block.h) mantém a última iteração e transfere em uma chamada síncrona o início das cópias de 256 bytes a 1.048.560 bytes. Somente na tarefa 0, em regiões legíveis e graváveis do port, sem sobreposição e sem enviar ponteiros para outras threads. O [teste nativo isolado](tools/test_scheduler_android.py) no Poco passou em 108 comparações locais, 28 casos do seletor anterior e no teste de textura. O ganho de FPS permanece desconhecido.
+- **323, leitura vetorial**. A [variante](tools/mobile_scan.py) agrupa oito leituras de 16 bytes por iteração com uma barreira de aquisição. Exige de 32 a 65.536 elementos, intervalo legível e separado da pilha local. A lógica de comparação, os últimos elementos e os endereços fora das condições seguem o caminho anterior. As [4.200 comparações ARM64](tools/test_mobile_scan.py) verificaram registradores, pilha e buffers, incluindo sobreposição com a pilha, limites e recusa de acesso. Em uma busca sintética sem acerto, as instruções executadas passaram de 287 para 302 com 32 itens, de 608 para 524 com 128 e de 3.604 para 2.596 com 1.024. São contagens no emulador. Falta medir a distribuição de tamanhos e o custo no Poco.
+- **Composição dos testes**. O [seletor](android/managed/logic_trial.c) inclui a combinação da 426 com a cópia de renderização da 610. Uma segunda combinação acrescenta a 330. A 323 permanece isolada. Os testes combinados verificam se cada rotina entrou nas seis janelas centrais. As variantes de partida retomam as otimizações 120 quadros após a comparação e desarmam a seleção ao perder as condições de cena, apresentação ou atividade.
+
+#### Estado da compilação
+
+A compilação mais recente da 0.20.46 (código 109, SHA-256 `04bfd72472b187099c00785bb7ab448dc22264ebbac660b9f2756e81f571d405`) inclui o diagnóstico por quadro, o teste da 323 e as variantes combinadas. Foi compilada e assinada no PC. Os testes do PC validaram o vínculo da biblioteca, a identidade da assinatura, o DXVK, 100 sequências ARM64 de seleção e 71 testes Python de análise e coleta. A desconexão USB impediu a atualização no Poco. O último APK confirmado no aparelho continua sendo o do commit `fcb18dc`. Os testes da 330 executados no Poco usaram um programa isolado.
+
+#### Roteiro de retomada
+
+1. Conferir o aparelho com `adb devices -l`. Com a versão de teste fechada, usar `python tools/test_managed.py --install-only` para atualizar sem remover o pacote. Os APKs e as evidências locais ficam fora do repositório.
+2. Usar `python tools/poco_split_run.py logicpair` para repetir a comparação recusada. Após abrir a partida Normal a 0% do Pântano Tinteiro em 720p, manter os controles em repouso até o resultado. A referência reúne 360 quadros iniciais e 360 finais, e o experimento usa os 720 centrais. Um processo por execução.
+3. Avaliar separadamente `logicblockcost` e `logicscancost` com o mesmo script. Os modos com o sufixo `cost` medem CPU por tarefa, marcam quadros de pelo menos 130 ms e registram faltas de página e trocas de contexto do executor se disponíveis. Não usar esses modos para validar FPS. Para FPS, repetir como `logicblock` e `logicscan`.
+4. Se os testes isolados justificarem a combinação, medir `logicduo` e depois `logictrio`. Para testar movimento após as comparações, os modos `logicduoplay` e `logictrioplay` emitem `PlayStart` e confirmam atividade a cada 120 quadros pelo log `OriJobs`. Descartar percursos com `LogicCancel`. Não agregar partidas com movimento e ensaios parados. A abertura pelo ícone mantém o comportamento anterior.
+
 ### 0.20.45 · Cópias da tarefa de renderização em 720p
 
 #### O que mudou

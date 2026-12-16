@@ -55,6 +55,45 @@ def decompose(pairs,states,offset):
     return sorted(result,key=lambda r:r["wall_ms"],reverse=True)
 
 
+def display_gaps(rows,pairs):
+    """FrameTracker.dumpStats columns: desired, actual present, fence ready.
+    Compare consecutive readiness stamps. This is not a GPU duration.
+    """
+    slow=[(a,b) for a,b in pairs if b-a>200_000_000]
+    wanted={t for pair in slow for t in pair}
+    if not wanted:return []
+    ready={}
+    for row in rows:
+        payload=row["data"].replace("\r","").split("\nTimes\n")[1].split("\nTask\n")[0]
+        for pres,stamp in re.findall(r"(?m)^\d+\s+(\d+)\s+(\d+)$",payload):
+            t,r=int(pres),int(stamp)
+            if t not in wanted or not 0<r<PENDING:continue
+            if ready.setdefault(t,r)!=r:raise ValueError("Conflicting frame-ready stamps")
+    result=[]
+    for a,b in slow:
+        entry=dict(end_ns=b,display_ms=round((b-a)/1e6,3),ready_interval_ms=None,
+                   ready_to_display_ms=None,previous_ready_to_display_ms=None)
+        if a in ready and b in ready and ready[a]<=a and ready[b]<=b and ready[a]<ready[b]:
+            entry.update(ready_interval_ms=round((ready[b]-ready[a])/1e6,3),
+                         ready_to_display_ms=round((b-ready[b])/1e6,3),
+                         previous_ready_to_display_ms=round((a-ready[a])/1e6,3))
+        result.append(entry)
+    return result
+
+
+def display_only(prefix):
+    """Recheck pre-existing clean reports, without a Perfetto recording."""
+    r=json.loads(Path(prefix+"conditions.json").read_text(encoding="utf8"))
+    if r["diagnostic"]:raise ValueError("Use the diagnostic analyzer with a trace")
+    rows=[json.loads(line) for line in Path(prefix+"sf.jsonl").read_text(encoding="utf8").splitlines()]
+    groups={}
+    for name in ("first","trial","last"):
+        pairs=intervals(rows,r["pid"],r["display"][name])
+        gaps=display_gaps(rows,pairs)
+        groups[name]=dict(intervals=len(pairs),above_200_ms=len(gaps),gaps=gaps)
+    return dict(pid=r["pid"],diagnostic=False,groups=groups)
+
+
 def slow_frames(text,pid,tid,first,last):
     """Attribute long executor samples within the trial, separate from display timing."""
     from poco_workers import rows
@@ -63,7 +102,8 @@ def slow_frames(text,pid,tid,first,last):
     for thread,line in rows(text,pid,"OriPerf"):
         if not line.startswith("SlowFrame "):continue
         m=re.fullmatch(r"SlowFrame frame=(\d+) endNs=(\d+) wallUs=(\d+) cpuUs=(\d+) cpu=(-?\d+)"
-                       r"(?: minor=(-?\d+) major=(-?\d+) voluntary=(-?\d+) forced=(-?\d+))?",line)
+                       r"(?: minor=(-?\d+) major=(-?\d+) voluntary=(-?\d+) forced=(-?\d+))?"
+                       r"(?: logicUs=(-?\d+) renderUs=(-?\d+) otherUs=(-?\d+))?",line)
         if not m or thread!=tid:raise ValueError("Unrecognized slow-frame report")
         frame,end,wall,cpu,core=map(int,m.groups()[:5])
         if not first<frame<=last:continue
@@ -71,12 +111,21 @@ def slow_frames(text,pid,tid,first,last):
             raise ValueError("Unexpected frame order or clock")
         prev=frame
         row=dict(frame=frame,end_ns=end,wall_us=wall,cpu_us=cpu,core=core)
-        counters=m.groups()[5:]
+        counters=m.groups()[5:9]
         if counters[0] is not None:
             counts=list(map(int,counters))
             if min(counts)>=0:
                 row.update(zip(("minor","major","voluntary","forced"),counts))
             elif counts!=[-1]*4:raise ValueError("Partial resource counters")
+        parts=m.groups()[9:12]
+        if parts[0] is not None:
+            us=list(map(int,parts))
+            if min(us)>=0:
+                # Truncating the two clock endpoints can add up to one microsecond.
+                if sum(us)>cpu+1:raise ValueError("Worker CPU exceeds executor time")
+                row.update(zip(("logic_us","render_us","other_us"),us))
+                row["unattributed_us"]=max(0,cpu-sum(us))
+            elif us!=[-1]*3:raise ValueError("Partial worker split")
         samples.append(row)
     return samples
 
@@ -110,7 +159,7 @@ def analyze(prefix,processor):
         start=r["start"]
         executor=slow_frames(read("OriPerf.log"),pid,tid,start+360,start+1080)
     return dict(pid=pid,tid=tid,diagnostic=True,observed=len(result),available=len(pairs),
-                executor_slow_frames=executor,
+                executor_slow_frames=executor,display_gaps=display_gaps(rows,pairs),
                 above_200_ms=sum(x["wall_ms"]>200 for x in result),slowest=result[:12])
 
 
@@ -118,7 +167,13 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prefix")
     parser.add_argument("--processor",default=".local/ori-profile-tools/trace_processor_shell.exe")
+    parser.add_argument("--display-only",action="store_true",help="Inspect ready-to-display lags in a clean FPS report")
     a=parser.parse_args()
+    if a.display_only:
+        metrics=display_only(a.prefix)
+        Path(a.prefix+"display-gaps.json").write_text(json.dumps(metrics,indent=2),encoding="utf8")
+        print({k:v["above_200_ms"] for k,v in metrics["groups"].items()})
+        raise SystemExit(0)
     metrics=analyze(a.prefix,a.processor)
     Path(a.prefix+"scheduler-windows.json").write_text(json.dumps(metrics,indent=2),encoding="utf8")
     print(metrics["observed"],"of",metrics["available"],"matched;",metrics["above_200_ms"],"over 200 ms")

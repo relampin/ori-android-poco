@@ -17,6 +17,43 @@ typedef struct {
 typedef void (*WorkerCostSink)(unsigned,const WorkerCost *);
 void ori_worker_frame(unsigned frame,int level,unsigned color,WorkerCostSink emit);
 
+// Read-only snapshot before ori_worker_frame updates the 120-frame window.
+// Time since the last handoff still belongs to the active worker. Reuse
+// the slow-frame thread clock so the split requires no extra clock calls.
+typedef struct {
+    uint64_t start,at,logic,render,other;
+} WorkerMark;
+typedef struct {
+    uint64_t logic,render,other;
+    int valid;
+} WorkerSlice;
+WorkerSlice ori_worker_slice(unsigned frame,uint64_t now);
+static inline WorkerSlice worker_slice(const WorkerCost *m,WorkerMark *prev,
+                                        unsigned frame,unsigned owner,uint64_t now){
+    WorkerMark before=*prev;
+    *prev=(WorkerMark){0};
+    if(!m->active || m->error || !m->start || !frame || frame!=m->last+1 ||
+       owner>=WORKER_SLOTS || now<m->previous || m->previous<m->start)
+        return (WorkerSlice){0};
+    WorkerMark cur={.start=m->start,.at=now};
+    for(unsigned i=0;i<=m->count;i++){
+        unsigned id=i<m->count?m->rows[i].id:owner;
+        uint64_t ticks=i<m->count?m->rows[i].ticks:now-m->previous;
+        if(id==0)cur.logic+=ticks;
+        else if(id==11)cur.render+=ticks;
+        else cur.other+=ticks;
+    }
+    if(cur.logic+cur.render+cur.other!=now-cur.start)return (WorkerSlice){0};
+    *prev=cur;
+    // The first frame after a report starts at the new window origin,
+    // excluding the logging overhead charged to the host thread only.
+    if(m->last%WORKER_WINDOW==0)before=(WorkerMark){.start=cur.start,.at=cur.start};
+    if(before.start!=cur.start || before.at>now || before.logic>cur.logic ||
+       before.render>cur.render || before.other>cur.other)return (WorkerSlice){0};
+    return (WorkerSlice){cur.logic-before.logic,cur.render-before.render,
+                         cur.other-before.other,1};
+}
+
 static inline WorkerCostRow *worker_cost_row(WorkerCost *m,unsigned id,unsigned tid){
     if(id>=WORKER_SLOTS){m->error=2;return 0;}
     unsigned i=m->index[id];

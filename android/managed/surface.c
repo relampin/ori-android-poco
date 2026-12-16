@@ -222,17 +222,22 @@ static void check_slow_frame(unsigned frame,int level){
     int ok=getrusage(RUSAGE_THREAD,&usage)==0;
     uint64_t wall=diagnostic_ns(CLOCK_MONOTONIC);
     uint64_t cpu=diagnostic_ns(CLOCK_THREAD_CPUTIME_ID);
+    WorkerSlice part=ori_worker_slice(frame,cpu/100);
     if(previous_frame && frame==previous_frame+1 && previous_wall && previous_cpu
        && wall>previous_wall && cpu>=previous_cpu && wall-previous_wall>=130000000ull){
         int valid=ok && prev_ok;
         __android_log_print(ANDROID_LOG_INFO,"OriPerf",
             "SlowFrame frame=%u endNs=%" PRIu64 " wallUs=%" PRIu64 " cpuUs=%" PRIu64 " cpu=%d"
-            " minor=%ld major=%ld voluntary=%ld forced=%ld",
+            " minor=%ld major=%ld voluntary=%ld forced=%ld"
+            " logicUs=%" PRId64 " renderUs=%" PRId64 " otherUs=%" PRId64,
             frame,wall,(wall-previous_wall)/1000,(cpu-previous_cpu)/1000,sched_getcpu(),
             valid?(long)(usage.ru_minflt-prev.ru_minflt):-1L,
             valid?(long)(usage.ru_majflt-prev.ru_majflt):-1L,
             valid?(long)(usage.ru_nvcsw-prev.ru_nvcsw):-1L,
-            valid?(long)(usage.ru_nivcsw-prev.ru_nivcsw):-1L);
+            valid?(long)(usage.ru_nivcsw-prev.ru_nivcsw):-1L,
+            part.valid?(int64_t)(part.logic/10):-1,
+            part.valid?(int64_t)(part.render/10):-1,
+            part.valid?(int64_t)(part.other/10):-1);
     }
     if(ok)prev=usage;
     prev_ok=ok;

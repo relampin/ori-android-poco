@@ -40,7 +40,37 @@ static void play(unsigned from,unsigned to,unsigned id,unsigned tid){
 static void handoff(unsigned id,unsigned tid){
     worker_cost_switch(&meter,id,tid,clock_ticks);
 }
+static int check_mark(void){
+    WorkerCost m={.active=1,.start=100,.previous=100,.last=120};
+    WorkerMark prev={0};
+    WorkerSlice bad=worker_slice(&m,&prev,120,11,101);
+    if(bad.valid)return 16; // discontinuous frame
+    worker_cost_charge(&m,0,1,155,1);
+    worker_cost_charge(&m,3,77,165,1);
+    WorkerSlice a=worker_slice(&m,&prev,121,11,191);
+    if(!a.valid || a.logic!=55 || a.render!=26 || a.other!=10)return 17;
+    if(m.previous!=165 || m.count!=2 || m.rows[0].ticks!=55)return 18;
+    m.last++;
+    worker_cost_charge(&m,11,6,200,1);
+    worker_cost_charge(&m,0,2,270,1);
+    WorkerSlice b=worker_slice(&m,&prev,122,11,280);
+    if(!b.valid || b.logic!=70 || b.render!=19 || b.other!=0)return 19;
+    m.last++;
+    if(worker_slice(&m,&prev,123,11,269).valid)return 20;
+    m.last++;
+    if(worker_slice(&m,&prev,124,11,300).valid)return 21; // no previous
+    m.last++;m.error=1;
+    if(worker_slice(&m,&prev,125,11,320).valid)return 22;
+    m=(WorkerCost){.active=1,.start=400,.previous=400,.last=240};
+    WorkerSlice c=worker_slice(&m,&prev,241,0,408);
+    if(!c.valid || c.logic!=8 || c.render || c.other)return 23;
+    m.active=0;m.last++;
+    if(worker_slice(&m,&prev,242,0,410).valid)return 24;
+    return 0;
+}
 int test(uint64_t tick){
+    int mark=check_mark();
+    if(mark)return mark;
     now=tick;
     frame(120,298,120,0,100);
     frame(240,299,238,0,100); // Color from previous scene
@@ -104,7 +134,8 @@ def check_link(src, tmp):
                     "-o", tmp/"combined.o"], check=True)
     for name, kind in (("surface", "U"), ("combined", "T")):
         symbols = subprocess.check_output([BIN/"llvm-nm.exe", tmp/(name+".o")], text=True)
-        assert any(s.split()[-2:] == [kind, "ori_worker_frame"] for s in symbols.splitlines()), name
+        for sym in ("ori_worker_frame","ori_worker_slice"):
+            assert any(s.split()[-2:] == [kind, sym] for s in symbols.splitlines()), name
 
 
 def main():

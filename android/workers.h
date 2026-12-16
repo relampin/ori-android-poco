@@ -28,6 +28,10 @@ unsigned worker_count,worker_runs,worker_switches;
 _Atomic unsigned long long ori_cpu_owner;
 _Static_assert(MAX_WORKERS+1<=WORKER_SLOTS,"worker meter slot count");
 static WorkerCost worker_meter;
+WorkerSlice ori_worker_slice(unsigned frame,uint64_t now){
+    static WorkerMark prev;
+    return worker_slice(&worker_meter,&prev,frame,active_worker,now);
+}
 void ori_worker_frame(unsigned frame,int level,unsigned color,WorkerCostSink emit){
     worker_cost_frame(&worker_meter,frame,level,color,active_worker,state.host.tid,thread_clock_100ns,emit);
 }
