@@ -60,6 +60,28 @@ class TestPrep(unittest.TestCase):
         preparation_report(lambda tag:logs[tag].getvalue(),100,events,True)
         with self.assertRaises(RuntimeError):collect(lines[:-1])
 
+    def test_main_pair(self):
+        for cost in (False,True):
+            d,events=self.data(cost)
+            jobs=d["OriJobs"].replace("unit=610","unit=1426").replace("PrepWindow","PairWindow")
+            n=500 if cost else 0
+            for fast in (0,1):
+                jobs=jobs.replace(f"calls={n} bytes={n*512} alias=0 eligible={n} prefix={n*256} foreignSrc=0 foreignDst=0 mapped={n} ran={fast}",
+                                  f"calls={n} used={n*fast} ran={fast}")
+            d["OriJobs"]=jobs
+            with self.assertRaises(ValueError):preparation_report(d.get,100,events,cost)
+            logs={k:io.StringIO() for k in TAGS}
+            with redirect_stdout(io.StringIO()):
+                stream("".join(d[k] for k in ("OriPerf","OriTextures","OriNative","OriJobs")).splitlines(True),
+                       100,logs,lambda _:None,prep=True)
+            r=preparation_report(lambda tag:logs[tag].getvalue(),100,events,cost,1426)
+            self.assertEqual(r["unit"],1426)
+            if cost:self.assertEqual((r["reference"]["used"],r["trial"]["used"]),(0,3000))
+            else:self.assertEqual(r["reference_fps"],10)
+            for src,dest in [("ran=1","ran=0"),("ran=0","ran=1"),(f"used={n} ","used=121 ")]:
+                with self.assertRaises(ValueError):
+                    preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,1426)
+
     def test_collect_resumed_process(self):
         info=dict(model="2311DRK48I")
         phone=Mock(side_effect=["101"," versionName=0.20.45 "])

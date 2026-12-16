@@ -13,6 +13,8 @@ typedef struct {
     uint64_t calls,bytes,alias,eligible,prefix,foreign_src,foreign_dst,ran,mapped;
 } PrepCounts;
 extern PrepCounts ori_prep_counts;
+typedef struct {uint64_t calls,used,ran;} PairCounts;
+extern __attribute__((visibility("hidden"))) PairCounts ori_pair_counts;
 
 // Only the immediately preceding successful D3D11 Map of a buffer may
 // authorize an external destination. A switch or any COM call revokes it.
@@ -38,7 +40,7 @@ void ori_logic_reset(void);
 
 static inline void ori_logic_switch(unsigned slot){
     ori_prep_forget();
-    ori_logic_active=slot==0?(ori_logic_mask&15u):slot==11?(ori_logic_mask&48u):0;
+    ori_logic_active=slot==0?(ori_logic_mask&(15u|64u|128u)):slot==11?(ori_logic_mask&48u):0;
 }
 static inline __attribute__((always_inline)) int ori_logic_use(unsigned unit,uint64_t count){
     // Bits 0..1 select a loop. Bits 2..3 enable diagnostic counters.

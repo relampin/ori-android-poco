@@ -1,3 +1,6 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
 #include <jni.h>
 #include <android/native_window_jni.h>
 #include <stdint.h>
@@ -12,6 +15,8 @@
 #include <inttypes.h>
 #include <stdlib.h>
 #include "worker_cost.h"
+#include <time.h>
+#include <sched.h>
 #ifdef ORI_LOGIC_TRIAL
 #include "logic_trial.h"
 #include "cpu_owner.h"
@@ -198,6 +203,29 @@ static void report_worker_cost(unsigned frame,const WorkerCost *m){
         frame,WORKER_WINDOW,m->error ? (uint64_t)0 : m->previous-m->start,m->switches,count,m->error);
 }
 #endif
+#if defined(MANAGED_EH) && defined(ORI_RCPC_TRIAL)
+static uint64_t diagnostic_ns(clockid_t clock){
+    struct timespec t;
+    if(clock_gettime(clock,&t))return 0;
+    return (uint64_t)t.tv_sec*1000000000u+t.tv_nsec;
+}
+// Diagnostic only. Sample after presentation and before the reporting
+// callbacks. CPU time belongs to the cooperative thread, not to the GPU.
+static void check_slow_frame(unsigned frame,int level){
+    static uint64_t previous_wall,previous_cpu;
+    static unsigned previous_frame;
+    uint64_t wall=diagnostic_ns(CLOCK_MONOTONIC);
+    uint64_t cpu=diagnostic_ns(CLOCK_THREAD_CPUTIME_ID);
+    if(level==299 && previous_frame && frame==previous_frame+1 && previous_wall && previous_cpu
+       && wall>previous_wall && cpu>=previous_cpu && wall-previous_wall>=130000000ull)
+        __android_log_print(ANDROID_LOG_INFO,"OriPerf",
+            "SlowFrame frame=%u endNs=%" PRIu64 " wallUs=%" PRIu64 " cpuUs=%" PRIu64 " cpu=%d",
+            frame,wall,(wall-previous_wall)/1000,(cpu-previous_cpu)/1000,sched_getcpu());
+    previous_wall=wall;
+    previous_cpu=cpu;
+    previous_frame=level==299?frame:0;
+}
+#endif
 void inspect_frame(unsigned number){
 #ifdef MANAGED_EH
     extern void cpu_cost_frame(unsigned);
@@ -228,7 +256,10 @@ void inspect_frame(unsigned number){
         worker_cost_enabled=option && !strcmp(option,"1");
         if(worker_cost_enabled)__android_log_print(ANDROID_LOG_INFO,"OriPerf","WorkerTimer enabled=1");
     }
-    if(worker_cost_enabled)ori_worker_frame(number,level,color,report_worker_cost);
+    if(worker_cost_enabled){
+        check_slow_frame(number,level);
+        ori_worker_frame(number,level,color,report_worker_cost);
+    }
 #endif
 #endif
     uint64_t total=0;

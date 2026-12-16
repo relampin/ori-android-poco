@@ -16,7 +16,7 @@ from poco_reuse import start
 from poco_split import analyze
 
 TAGS=("OriNative","OriJobs","OriPerf","OriTextures")
-MODES=("splitcost","splitorder","split","logic610cost","logic610")
+MODES=("splitcost","splitorder","split","logic610cost","logic610","logicpaircost","logicpair")
 
 
 def stream(lines,pid,handles,ready,*,prep=False):
@@ -37,7 +37,7 @@ def stream(lines,pid,handles,ready,*,prep=False):
             if not collecting and tid and re.match(r"Live \d+ \d+ \d+ 299 ",msg):
                 ready(tid)
                 collecting=True
-        if tag=="OriJobs" and prep and msg.startswith(("Logic","Prep")):
+        if tag=="OriJobs" and prep and msg.startswith(("Logic","Prep","Pair")):
             print(msg,flush=True)
             if msg.startswith("LogicCancel"):raise RuntimeError("Preparação cancelada.")
             if msg.startswith("LogicStart "):metered=" details=1 " in msg
@@ -58,12 +58,12 @@ def stream(lines,pid,handles,ready,*,prep=False):
     raise RuntimeError("Coleta interrompida antes do último quadro.")
 
 
-def preparation_report(text,pid,events,details):
+def preparation_report(text,pid,events,details,unit=610):
     from poco_logic import analyze as logic,analyze_display,by_frequency
     from poco_dual import with_display
     from poco_workers import rows
     r=logic(text("OriJobs"),text("OriTextures"),text("OriPerf"),pid)
-    if r["unit"]!=610 or r["diagnostic"]!=details:raise ValueError("Wrong preparation mode")
+    if r["unit"]!=unit or r["diagnostic"]!=details:raise ValueError("Wrong preparation mode")
     native=text("OriNative")
     surface=[]
     colors=[]
@@ -85,13 +85,14 @@ def preparation_report(text,pid,events,details):
 
 def resumed_pid(phone,info,pid,mode):
     """Collect an Android restart without injecting input or restarting it."""
-    if (mode not in ("logic610cost","logic610") or info["model"]!="2311DRK48I" or pid<=0 or
+    if (mode not in ("logic610cost","logic610","logicpaircost","logicpair") or info["model"]!="2311DRK48I" or pid<=0 or
         phone("shell",f"pidof {PACKAGE} || true")!=str(pid) or
-        phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()!="versionName=0.20.45"):
+        phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()
+        not in (("versionName=0.20.46",) if mode.startswith("logicpair") else ("versionName=0.20.45","versionName=0.20.46"))):
         raise SystemExit("Processo ou versão incompatível com a retomada.")
     # The log analyzer checks the original resolution, trial unit, worker
     # timer and complete schedule. Never infer the experiment from the PID.
-    print("POCO X6 Pro 0.20.45",mode,"720p PID",pid)
+    print("POCO X6 Pro",mode,"720p PID",pid)
     return pid
 
 
@@ -102,9 +103,9 @@ def measure(mode,attach_pid=None):
          resumed_pid(phone,info,attach_pid,mode))
     folder=Path(__file__).resolve().parents[1]/"build/managed/device-runs"
     folder.mkdir(parents=True,exist_ok=True)
-    prep=mode.startswith("logic610")
+    prep=mode.startswith("logic")
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()
-    release=245 if version=="versionName=0.20.45" else 244
+    release=246 if version=="versionName=0.20.46" else 245 if version=="versionName=0.20.45" else 244
     prefix=f"foreground-{release}-{pid}-"+datetime.now().strftime("%Y%m%d-%H%M%S-")
     def path(suffix):return folder/(prefix+suffix)
     print(path(""),flush=True)
@@ -143,14 +144,16 @@ def measure(mode,attach_pid=None):
     events=[json.loads(s) for s in path("sf.jsonl").read_text(encoding="utf8").splitlines()]
     def text(tag):return path(tag+".log").read_text(encoding="utf8")
     if prep:
-        r=preparation_report(text,pid,events,mode.endswith("cost"))
+        r=preparation_report(text,pid,events,mode.endswith("cost"),1426 if mode.startswith("logicpair") else 610)
     else:
         r=analyze(text("OriJobs"),text("OriTextures"),text("OriPerf"),text("OriNative"),pid,events)
         if (r["diagnostic"],r["order_only"])!=(mode=="splitcost",mode=="splitorder"):
             raise RuntimeError("O modo executado diverge do solicitado.")
     path("conditions.json").write_text(json.dumps(r,indent=2),encoding="utf8")
     print(path("conditions.json"))
-    if prep and r["diagnostic"]:
+    if prep and r["diagnostic"] and r["unit"]==1426:
+        print("CPU da tarefa 0 poupada por quadro em ms",r["savings_ms_frame"]["logic_cpu_ms_frame"])
+    elif prep and r["diagnostic"]:
         print("CPU da tarefa 11 poupada por quadro em ms",r["savings_ms_frame"]["render_cpu_ms_frame"])
     elif r["diagnostic"]:
         print("Limite inferior da CPU simultânea em ms por quadro",r["concurrent_cpu_lower_ms_frame"])
@@ -161,6 +164,6 @@ def measure(mode,attach_pid=None):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode",choices=MODES)
-    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 sem reiniciar o aplicativo.")
+    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 ou 0.20.46 sem reiniciar o aplicativo.")
     args=parser.parse_args()
     measure(args.mode,args.attach_pid)

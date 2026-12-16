@@ -16,14 +16,14 @@ int strcmp(const char *a,const char *b){
     return (unsigned char)*a-(unsigned char)*b;
 }
 char *getenv(const char *key){
-    if(!strcmp(key,"ORI_LOGIC"))return choice==330?"logic330":choice==426?"logic426":choice==610?"logic610":choice?"other":0;
+    if(!strcmp(key,"ORI_LOGIC"))return choice==330?"logic330":choice==426?"logic426":choice==610?"logic610":choice==1426?"logicpair":choice?"other":0;
     return !strcmp(key,"ORI_WORKER_COST") && detail?"1":0;
 }
 int __android_log_print(int prio,const char *tag,const char *fmt,...){++logs;return 0;}
 #define VERIFY(x) if(!(x))return __LINE__
 unsigned check(unsigned mode){
-    choice=mode>=28?610:(mode & 1)?426:330;
-    if(mode>=28)mode=(mode-28)*2;
+    choice=mode>=42?1426:mode>=28?610:(mode & 1)?426:330;
+    if(mode>=28)mode=(mode%14)*2;
     detail=(mode>>1)&1;
     unsigned reason=mode>>2;
     uint64_t tag=(13ull<<32)|11;
@@ -49,7 +49,14 @@ unsigned check(unsigned mode){
     for(unsigned f=1;f<=1440;f++){
         unsigned fast=f>360 && f<=1080;
         VERIFY(ori_logic_fast==fast);
-        if(choice==610){
+        if(choice==1426){
+            VERIFY(!ori_logic_active);
+            ori_logic_switch(0);
+            VERIFY(ori_logic_active==64u*fast+128u*detail);
+            VERIFY(!ori_logic_use(330,4) && !ori_logic_use(426,3));
+            ori_logic_switch(1);VERIFY(!ori_logic_active);
+            ori_logic_switch(11);VERIFY(!ori_logic_active);
+        }else if(choice==610){
             VERIFY(ori_logic_active==(16u*fast+32u*detail));
             ori_prep_offer(20,0,4,0,4096,256,256);
             VERIFY(ori_prep_contains(4096,256)==!!ori_logic_active);
@@ -109,7 +116,7 @@ with TemporaryDirectory() as tmp:
                     "-Wl,-e,check","-Wl,--image-base=0x4000000","-x","c","-","-o",path],
                    input=HARNESS,text=True,check=True)
     elf=lief.parse(str(path))
-    for mode in range(42):
+    for mode in range(56):
         cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         cpu.mem_map(0x4000000,0x200000)
         for seg in elf.segments:
@@ -123,4 +130,4 @@ with TemporaryDirectory() as tmp:
         assert cpu.reg_read(UC_ARM64_REG_PC)==stop
         status=cpu.reg_read(UC_ARM64_REG_X0)
         assert status==0,(mode,status,HARNESS.splitlines()[status-1])
-    print("42 ARM64 schedules passed, including 6 complete 1440-frame runs and 36 cancellations")
+    print("56 ARM64 schedules passed, including 8 complete 1440-frame runs and 48 cancellations")

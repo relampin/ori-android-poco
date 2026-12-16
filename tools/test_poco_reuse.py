@@ -38,6 +38,17 @@ class LaunchTests(unittest.TestCase):
         for option in ("presentbench","presentprobe","pool8","fullhd","samplecpu","parallelbc7"):
             self.assertNotIn(option,args)
 
+    def test_isolate_main_pair(self):
+        for mode in ("logicpair","logicpaircost"):
+            with self.assertRaises(SystemExit):
+                self.launch(mode,["showing=false","versionName=0.20.45",""])
+            args=self.launch(mode,["showing=false","versionName=0.20.46","","Status: ok","2345"])[3].args
+            self.assertIn("logicpair",args)
+            self.assertIn("reusepresent",args)
+            self.assertEqual("workercost" in args,mode.endswith("cost"))
+            for flag in ("fullhd","samplecpu","logic610","parallelbc7","presentprobe"):
+                self.assertNotIn(flag,args)
+
     def test_preparation_requires_45(self):
         for mode in ("logic610","logic610cost"):
             with self.assertRaises(SystemExit):
