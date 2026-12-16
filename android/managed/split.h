@@ -9,6 +9,7 @@ void split_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,
                  unsigned slot,unsigned tid,unsigned main_tid);
 void split_stop(void);
 int split_early(void);
+int split_main_runnable(void);
 void split_switched(unsigned from,unsigned to);
 int split_supported(unsigned kind,unsigned slot);
 int split_record(unsigned kind,unsigned slot,void *ctx,const uint64_t *args,

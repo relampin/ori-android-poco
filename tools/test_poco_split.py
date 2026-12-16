@@ -82,6 +82,45 @@ class TestSplit(unittest.TestCase):
         args[0]=args[0].replace("concurrentNs=300000","concurrentNs=1234567")
         with self.assertRaises(ValueError):analyze(*args)
 
+    def test_short_page_is_identified_and_bounded(self):
+        args=fixture()
+        args[0]=args[0].replace("commands=1920 draws=480","commands=240 draws=120")
+        with self.assertRaises(ValueError):analyze(*args)
+        args[0]=args[0].replace("serial=0","serial=0 minBatch=1")
+        report=analyze(*args)
+        self.assertEqual(report["min_batch"],1)
+        self.assertTrue(report["render_offloaded"])
+        for bad in ("minBatch=0","minBatch=3","minBatch=16"):
+            with self.assertRaises(ValueError):analyze(args[0].replace("minBatch=1",bad),*args[1:])
+        with self.assertRaises(ValueError):analyze(args[0].replace("commands=240","commands=119"),*args[1:])
+
+    def test_idle_comparison_cannot_report_a_parallel_trial(self):
+        args=fixture()
+        with self.assertRaises(ValueError):analyze(*args,idle_control=True)
+        args[0]=args[0].replace("resumes=120 batches=120 commands=1920 draws=480 inline=0",
+                                "resumes=0 batches=0 commands=0 draws=0 inline=12300")
+        with self.assertRaisesRegex(ValueError,"handoffs"):analyze(*args)
+        report=analyze(*args,idle_control=True)
+        self.assertFalse(report["render_offloaded"])
+        self.assertEqual(report["min_batch"],16)
+        self.assertEqual(report["trial"]["inline"],73800)
+        self.assertIn("reference_display",report)
+        with self.assertRaises(ValueError):analyze(args[0].replace("kicks=120","kicks=0"),*args[1:],idle_control=True)
+
+    def test_ready_trial_requires_observed_resumes(self):
+        args=fixture()
+        lines=args[0].replace("serial=0","serial=0 minBatch=1 ready=1").splitlines()
+        for i,line in enumerate(lines):
+            if "SplitWindow " not in line:continue
+            n=120 if "mode=2 " in line else 0
+            lines[i]=line.replace("kicks=120","kicks=0")+f" late={n} event={n}"
+        args[0]="\n".join(lines)
+        trial=analyze(*args)["trial"]
+        self.assertEqual((trial["kicks"],trial["resumes"],trial["late"],trial["event"]),(0,720,720,720))
+        for old,new in [("late=120","late=119"),("event=120","event=121"),
+                        ("late=0","late=1"),("ready=1","ready=2"),("minBatch=1 ","minBatch=16 ")]:
+            with self.assertRaises(ValueError):analyze(args[0].replace(old,new,1),*args[1:])
+
     def test_no_early_handoff(self):
         args=fixture()
         args[0]=args[0].replace("resumes=120","resumes=0")

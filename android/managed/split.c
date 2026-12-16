@@ -24,7 +24,14 @@ static uint64_t stamp(clockid_t id){
 // Two producer-owned pages, at most one published. Only the native consumer
 // reads a published page. All COM lifetime operations and synchronous DX calls
 // drain both pages before proceeding. No detached threads or driver callbacks.
-enum { CAP=64, MIN_BATCH=16, REFS=16 };
+enum { CAP=64, REFS=16 };
+// The shipping trial still requires 16 commands. The optional build only
+// changes the first handoff. Never move a call across a drain boundary.
+#ifdef ORI_SPLIT_FIRST_DRAW
+enum { MIN_BATCH=1 };
+#else
+enum { MIN_BATCH=16 };
+#endif
 typedef struct {
     unsigned slot, kind;
     void *context;
@@ -42,6 +49,7 @@ typedef struct {
 } Sample;
 typedef struct {
     unsigned kicks, resumes, batches, commands, draws, inline_calls, overlap, distinct;
+    unsigned late, event;
     uint64_t render_ns, simultaneous_ns, wait_ns;
 } Totals;
 static Totals totals;
@@ -51,6 +59,16 @@ static unsigned kicked,early,resume,failed,thread_tid,started,quitting,busy;
 static Page pages[2],*staging=pages,*submitted;
 static Sample logic,renderer;
 static unsigned worker_error;
+#ifdef ORI_SPLIT_READY
+static unsigned returned;
+#define READY_HEADER " ready=1"
+#define READY_WINDOW " late=%u event=%u"
+#define READY_ARGS ,totals.late,totals.event
+#else
+#define READY_HEADER ""
+#define READY_WINDOW ""
+#define READY_ARGS
+#endif
 static pthread_t thread;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t work=PTHREAD_COND_INITIALIZER,done=PTHREAD_COND_INITIALIZER;
@@ -230,10 +248,20 @@ int split_record(unsigned kind,unsigned slot,void *ctx,const uint64_t *args,
     staging->count++;
     if(slot==12 || slot==13 || slot==20 || slot==21 || slot==38)staging->draws++;
     int back=early && can_resume && staging->draws && staging->count>=MIN_BATCH;
+#ifdef ORI_SPLIT_READY
+    // Re-evaluate at the actual draw. The early hint expires on a frame
+    // boundary or a switch. It is never authority to resume a blocked peer.
+    unsigned peer=!returned && can_resume && staging->draws ? split_main_runnable() : 0;
+    back=peer!=0;
+#endif
     if(back || staging->count==CAP){
         publish();
         if(back && !failed){
             resume=1;
+#ifdef ORI_SPLIT_READY
+            returned=1;
+            if(!early)resume=1+peer;
+#endif
             return 2;
         }
     }
@@ -249,6 +277,10 @@ void split_switched(unsigned from,unsigned to){
     if(from==0 && to==11 && early)return;
     if(from==11 && to==0 && resume){
         ++totals.resumes;
+#ifdef ORI_SPLIT_READY
+        totals.late+=resume>1;
+        totals.event+=resume==3;
+#endif
         early=resume=0;
         if(details && submitted)begin_sample(&logic);
         return;
@@ -301,19 +333,22 @@ void split_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,
     if(split_mode && (frame!=last+1 || split_owner!=tid || split_main!=main_tid ||
                       submitted || staging->count || failed))goto cancel;
     last=frame;
+#ifdef ORI_SPLIT_READY
+    returned=0;
+#endif
     kicked=early=resume=0;
     if(frame%120)return;
     if(!split_mode){
         if(!serial && !launch())goto cancel;
         split_owner=tid;
         split_main=main_tid;
-        REPORT("SplitStart frame=%u owner=%u main=%u thread=%u cost=%u serial=%u",
-               frame,tid,main_tid,thread_tid,details,serial);
+        REPORT("SplitStart frame=%u owner=%u main=%u thread=%u cost=%u serial=%u minBatch=%u" READY_HEADER,
+               frame,tid,main_tid,thread_tid,details,serial,MIN_BATCH);
     }else{
-        REPORT("SplitWindow frame=%u index=%u mode=%u kicks=%u resumes=%u batches=%u commands=%u draws=%u inline=%u overlap=%u distinct=%u renderNs=%" PRIu64 " concurrentNs=%" PRIu64 " waitNs=%" PRIu64,
+        REPORT("SplitWindow frame=%u index=%u mode=%u kicks=%u resumes=%u batches=%u commands=%u draws=%u inline=%u overlap=%u distinct=%u renderNs=%" PRIu64 " concurrentNs=%" PRIu64 " waitNs=%" PRIu64 READY_WINDOW,
                frame,window,split_mode,totals.kicks,totals.resumes,totals.batches,
                totals.commands,totals.draws,totals.inline_calls,totals.overlap,totals.distinct,
-               totals.render_ns,totals.simultaneous_ns,totals.wait_ns);
+               totals.render_ns,totals.simultaneous_ns,totals.wait_ns READY_ARGS);
         if(++window==12){
             REPORT("SplitEnd frame=%u",frame);
             enabled=split_mode=0;

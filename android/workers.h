@@ -227,11 +227,19 @@ static void split_signal(CPU *c,uint64_t handle){
        r->wake || r->blocked_cs || r->condition || !ready(handle,11))return;
     if(split_early() && !schedule_target(c,0,11))split_switched(0,0);
 }
-static void split_return(CPU *c){
+int split_main_runnable(void){
     Worker *m=workers;
-    if(m->tid!=split_main || m->wait || m->wake || m->condition || m->blocked_cs ||
-       m->suspended || m->finished || sound_notifying || wave.count ||
-       !schedule_target(c,0,0))split_switched(11,11);
+    if(active_worker!=11 || !split_main || m->tid!=split_main || m->wake ||
+       m->condition || m->blocked_cs || m->suspended || m->finished ||
+       sound_notifying || wave.count)return 0;
+    if(!m->wait)return 1;
+    // Observe a published event without consuming it. wait_one is still
+    // the only owner of the token. Never bypass a mutex or timeout.
+    return m->wait<=EVENT_LIMIT && !events[m->wait-1].mutex &&
+           ready(m->wait,0) ? 2 : 0;
+}
+static void split_return(CPU *c){
+    if(!split_main_runnable() || !schedule_target(c,0,0))split_switched(11,11);
 }
 #endif
 #ifdef ORI_DUAL_TRIAL

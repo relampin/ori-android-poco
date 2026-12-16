@@ -73,6 +73,13 @@ static void check_packets(void){
 static unsigned lead,calls,rounds;
 static _Atomic unsigned arrived,ack;
 static _Atomic uint64_t until_ns;
+// Exercise the unchanged release threshold as well as a two-command
+// first draw followed by one full page and a short synchronous tail.
+#ifdef ORI_SPLIT_FIRST_DRAW
+enum { FIRST_COUNT=2 };
+#else
+enum { FIRST_COUNT=16 };
+#endif
 static unsigned producer_core,consumer_core;
 static uint64_t lower_bound;
 static void cpu_work(void){
@@ -97,7 +104,7 @@ static uint32_t draw(unsigned k,unsigned s,void *context,const uint64_t *a,void 
         if(rounds==1){consumer_core=sched_getcpu();cpu_work();}
     }else{
         assert(s==12 && a[1]==index && a[2]==rounds && a[3]==UINT32_MAX && !a[4] && !a[5]);
-        assert((gettid()==lead)==(index==80));
+        assert((gettid()==lead)==(index>=FIRST_COUNT+64));
     }
     return 0;
 }
@@ -116,6 +123,24 @@ static void render(void){
             assert(split_rendering(&r->cpu) && split_mode==2 && early);
             assert(!split_rendering(&state.cpu));
             ++rounds;
+#ifdef ORI_SPLIT_READY
+            // The initial preference has expired. A draw may still resume
+            // main, but only when its current wait permits the switch.
+            if(rounds%3){
+                split_switched(11,1);
+                split_switched(1,11);
+                assert(!early);
+                workers[0].wait=2;
+                assert(!split_main_runnable());
+                events[1].signaled=1;
+                events[1].mutex=1;
+                assert(!split_main_runnable());
+                events[1].mutex=0;
+                assert(split_main_runnable()==2);
+                if(rounds%3==1)workers[0].wait=0;
+                assert(split_main_runnable()==(rounds%3==1 ? 1 : 2));
+            }
+#endif
             uint64_t refs[]={0x123456789abcULL,0};
             uint32_t stride[]={32,16},offset[]={64,96};
             uint64_t args[]={777,0,2,(uintptr_t)refs,(uintptr_t)stride,(uintptr_t)offset};
@@ -124,10 +149,10 @@ static void render(void){
             for(unsigned i=1;i<=80;i++){
                 uint64_t a[]={888,i,rounds,UINT64_MAX,999,888};
                 int n=split_record(5,12,&ctx,a,draw,1);
-                assert(n==(i==15?2:1));
+                assert(n==(i==FIRST_COUNT-1?2:1));
                 if(n==2){
                     split_return(&r->cpu);
-                    assert(active_worker==11 && state.host.tid==111 && calls==16+(rounds-1)*81);
+                    assert(active_worker==11 && state.host.tid==111 && calls==FIRST_COUNT+(rounds-1)*81);
                     assert(state.last_error==913 && state.tls[2]==78);
                 }
             }
@@ -191,6 +216,11 @@ int main(void){
             assert(!kicked);
             split_signal(&state.cpu,1);
             assert(active_worker==0 && submitted && kicked && rounds==f-480);
+#ifdef ORI_SPLIT_READY
+            assert(totals.resumes==(rounds-1)%120+1);
+            if(rounds%120==0)assert(totals.late==80 && totals.event==40);
+            workers[0].wait=0;events[1].signaled=0;
+#endif
             while(atomic_load(&arrived)!=rounds)sched_yield();
             if(rounds==1){
                 producer_core=sched_getcpu();

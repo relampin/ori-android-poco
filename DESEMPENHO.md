@@ -1,4 +1,4 @@
-# Desempenho no POCO X6 Pro · 15/12/2026
+# Desempenho no POCO X6 Pro · 16/12/2026
 
 ## Prioridade atual em 720p
 
@@ -6,13 +6,13 @@
 
 ### 0.20.44 · Separação experimental dos comandos de renderização
 
-**Compilada e verificada no PC. Ainda sem resultado no Poco.** A referência mais recente continua sendo a 0.20.43. A abertura pelo ícone mantém o executor anterior. O APK ARM64 local tem código de versão 107 e SHA-256 `7d6cb63b5780e91bb74b936144b0e11d021a86ed766bceb52bb04ad35a340c5f`. A assinatura e o SHA-256 da biblioteca gráfica conferem com a 0.20.43. A cópia de recuperação da versão anterior foi verificada antes da alteração.
+**A 0.20.44 original não enviou lotes à auxiliar. Uma variante conseguiu transferir um lote por quadro e caiu de 11,903 para 11,491 FPS (−3,46%) em 720p.** Os testes de FPS usaram o mesmo save com o personagem parado. A abertura pelo ícone mantém o executor anterior. O APK ARM64 original tem código de versão 107 e SHA-256 `7d6cb63b5780e91bb74b936144b0e11d021a86ed766bceb52bb04ad35a340c5f`. A assinatura e o SHA-256 da biblioteca gráfica conferem com a 0.20.43. A cópia de recuperação da versão anterior foi verificada antes da alteração.
 
 #### O que pode rodar em paralelo
 
 Na 0.20.42, a tarefa 0 ainda consumia 55,55 ms de CPU depois de sinalizar a 11. No sentido inverso sobravam 0,22 ms. A [nova transferência](android/workers.h) começa quando a 0 publica um evento ou semáforo pelo qual a 11 já espera. A tarefa 11 consome o sinal normalmente. Uma vez por quadro, a 0 pode retomar enquanto a thread nativa `OriRender11` envia um lote já preparado. O Android escolhe os núcleos. O código não fixa afinidade.
 
-O [executor](android/managed/split.c) alterna entre dois lotes de até 64 comandos. No primeiro lote, a retomada antecipada requer 16 comandos e pelo menos um desenho. A tarefa 11 pode preparar o lote seguinte enquanto a auxiliar envia o anterior. Apenas uma thread de cada vez usa o contexto gráfico. O restante da tarefa 11, a execução Win64, a pilha, o estado de CPU, os eventos e as tabelas de objetos ainda compartilham a thread original. O teste não representa paralelismo integral das duas tarefas.
+O [executor](android/managed/split.c) alterna entre dois lotes de até 64 comandos. Na versão original, a retomada antecipada no primeiro lote requer 16 comandos e pelo menos um desenho. A tarefa 11 pode preparar o lote seguinte enquanto a auxiliar envia o anterior. Apenas uma thread de cada vez usa o contexto gráfico. O restante da tarefa 11, a execução Win64, a pilha, o estado de CPU, os eventos e as tabelas de objetos ainda compartilham a thread original. O teste não representa paralelismo integral das duas tarefas.
 
 A [ponte](android/guest_dx.h) admite 24 métodos sem valor de retorno em cada um dos dois tipos de contexto. Copia os argumentos e as listas de até 16 referências traduzidas, incluindo passos e deslocamentos dos buffers de vértices. A fila termina antes de Map, Unmap, Present, alterações de referência, comandos não habilitados e uso do contexto por outra tarefa. O encerramento aguarda a auxiliar antes de liberar objetos. Permanecem intactos os caminhos do Mali para `geometryStreams`, vinculação de memória, DXVK e armazenamento do perfil.
 
@@ -20,9 +20,58 @@ A [ponte](android/guest_dx.h) admite 24 métodos sem valor de retorno em cada um
 
 - No Windows, o [teste com duas threads](tools/test_split_android.py) usa o escalonador do port, fibras do Windows no lugar da troca de pilhas ARM64 e chamadas gráficas simuladas. Conferiu 48 assinaturas, 720 retomadas e 58.320 comandos. Verificou ordem dos argumentos e dos comandos, estado local, erros, cancelamento e encerramento com trabalho pendente.
 - Durante uma carga artificial de 250 ms, a execução registrada amostrou as CPUs lógicas 4 e 6. O tempo de CPU somado excedeu o intervalo decorrido em cerca de 234 ms. A resolução do relógio do Windows limita a precisão. Essa verificação não executa o jogo, o driver Mali ou o DXVK.
-- O executável de teste para Android foi compilado com a troca de pilhas ARM64 real. Os testes no PC cobriram também 52 verificações da família `test_poco*.py`, 28 sequências do seletor anterior e os 3.072 casos ARM64 das rotinas 330 e 426. Para reproduzir o teste no Windows, executar `python tools/test_split_android.py --host CAMINHO_DO_ZIG` com Zig 0.13.0 e os arquivos de interface já gerados.
+- O executável de teste para Android passou no Poco com a troca de pilhas ARM64 real. Os testes no PC cobriram também 52 verificações da família `test_poco*.py`, 28 sequências do seletor anterior e os 3.072 casos ARM64 das rotinas 330 e 426. Para reproduzir o teste no Windows, executar `python tools/test_split_android.py --host CAMINHO_DO_ZIG` com Zig 0.13.0 e os arquivos de interface já gerados.
 
-#### Teste no Poco
+#### Testes no Poco em 16/12/2026
+
+O APK do commit `f256072` e a variante de lote curto têm código de versão 107. O SHA-256 do APK original começa por `7d6cb63b` e o da variante é `7b1e406632a62a1541a28cc446bf3c1a19d127737bd6c41f765e0e3ea08a630f`. Mesma assinatura e mesma biblioteca DXVK. Entre os arquivos internos dos APKs, só `libboot.so` mudou.
+
+**O teste isolado passou, mas o APK original não enviou nenhum lote durante a partida.** Nas duas execuções de 720 quadros experimentais, a tarefa 0 sinalizou a 11 em todos os quadros. A primeira execução, com relógios de CPU, registrou 7.772.616 comandos processados na thread original e uma entrada no controle final. Foi descartada para FPS. A segunda, sem os relógios, teve 7.615.734 comandos locais e entrada estável. O controle de inatividade do [analisador](tools/poco_split.py) permitiu medir o custo dessa tentativa. A auxiliar não executou nenhum comando.
+
+Para isolar o mínimo de 16 comandos, a opção de compilação `--split-first-draw` libera o primeiro lote assim que ele contiver um desenho elegível. As barreiras de acesso aos recursos continuam nos mesmos lugares. Na configuração de teste, um lote com dois comandos seguido de uma página cheia e uma cauda curta reproduziu a falha de transferência sob o limite antigo. Com o limite novo, o teste passou no Windows e no Poco. Em cada ensaio ARM64 isolado foram conferidas 48 assinaturas, 720 transferências e 58.320 comandos simulados.
+
+**FPS exibidos em 1280 × 720, no Pântano Tinteiro com Ori parado.** O trecho de referência reúne apenas intervalos válidos dos dois controles, sem incluir o tempo entre eles. A coluna de variação usa a referência da própria execução. A duração inclui apenas os intervalos usados para as médias de cada condição. Os 720 quadros experimentais e 720 de controle são contagens internas. A coleta exclui intervalos fora dos limites definidos pelos registros periódicos do jogo.
+
+| Execução | Antes | Depois | Referência | Teste | Diferença | Lotes na auxiliar |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original, mínimo de 16 | 11,354 | 11,488 | 11,426 | 11,417 | −0,009 | 0 |
+| Primeiro desenho, sem lote na auxiliar | 11,667 | 11,711 | 11,689 | 11,437 | −0,252 | 0 |
+| Lógica pronta no desenho | 12,034 | 11,772 | 11,903 | 11,491 | −0,412 | 720 |
+
+| Execução | Intervalos | Segundos | Média em ms | P95 em ms | 1% low em FPS | CPU do executor em ms/quadro |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original, referência | 597 | 52,25 | 87,519 | 116,204 | 5,601 | 84,909 |
+| Original, tentativa sem transferência | 690 | 60,43 | 87,586 | 116,214 | 5,548 | 84,926 |
+| Primeiro desenho, referência | 566 | 48,42 | 85,552 | 108,019 | 7,376 | 83,921 |
+| Primeiro desenho, tentativa sem transferência | 693 | 60,59 | 87,434 | 108,115 | 6,388 | 85,462 |
+| Lógica pronta, referência | 574 | 48,22 | 84,012 | 108,078 | 6,454 | 81,716 |
+| Lógica pronta, lotes transferidos | 695 | 60,48 | 87,027 | 110,595 | 4,791 | 84,392 |
+
+A primeira variante também deixou a auxiliar ociosa. Os 720 sinais e as 7.619.298 chamadas locais mostram que diminuir o lote, por si só, não basta. A tentativa ficou 0,252 FPS abaixo da referência nessa sessão.
+
+Na segunda variante, `--split-ready` mantém o lote curto e verifica no instante do desenho se a tarefa 0 pode continuar. O sinal inicial perde validade em uma troca de tarefa ou na apresentação de um quadro. A verificação aceita uma tarefa executável ou um evento já sinalizado. Não consome o evento, não ignora a espera de um mutex e nunca executa a CPU Win64 em duas threads. A fila continua sendo esvaziada nas mesmas barreiras. Há no máximo uma retomada antecipada por quadro. O contador `late` registra retomadas fora do sinal inicial. O contador `event` registra o subconjunto dessas retomadas que encontrou um evento disponível.
+
+Para repetir, usar `ORI_COVERAGE=1` com `python tools/apk.py --managed --mobile --profiled --probe-present` e adicionar somente a opção da variante escolhida. Os testes isolados aceitam `--first-draw` ou `--ready` junto de `--device`. O comando para medir FPS é `python tools/poco_split_run.py split`. Se não houver transferência, a análise principal recusa o resultado. Para verificar somente o custo da tentativa, executar `python tools/poco_split.py PREFIXO PID --idle-control`. Essa opção rejeita amostras com envio de lotes ou mudança de entrada.
+
+O limite de 0,1% low exige mais intervalos do que há em cada condição. Não há medição direta de duração de GPU. As amostras de frequência descrevem a política de CPU e não identificam em qual núcleo cada thread estava. As amostras de temperatura são da bateria.
+
+**Resultado da segunda variante.** O SHA-256 do APK com `--split-ready` é `597118a89d1f7556557cd92d95f0abc0fb7ffdc63a4fb7443c8477d6868d2fb6`. A auxiliar recebeu 720 lotes com 2.160 comandos, incluindo 720 desenhos. As 720 retomadas ocorreram após o sinal inicial perder a validade ou não ser acionado, quando a tarefa 0 aguardava um evento já disponível. Não foi preciso direcionar a execução da tarefa 0 para a 11 no começo da fatia. Dos 7.615.850 comandos registrados pelo mecanismo de lotes, só 0,028% foram para a auxiliar. Essa fração conta comandos, sem estimar o custo de cada um.
+
+Na medição com transferências, houve imagem antes e depois e amostras com cor durante todo o teste. O contador de entradas permaneceu em 4. O intervalo médio aumentou 3,015 ms e a CPU da thread do executor aumentou 2,676 ms por quadro. A taxa caiu em relação a ambos os controles e o 1% low piorou. A comparação mede em conjunto a preparação dos lotes, a ordem de execução e a transferência de trabalho. Uma sessão não permite atribuir a queda exclusivamente ao escalonador do Android ou a uma dessas etapas. Nenhum dos três experimentos deve ser ativado por padrão.
+
+O Android registrou estado térmico 0 em todas as amostras usadas nas comparações. Os intervalos de temperatura nas três execuções foram 42,5–42,8 °C, 43,0–43,2 °C e 41,7–41,8 °C. As amostras de frequência da política 7 permaneceram em 1,8, 1,8 e 1,9 GHz, respectivamente. As medianas de memória residente foram 2.110, 2.109 e 2.102 MiB. Comparar sempre dentro da mesma execução. A última medição com movimento continua sendo a da 0.20.43.
+
+Os registros locais ficam em `build/managed/device-runs/`. Os prefixos `foreground-244-13298-20261216-001027-` e `foreground-244-6486-20261216-002238-` usam o sufixo `idle-conditions.json`. O prefixo `foreground-244-20981-20261216-003925-` usa `conditions.json`. O relatório local `poco-0.20.44-720p.html` reúne os gráficos das três sessões.
+
+#### Tempo de CPU com a auxiliar ativa
+
+O diagnóstico separado, PID 25235, repetiu 720 retomadas com 720 lotes e 2.160 comandos. Com os relógios ativos, o envio dos lotes consumiu 10,283 ms de CPU na auxiliar durante o trecho experimental inteiro, em média **0,0143 ms por quadro**. O intervalo medido ao aguardar a auxiliar foi de 0,00136 ms por quadro. Esse tempo de espera não inclui o custo de captura, cópia dos argumentos ou troca de tarefas.
+
+Em 650 das 720 retomadas as leituras iniciais de CPU das duas threads apontaram núcleos diferentes. O limite inferior de CPU simultânea ficou em zero. As leituras podem ocorrer em instantes diferentes, e um trabalho tão curto pode não ser distinguível pelo método. Não há evidência de sobreposição sustentada. A temperatura da bateria variou de 43,2 a 43,4 °C com estado térmico 0. O arquivo local é `build/managed/device-runs/foreground-244-25235-20261216-004943-conditions.json`. Essa execução não entra nos números de FPS.
+
+**Decisão.** Manter o executor anterior ao abrir pelo ícone. Com 84,01 ms por quadro na referência, faltam cerca de 50,68 ms para chegar a 33,33 ms. Vale medir o tempo acumulado por quadro em operações maiores e independentes antes de mudar de novo o escalonador. Uma candidata é a preparação dos dados de renderização antes do envio ao DXVK. O perfil da 0.20.43 mostrou atividade de cópias nessa fase. Ainda é necessário verificar dependências e medir o tempo recuperável.
+
+#### Protocolo de teste no Poco
 
 Com o jogo fechado, executar primeiro `python tools/test_split_android.py --device`. Conferir o APK com `python tools/test_managed.py --check` e atualizar com `python tools/test_managed.py --install-only`, preservando os dados. Cada linha abaixo é uma execução separada de `python tools/poco_split_run.py MODO`. Abrir o mesmo save Normal a 0% e manter Ori parado no Pântano Tinteiro.
 

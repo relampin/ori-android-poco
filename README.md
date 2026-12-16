@@ -1,6 +1,6 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**A 0.20.43 registrou 11,34 FPS com movimento e saltos em 720p no Pântano Tinteiro.** A meta é sustentar 30 FPS. A [0.20.44](DESEMPENHO.md) permite testar o envio de comandos gráficos em uma segunda thread enquanto a lógica avança. O APK foi verificado no PC e aguarda medição no Poco. Abrir pelo ícone mantém o executor anterior.
+**A 0.20.43 registrou 11,34 FPS com movimento e saltos em 720p no Pântano Tinteiro.** A meta é sustentar 30 FPS. Na [0.20.44](DESEMPENHO.md), uma variante experimental enviou um lote gráfico por quadro a outra thread. No Poco, com o personagem parado em 720p, a média caiu de 11,90 para 11,49 FPS. A opção continua desativada ao abrir o aplicativo pelo ícone.
 
 O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. O áudio Wwise está desativado.
 

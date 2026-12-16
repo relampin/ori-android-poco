@@ -73,6 +73,10 @@ if managed:
     import mobile_continuations
     extra_native.extend(mobile_continuations.build(B))
     if "--mobile" in sys.argv:
+        if "--split-ready" in sys.argv:
+            extra_native.append("-DORI_SPLIT_READY")
+        if "--split-first-draw" in sys.argv or "--split-ready" in sys.argv:
+            extra_native.append("-DORI_SPLIT_FIRST_DRAW")
         extra_native.extend(["-DORI_RCPC_TRIAL","-DORI_NATIVE_JOBS",source/"rcpc_trial.c",
                              source/"native_jobs.c",source/"scheduler.c","-DORI_DUAL_TRIAL",source/"dual.c",
                              "-DORI_SPLIT_TRIAL",source/"split.c",
