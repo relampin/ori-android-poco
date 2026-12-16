@@ -10,6 +10,7 @@ static unsigned ori_logic_selected,ori_logic_details;
 LogicCounts ori_logic_counts;
 PrepCounts ori_prep_counts;
 PairCounts ori_pair_counts;
+ScanCounts ori_scan_counts;
 PrepMap ori_prep_map;
 static unsigned configured,wanted,visit,last,window,owner,play_after;
 static int combined(void){return wanted==2462 || wanted==2463;}
@@ -23,6 +24,7 @@ static void disable(void){
     ori_prep_counts=(PrepCounts){0};
     ori_pair_counts=(PairCounts){0};
     ori_block_counts=(BlockCounts){0};
+    ori_scan_counts=(ScanCounts){0};
 }
 void ori_logic_reset(void){
     disable();
@@ -35,6 +37,7 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         configured=1;
         const char *kind=getenv("ORI_LOGIC");
         if(!kind)return;
+        if(!strcmp(kind,"logicscan"))wanted=323;
         if(!strcmp(kind,"logic330"))wanted=330;
         if(!strcmp(kind,"logic426"))wanted=426;
         if(!strcmp(kind,"logic610"))wanted=610;
@@ -85,7 +88,11 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         LOGIC("LogicStart frame=%u unit=%u details=%u owner=%u",frame,wanted,ori_logic_details,owner);
     }else{
         LogicCounts s=ori_logic_counts;
-        if(combined()){
+        if(wanted==323){
+            ScanCounts p=ori_scan_counts;
+            LOGIC("ScanWindow frame=%u index=%u fast=%u calls=%" PRIu64 " eligible=%" PRIu64 " ran=%" PRIu64,
+                  frame,window,ori_logic_fast,p.calls,p.eligible,p.ran);
+        }else if(combined()){
             LOGIC("CombinedWindow frame=%u index=%u fast=%u pair=%" PRIu64 " render=%" PRIu64 " block=%" PRIu64,
                   frame,window,ori_logic_fast,ori_pair_counts.ran,ori_prep_counts.ran,ori_block_counts.ran);
             if(ori_pair_counts.ran!=ori_logic_fast || ori_prep_counts.ran!=ori_logic_fast ||
@@ -120,9 +127,11 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
     ori_prep_counts=(PrepCounts){0};
     ori_pair_counts=(PairCounts){0};
     ori_block_counts=(BlockCounts){0};
+    ori_scan_counts=(ScanCounts){0};
     ori_logic_fast=window>=3 && window<9;
     unsigned bit=wanted==330?1u:2u;
     ori_logic_mask=(ori_logic_fast?bit:0)|(ori_logic_details?bit<<2:0);
+    if(wanted==323)ori_logic_mask=(ori_logic_fast?256u:0)|(ori_logic_details?512u:0);
     if(wanted==610)ori_logic_mask=(ori_logic_fast?16u:0)|(ori_logic_details?32u:0);
     if(combined()){
         ori_logic_mask=ori_logic_fast?(64u|16u):0u;

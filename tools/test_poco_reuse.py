@@ -39,7 +39,7 @@ class LaunchTests(unittest.TestCase):
             self.assertNotIn(option,args)
 
     def test_isolate_main_pair(self):
-        for mode in ("logicpair","logicpaircost","logicblock","logicblockcost"):
+        for mode in ("logicpair","logicpaircost","logicblock","logicblockcost","logicscan","logicscancost"):
             with self.assertRaises(SystemExit):
                 self.launch(mode,["showing=false","versionName=0.20.45",""])
             args=self.launch(mode,["showing=false","versionName=0.20.46","","Status: ok","2345"])[3].args

@@ -36,6 +36,9 @@ def build(rcpc=False):
                 obj=mobile_pair.build(obj)
                 expected.extend([mobile_pair.BASE,mobile_pair.FAST,mobile_pair.LEAF])
             names[names.index(f"chunk_{unit:04}.o")]=obj.name
+        import mobile_scan
+        names[names.index(mobile_scan.UNIT)]=mobile_scan.build().name
+        expected.extend([mobile_scan.BASE,mobile_scan.FAST])
         import mobile_rcpc as trial
         ref,alt=trial.build()
         names[names.index(trial.UNIT)]=ref.name

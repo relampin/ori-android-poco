@@ -17,6 +17,7 @@
 #include "worker_cost.h"
 #include <time.h>
 #include <sched.h>
+#include <sys/resource.h>
 #ifdef ORI_LOGIC_TRIAL
 #include "logic_trial.h"
 #include "cpu_owner.h"
@@ -214,16 +215,30 @@ static uint64_t diagnostic_ns(clockid_t clock){
 static void check_slow_frame(unsigned frame,int level){
     static uint64_t previous_wall,previous_cpu;
     static unsigned previous_frame;
+    static struct rusage prev;
+    static int prev_ok;
+    if(level!=299){previous_frame=0;prev_ok=0;return;}
+    struct rusage usage;
+    int ok=getrusage(RUSAGE_THREAD,&usage)==0;
     uint64_t wall=diagnostic_ns(CLOCK_MONOTONIC);
     uint64_t cpu=diagnostic_ns(CLOCK_THREAD_CPUTIME_ID);
-    if(level==299 && previous_frame && frame==previous_frame+1 && previous_wall && previous_cpu
-       && wall>previous_wall && cpu>=previous_cpu && wall-previous_wall>=130000000ull)
+    if(previous_frame && frame==previous_frame+1 && previous_wall && previous_cpu
+       && wall>previous_wall && cpu>=previous_cpu && wall-previous_wall>=130000000ull){
+        int valid=ok && prev_ok;
         __android_log_print(ANDROID_LOG_INFO,"OriPerf",
-            "SlowFrame frame=%u endNs=%" PRIu64 " wallUs=%" PRIu64 " cpuUs=%" PRIu64 " cpu=%d",
-            frame,wall,(wall-previous_wall)/1000,(cpu-previous_cpu)/1000,sched_getcpu());
+            "SlowFrame frame=%u endNs=%" PRIu64 " wallUs=%" PRIu64 " cpuUs=%" PRIu64 " cpu=%d"
+            " minor=%ld major=%ld voluntary=%ld forced=%ld",
+            frame,wall,(wall-previous_wall)/1000,(cpu-previous_cpu)/1000,sched_getcpu(),
+            valid?(long)(usage.ru_minflt-prev.ru_minflt):-1L,
+            valid?(long)(usage.ru_majflt-prev.ru_majflt):-1L,
+            valid?(long)(usage.ru_nvcsw-prev.ru_nvcsw):-1L,
+            valid?(long)(usage.ru_nivcsw-prev.ru_nivcsw):-1L);
+    }
+    if(ok)prev=usage;
+    prev_ok=ok;
     previous_wall=wall;
     previous_cpu=cpu;
-    previous_frame=level==299?frame:0;
+    previous_frame=frame;
 }
 #endif
 void inspect_frame(unsigned number){

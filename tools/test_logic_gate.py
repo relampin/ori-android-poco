@@ -18,13 +18,15 @@ int strcmp(const char *a,const char *b){
     return (unsigned char)*a-(unsigned char)*b;
 }
 char *getenv(const char *key){
-    if(!strcmp(key,"ORI_LOGIC"))return choice==2462?"logicduo":choice==2463?"logictrio":choice==2464?"logicduoplay":
+    if(!strcmp(key,"ORI_LOGIC"))return choice==323?"logicscan":choice==2462?"logicduo":choice==2463?"logictrio":choice==2464?"logicduoplay":
         choice==2465?"logictrioplay":choice==330?"logic330":choice==426?"logic426":choice==610?"logic610":choice==1426?"logicpair":choice==1330?"logicblock":choice?"other":0;
     return !strcmp(key,"ORI_WORKER_COST") && detail?"1":0;
 }
 int __android_log_print(int prio,const char *tag,const char *fmt,...){++logs;return 0;}
 #define VERIFY(x) if(!(x))return __LINE__
 unsigned check(unsigned mode){
+    unsigned scan=mode>=86;
+    if(scan)mode=(mode-86)*2;
     if(mode>=70){
         unsigned play=(mode-70)&2,trio=mode&1,reason=(mode-70)>>2;
         choice=2462+((mode-70)&3);
@@ -52,7 +54,7 @@ unsigned check(unsigned mode){
         VERIFY(!ori_logic_active && !ori_copy_mode && !play_after);
         return 0;
     }
-    choice=mode>=56?1330:mode>=42?1426:mode>=28?610:(mode & 1)?426:330;
+    choice=scan?323:mode>=56?1330:mode>=42?1426:mode>=28?610:(mode & 1)?426:330;
     if(mode>=28)mode=(mode%14)*2;
     detail=(mode>>1)&1;
     unsigned reason=mode>>2;
@@ -79,7 +81,13 @@ unsigned check(unsigned mode){
     for(unsigned f=1;f<=1440;f++){
         unsigned fast=f>360 && f<=1080;
         VERIFY(ori_logic_fast==fast);
-        if(choice==1330){
+        if(choice==323){
+            VERIFY(!ori_logic_active);
+            ori_logic_switch(0);
+            VERIFY(ori_logic_active==256u*fast+512u*detail);
+            VERIFY(!ori_logic_use(330,1) && !ori_logic_use(426,5));
+            ori_logic_switch(11);VERIFY(!ori_logic_active);
+        }else if(choice==1330){
             VERIFY(!ori_logic_active && ori_copy_mode==(detail?3u+fast:(fast?5u:0u)));
             ori_logic_switch(0);VERIFY(!ori_logic_active);
             ori_logic_switch(11);VERIFY(!ori_logic_active);
@@ -150,7 +158,7 @@ with TemporaryDirectory() as tmp:
                     "-Wl,-e,check","-Wl,--image-base=0x4000000","-x","c","-","-o",path],
                    input=HARNESS,text=True,check=True)
     elf=lief.parse(str(path))
-    for mode in range(86):
+    for mode in range(100):
         cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         cpu.mem_map(0x4000000,0x200000)
         for seg in elf.segments:
@@ -164,4 +172,4 @@ with TemporaryDirectory() as tmp:
         assert cpu.reg_read(UC_ARM64_REG_PC)==stop
         status=cpu.reg_read(UC_ARM64_REG_X0)
         assert status==0,(mode,status,HARNESS.splitlines()[status-1])
-    print("86 ARM64 schedules passed, including 16 combined runs with activation and cancellation checks")
+    print("100 ARM64 schedules passed, including 16 combined runs with activation and cancellation checks")

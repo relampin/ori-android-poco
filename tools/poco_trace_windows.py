@@ -55,6 +55,32 @@ def decompose(pairs,states,offset):
     return sorted(result,key=lambda r:r["wall_ms"],reverse=True)
 
 
+def slow_frames(text,pid,tid,first,last):
+    """Attribute long executor samples within the trial, separate from display timing."""
+    from poco_workers import rows
+    samples=[]
+    prev=0
+    for thread,line in rows(text,pid,"OriPerf"):
+        if not line.startswith("SlowFrame "):continue
+        m=re.fullmatch(r"SlowFrame frame=(\d+) endNs=(\d+) wallUs=(\d+) cpuUs=(\d+) cpu=(-?\d+)"
+                       r"(?: minor=(-?\d+) major=(-?\d+) voluntary=(-?\d+) forced=(-?\d+))?",line)
+        if not m or thread!=tid:raise ValueError("Unrecognized slow-frame report")
+        frame,end,wall,cpu,core=map(int,m.groups()[:5])
+        if not first<frame<=last:continue
+        if frame<=prev or wall<130000 or cpu>wall+1000 or not end:
+            raise ValueError("Unexpected frame order or clock")
+        prev=frame
+        row=dict(frame=frame,end_ns=end,wall_us=wall,cpu_us=cpu,core=core)
+        counters=m.groups()[5:]
+        if counters[0] is not None:
+            counts=list(map(int,counters))
+            if min(counts)>=0:
+                row.update(zip(("minor","major","voluntary","forced"),counts))
+            elif counts!=[-1]*4:raise ValueError("Partial resource counters")
+        samples.append(row)
+    return samples
+
+
 def analyze(prefix,processor):
     def read(key):return Path(prefix+key).read_text(encoding="utf8")
     r=json.loads(read("conditions.json"))
@@ -79,7 +105,12 @@ def analyze(prefix,processor):
         AND p.name='com.poiopro.orinative' ORDER BY s.ts""")]
     pairs=intervals(rows,pid,section)
     result=decompose(pairs,states,offset)
+    executor=None
+    if r["diagnostic"]:
+        start=r["start"]
+        executor=slow_frames(read("OriPerf.log"),pid,tid,start+360,start+1080)
     return dict(pid=pid,tid=tid,diagnostic=True,observed=len(result),available=len(pairs),
+                executor_slow_frames=executor,
                 above_200_ms=sum(x["wall_ms"]>200 for x in result),slowest=result[:12])
 
 

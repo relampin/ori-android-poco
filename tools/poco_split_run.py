@@ -16,7 +16,7 @@ from poco_reuse import start
 from poco_split import analyze
 
 TAGS=("OriNative","OriJobs","OriPerf","OriTextures")
-MODES=("splitcost","splitorder","split","logic610cost","logic610","logicpaircost","logicpair","logicblockcost","logicblock","logicduo","logictrio","logicduoplay","logictrioplay")
+MODES=("splitcost","splitorder","split","logic610cost","logic610","logicpaircost","logicpair","logicblockcost","logicblock","logicscan","logicscancost","logicduo","logictrio","logicduoplay","logictrioplay")
 
 
 def stream(lines,pid,handles,ready,*,prep=False):
@@ -37,7 +37,7 @@ def stream(lines,pid,handles,ready,*,prep=False):
             if not collecting and tid and re.match(r"Live \d+ \d+ \d+ 299 ",msg):
                 ready(tid)
                 collecting=True
-        if tag=="OriJobs" and prep and msg.startswith(("Logic","Prep","Pair","Block","Combined")):
+        if tag=="OriJobs" and prep and msg.startswith(("Logic","Prep","Pair","Block","Scan","Combined")):
             print(msg,flush=True)
             if msg.startswith("LogicCancel"):raise RuntimeError("Preparação cancelada.")
             if msg.startswith("LogicStart "):metered=" details=1 " in msg
@@ -85,7 +85,7 @@ def preparation_report(text,pid,events,details,unit=610):
 
 def resumed_pid(phone,info,pid,mode):
     """Collect an Android restart without injecting input or restarting it."""
-    if (mode not in ("logic610cost","logic610","logicpaircost","logicpair","logicblockcost","logicblock","logicduo","logictrio","logicduoplay","logictrioplay") or info["model"]!="2311DRK48I" or pid<=0 or
+    if (mode not in ("logic610cost","logic610","logicpaircost","logicpair","logicblockcost","logicblock","logicscan","logicscancost","logicduo","logictrio","logicduoplay","logictrioplay") or info["model"]!="2311DRK48I" or pid<=0 or
         phone("shell",f"pidof {PACKAGE} || true")!=str(pid) or
         phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()
         not in (("versionName=0.20.46",) if not mode.startswith("logic610") else ("versionName=0.20.45","versionName=0.20.46"))):
@@ -144,7 +144,7 @@ def measure(mode,attach_pid=None):
     events=[json.loads(s) for s in path("sf.jsonl").read_text(encoding="utf8").splitlines()]
     def text(tag):return path(tag+".log").read_text(encoding="utf8")
     if prep:
-        unit={"logicpair":1426,"logicblock":1330,"logic610":610,
+        unit={"logicpair":1426,"logicblock":1330,"logic610":610,"logicscan":323,
               "logicduo":2462,"logictrio":2463}[mode.removesuffix("cost").removesuffix("play")]
         r=preparation_report(text,pid,events,mode.endswith("cost"),unit)
     else:
@@ -153,7 +153,7 @@ def measure(mode,attach_pid=None):
             raise RuntimeError("O modo executado diverge do solicitado.")
     path("conditions.json").write_text(json.dumps(r,indent=2),encoding="utf8")
     print(path("conditions.json"))
-    if prep and r["diagnostic"] and r["unit"] in (1426,1330):
+    if prep and r["diagnostic"] and r["unit"] in (1426,1330,323):
         print("CPU da tarefa 0 poupada por quadro em ms",r["savings_ms_frame"]["logic_cpu_ms_frame"])
     elif prep and r["diagnostic"]:
         print("CPU da tarefa 11 poupada por quadro em ms",r["savings_ms_frame"]["render_cpu_ms_frame"])

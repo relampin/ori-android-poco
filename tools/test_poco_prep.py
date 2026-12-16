@@ -95,6 +95,18 @@ class TestPrep(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     preparation_report(dict(d,OriJobs=jobs.replace(k+"=0",k+"=1",1)).get,100,events,False,unit)
 
+    def test_scan(self):
+        for cost in (False,True):
+            d,events=self.data(cost)
+            n=500 if cost else 0
+            d["OriJobs"]=d["OriJobs"].replace("unit=610","unit=323").replace("PrepWindow","ScanWindow").replace(
+                f"bytes={n*512} alias=0 eligible={n} prefix={n*256} foreignSrc=0 foreignDst=0 mapped={n} ",f"eligible={n} ")
+            r=preparation_report(d.get,100,events,cost,323)
+            self.assertEqual(r["unit"],323)
+            for src,dest in [("ran=1","ran=0"),(f"eligible={n} ","eligible=501 ")]:
+                with self.assertRaises(ValueError):
+                    preparation_report(dict(d,OriJobs=d["OriJobs"].replace(src,dest,1)).get,100,events,cost,323)
+
     def test_local_block(self):
         for cost in (True,False):
             d,events=self.data(cost)
