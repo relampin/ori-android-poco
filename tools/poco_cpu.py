@@ -104,10 +104,27 @@ def worker_functions(samples,owners,mapped):
             for owner,c in groups.items()}
 
 
-def analyze(log, image, pid, start, end, *, by_worker=False):
+def name_local_samples(mapped, ranges):
+    """Name only unmapped offsets inside independently verified symbol bounds."""
+    for pc in mapped:
+        for start, stop, name in ranges:
+            if start <= pc < stop:
+                if mapped[pc] != f"local+0x{pc:x}":
+                    raise ValueError("Local symbol overlaps an existing mapping")
+                mapped[pc] = f"{name}+0x{pc-start:x}"
+
+
+def analyze(log, image, pid, start, end, *, by_worker=False, local_symbols=None, halves=False):
     owners=[] if by_worker else None
     samples, windows, lost = parse(log,pid,start,end,owners=owners)
     mapped = resolve(image,samples)
+    with image.open("rb") as f:
+        checksum = hashlib.sha256()
+        for block in iter(lambda:f.read(1024*1024), b""):
+            checksum.update(block)
+        digest = checksum.hexdigest()
+    if local_symbols:
+        name_local_samples(mapped, local_symbols.get(digest, ()))
     funcs = Counter(mapped[pc].split("+",1)[0] if pc else "external" for pc in samples)
     units = chunks()
     module = Counter()
@@ -119,17 +136,24 @@ def analyze(log, image, pid, start, end, *, by_worker=False):
         else:
             name = symbol if symbol in ("external","local") else "runtime"
         module[name] += n
-    with image.open("rb") as f:
-        checksum = hashlib.sha256()
-        for block in iter(lambda:f.read(1024*1024), b""):
-            checksum.update(block)
-        digest = checksum.hexdigest()
     report=dict(pid=pid, from_frame=windows[0][0], to_frame=windows[-1][1],
                 samples=len(samples), lost=lost, image_sha256=digest, categories=module,
                 top_functions=funcs.most_common(200),
                 units={key:cnt.most_common() for key,cnt in costs.items()})
     if by_worker:
         report["workers"]=worker_functions(samples,owners,mapped)
+    if halves:
+        if not by_worker or (end-start+1)%60:
+            raise ValueError("Need two equal groups of complete worker windows")
+        mid = (start+end)//2
+        report["halves"] = []
+        for a,b in ((start,mid), (mid+1,end)):
+            labels = []
+            pcs, ranges, dropped = parse(log,pid,a,b,owners=labels)
+            if (ranges[0][0],ranges[-1][1]) != (a,b):
+                raise ValueError("Incomplete half")
+            report["halves"].append(dict(from_frame=a, to_frame=b, samples=len(pcs),
+                                         lost=dropped, workers=worker_functions(pcs,labels,mapped)))
     return report
 
 

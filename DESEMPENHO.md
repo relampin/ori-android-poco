@@ -6,9 +6,9 @@
 
 ### 0.20.43 · Duas rotinas da tarefa principal em 720p
 
-**Estado em 15/12/2026** · APK ARM64 compilado, assinado e verificado no Poco. As rotinas 330 e 426 completaram os diagnósticos de CPU em 720p. Após o ensaio da 330, a partida parada sem contadores de tarefas registrou 11,58 FPS. O APK local da 0.20.43 tem SHA-256 `4f4ad7ad51c959a84f1a57b7988555d4ed0debab1fbdee7369e3e498e15a27f8`. O hash do DXVK coincide com o da 0.20.42, cuja cópia de recuperação também foi verificada.
+**Estado em 15/12/2026** · APK ARM64 compilado, assinado e verificado no Poco. As rotinas 330 e 426 completaram os diagnósticos de CPU e os testes de FPS em 720p. Nenhuma demonstrou ganho de FPS. Após o ensaio da 330, a partida parada sem contadores de tarefas registrou 11,58 FPS. O APK local da 0.20.43 tem SHA-256 `4f4ad7ad51c959a84f1a57b7988555d4ed0debab1fbdee7369e3e498e15a27f8`. O hash do DXVK coincide com o da 0.20.42, cuja cópia de recuperação também foi verificada.
 
-O diagnóstico da 0.20.42 atribuiu 55,566 ms de CPU por quadro à tarefa 0 e 28,908 ms à 11 no mesmo executor. Mesmo com sobreposição perfeita e sem outros custos, a principal teria de economizar **pelo menos 22,23 ms** para caber em 33,33 ms. A identificação das funções vem de outro ensaio, na 0.20.40, antes da ativação de RCpc. As duas primeiras funções da tarefa 0 somaram 647 de 2.874 amostras, cerca de 22,5%. O perfil precisa ser repetido após RCpc. Essas duas mudanças, sozinhas, provavelmente serão insuficientes para alcançar a meta.
+O diagnóstico da 0.20.42 atribuiu 55,566 ms de CPU por quadro à tarefa 0 e 28,908 ms à 11 no mesmo executor. Mesmo com sobreposição perfeita e sem outros custos, a principal teria de economizar **pelo menos 22,23 ms** para caber em 33,33 ms. No perfil da 0.20.43 após RCpc, as quatro funções mais frequentes reuniram 38,64% das amostras da tarefa 0. A função da 330 liderou a lista, e mais da metade de suas amostras ocorreu fora do trecho modificado.
 
 #### O que mudou
 
@@ -84,6 +84,53 @@ O desvio padrão entre as seis janelas de controle foi 0,80 ms. Os 0,71 ms são 
 Para reproduzir, usar `python tools/poco_logic.py PREFIXO PID --conditions`. O relatório mostra a comparação completa e agrupa janelas de 120 quadros com pelo menos dois registros Live distintos e a mesma frequência amostrada na política 7. A frequência de cada consulta é associada ao último Live observado. A amostragem não identifica o núcleo que executou a tarefa nem garante frequência constante entre consultas. A bateria ficou entre 44,7 e 44,8 °C no recorte. O SurfaceFlinger confirmou 133,58 s entre os limites internos. A medição com contadores serve para diagnóstico de CPU.
 
 **Achado para o próximo experimento** · As 26.145.088 chamadas com contagem positiva estavam todas na faixa de um a três itens. A soma de 78.435.264 itens equivale exatamente ao limite superior dessa faixa. Cada chamada processou três itens, cerca de 18.156 chamadas por quadro. Antes de mudar a lógica, vale medir o custo de preparar e restaurar o estado de cada chamada curta. Uma especialização deve preservar acessos sobrepostos, barreiras, estado e ordem das operações.
+
+#### Resultado no Poco · rotina 426 sem contadores
+
+**A 426 ficou entre os dois controles.** A diferença para a referência combinada foi de +0,002 FPS. Os controles diferiram entre si em 0,454 FPS. As alternativas 426 e 330 continuam desligadas por padrão.
+
+| Pântano Tinteiro, 720p | Intervalos | Duração | FPS | 1% low | Média | p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Controle inicial | 313 | 28,30 s | 11,060 | — | 90,41 ms | 132,86 ms |
+| 426 ligada | 656 | 60,63 s | 10,821 | 3,62 | 92,42 ms | 149,42 ms |
+| Controle final | 341 | 32,15 s | 10,606 | — | 94,29 ms | 141,11 ms |
+| Controles reunidos | 654 | 60,45 s | 10,819 | 4,22 | 92,43 ms | 141,09 ms |
+
+Usei o mesmo APK `ef7fea9`, PID 19864, thread Android 25661, em `logic426`. No carregamento houve uma tela preta temporária e esperas das tarefas 0 e 11 entre os quadros 5.482 e 5.484. Ori apareceu na plataforma antes do ensaio. O RCpc entrou no quadro 6.001. Entre os limites 6.120 e 7.560, os registros confirmaram 12 janelas de 120 quadros, `details=0`, cena 299, 6.626.725 blocos BC7 e seis comandos acumulados sem alteração. Nenhuma amostra de superfície estava preta no ensaio. O log de perfil ficou vazio. Ao fim, a 426 desligou e Ori continuava visível.
+
+O [analisador](tools/poco_logic.py) usou os intervalos do SurfaceFlinger dentro de cada condição. As bordas das trocas ficaram de fora. A referência combina os dois conjuntos de intervalos, sem contar o tempo entre eles. Todos os intervalos ultrapassaram 33,33 ms. Os sete piores de cada condição definem o 1% low. Não há 5.000 intervalos por condição para o 0,1% low.
+
+A thread Android do Unity consumiu 85,390 ms de CPU por quadro nos controles e 84,680 ms com a 426. A política 7 teve amostras de 1,8 e 1,9 GHz. A 1,8 GHz ficaram três janelas do controle final e duas da 426, com 86,643 e 84,587 ms de CPU. A 1,9 GHz ficaram quatro janelas da 426 sem controle equivalente. As três janelas iniciais misturaram frequências. Esses tempos incluem as outras tarefas no mesmo executor e não permitem isolar o custo da tarefa 0 ou confirmar redução frente aos 55,57 ms históricos.
+
+**Variação entre quadros** · Na janela que termina no quadro 7.080, o tempo decorrido chegou a 120,38 ms por quadro e o de CPU a 93,47 ms. A thread pode passar parte desse intervalo pronta para executar, aguardando CPU. O contador do escalonador registrou 6,47 s de espera em fila no recorte de cerca de 129 s da sessão. Essa medida é agregada e não atribui uma causa a cada atraso. Mesmo eliminando toda essa espera, o custo de CPU excederia o orçamento de 33,33 ms. O tempo em Present foi de 0,255 ms em média nas 12 janelas. O tempo e a frequência de GPU não foram medidos.
+
+A bateria variou de 41,2 a 42,0 °C, com estado térmico 0. O RSS mediano foi 2.104 MiB. As políticas 0, 4 e 7 tiveram medianas de 1,3, 1,8 e 1,9 GHz. As medições da 330 e da 426 foram feitas em sessões diferentes. Cada comparação usa os seus próprios controles.
+
+Evidências locais em `build/managed/device-runs/` com prefixo `foreground-243-19864-`. Conferir `conditions.json`, `OriJobs.log`, `OriPerf.log`, `OriNative.log`, `OriTextures.log`, `sf.jsonl`, `transition.txt`, `fps.html` e `binary-check.json`.
+
+#### Perfil de CPU após RCpc · 0.20.43
+
+**O laço modificado na 330 cobre só uma parte do trabalho da função.** A função inteira liderou a tarefa 0 nas duas metades do perfil. Das 558 amostras dessa função, 235 caíram no trecho do teste de cópia da 330 e 323 fora dele. A faixa de instruções de `+0x1338` até antes de `+0x1640`, definida para a 0.20.43 no [teste ARM64](tools/test_mobile_logic.py), representou **5,56% das amostras da tarefa 0**. A porcentagem mede a presença das instruções nas amostras. Ela não indica a economia possível de tempo.
+
+| Função na tarefa 0 | Primeiros 360 quadros | Últimos 360 quadros | Total | Fração da tarefa |
+|---|---:|---:|---:|---:|
+| `F_1608c3ca0` · função da 330 | 271 | 287 | 558 | 13,21% |
+| `ori_logic_original` · versão de referência da 426 | 171 | 211 | 382 | 9,04% |
+| `F_160896510` | 195 | 168 | 363 | 8,59% |
+| `F_160b0fb50` · chamador da 426 | 153 | 176 | 329 | 7,79% |
+| Todas as funções da tarefa 0 | 2.134 | 2.090 | 4.224 | 100% |
+
+As quatro funções somaram 38,64% das amostras da tarefa 0. A 426 original e seu chamador somaram 16,83%. Na tarefa 11, `ori_rcpc_copy` concentrou 698 de 2.107 amostras (33,13%), com 345 na primeira metade e 353 na segunda. As demais tarefas somaram 27 amostras. Esses números descrevem apenas a thread observada. Chamadores também podem fazer outros trabalhos. Uma amostra próxima de uma instrução não prova que ela causou o atraso.
+
+**Próximo experimento** · Medir no chamador quantas das quatro chamadas à 426 processam três itens e quais dados são relidos ou salvos entre elas. Verificar se o mesmo caso se repete por quadro antes de agrupar trabalho. Preservar o caminho geral para tamanhos diferentes, sobreposição, acessos não alinhados e buffers cuja propriedade não foi confirmada. Na 330, separar a preparação e o trabalho fora do laço antes de tentar paralelizar cópias pequenas. A 330 e a 426 permanecem desativadas por padrão.
+
+**Coleta independente** · Mesmo APK, 720p, save Normal a 0%, PID 25436, thread 30041, tarefa de apresentação 30052. O RCpc entrou no quadro 6.801. A janela inicialmente prevista de 6.961 a 8.160 teve 10.740 amostras e duas perdas. Ao estender a coleta até o quadro 9.210, outras perdas impediram reunir 1.200 quadros seguidos sem lacunas. O relatório usa o primeiro bloco de **720 quadros consecutivos sem perdas**, de 7.321 a 8.040. Foram 6.358 amostras em 66,18 s, com 24 janelas completas de 30 quadros, sete verificações de imagem positivas e cinco comandos acumulados sem alteração. O trecho inicial com perdas apontou as mesmas quatro funções no topo, em dados parcialmente sobrepostos. Não houve réplica independente.
+
+A política 7 permaneceu a 1,8 GHz nas oito consultas dentro da janela. As políticas 0 e 4 variaram entre 0,48 e 1,3 GHz e entre 1,7 e 1,8 GHz, respectivamente. A temperatura da bateria ficou entre 42,3 e 42,8 °C, com estado térmico 0. O temporizador de CPU coleta amostras do endereço de execução a cada 9,7 ms de CPU da thread. O perfil não foi usado para medir FPS ou estimar um novo custo de CPU da tarefa 0 em milissegundos.
+
+**Reprodução** · Iniciar `python tools/poco_reuse.py profile` com o aparelho desbloqueado e registrar `OriNative`, `OriPerf` e `OriJobs` desde a inicialização. Após abrir a partida, aguardar o marcador de RCpc e os limites da coleta. Executar `python tools/poco_rcpc_profile.py PREFIXO PID --sha256 HASH --frames 720`. O hash corresponde a `lib/arm64-v8a/libboot.so` descompactada do APK conferido no aparelho. O [analisador](tools/poco_rcpc_profile.py) seleciona a primeira janela inteira a partir de 60 quadros após a ativação, alinhada a 120 quadros. Uma perda declarada desloca o início para o próximo bloco completo. O padrão é solicitar 1.200 quadros. A seleção independe do custo medido.
+
+Na biblioteca desta compilação, a tabela dinâmica só nomeia o seletor da 426. As duas implementações internas foram localizadas por correspondência única das seções de código sem relocações de `logic426.o` no segmento executável. Os limites são usados somente para a biblioteca com esse SHA-256. Evidências locais com prefixo `foreground-243-25436-`, arquivos `rcpc-720.json`, `split.json`, `original-plan-with-loss.json`, `pc-symbols.json`, `status.log`, `OriPerf.log`, `OriNative.log`, `OriTextures.log` e `after.png`.
 
 #### Protocolo de medição no Poco
 
