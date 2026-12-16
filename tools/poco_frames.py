@@ -14,7 +14,7 @@ ADB=Path(__file__).resolve().parents[1]/".local/platform-tools/adb.exe"
 PENDING=(1<<63)-1
 
 
-def collect(serial,pid,tid,output,seconds,interval=3.6):
+def collect(serial,pid,tid,output,seconds,interval=3.6,*,stop=None):
     if not 0.5<=interval<=10:raise ValueError("Choose a poll interval of 0.5 to 10 s")
     def shell(cmd):
         return subprocess.check_output([ADB,"-s",serial,"shell",cmd],encoding="utf8",errors="replace",timeout=15)
@@ -40,7 +40,8 @@ dumpsys thermalservice | grep 'Thermal Status:'|head -1"""
             if not re.search(r"(?m)^Times\r?$",raw):raise ValueError("No SurfaceFlinger data")
             f.write(json.dumps(dict(pid=pid,tid=tid,layer=matches[0],data=raw))+"\n")
             f.flush()
-            time.sleep(interval)
+            if stop is None:time.sleep(interval)
+            elif stop.wait(interval):break
 
 
 def percentile(values,q):

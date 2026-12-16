@@ -213,6 +213,10 @@ void inspect_frame(unsigned number){
     ori_logic_frame(number,level,color,ori_rcpc_enabled(),
                     atomic_load_explicit(&ori_cpu_owner,memory_order_relaxed));
 #endif
+#ifdef ORI_SPLIT_TRIAL
+    extern void ori_split_frame(unsigned,int,unsigned,unsigned);
+    ori_split_frame(number,level,color,ori_rcpc_enabled());
+#endif
 #ifdef ORI_DUAL_TRIAL
     extern void ori_dual_frame(unsigned,int,unsigned,unsigned);
     ori_dual_frame(number,level,color,ori_rcpc_enabled());

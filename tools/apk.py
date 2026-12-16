@@ -75,6 +75,7 @@ if managed:
     if "--mobile" in sys.argv:
         extra_native.extend(["-DORI_RCPC_TRIAL","-DORI_NATIVE_JOBS",source/"rcpc_trial.c",
                              source/"native_jobs.c",source/"scheduler.c","-DORI_DUAL_TRIAL",source/"dual.c",
+                             "-DORI_SPLIT_TRIAL",source/"split.c",
                              "-DORI_LOGIC_TRIAL",source/"logic_trial.c"])
 shaders=LOCAL/"android-ndk-r27d/shader-tools/windows-x86_64"
 with (B/"monitor.h").open("w",encoding="ascii") as f:

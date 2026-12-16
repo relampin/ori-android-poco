@@ -4,6 +4,40 @@
 
 **O percurso com movimento e saltos no Pântano Tinteiro alcançou 11,34 FPS na 0.20.43, 11,15 na 0.20.41 e 11,07 na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 85,02 ms de CPU por quadro nas janelas completas do percurso da 0.20.43, com os experimentos desligados. O jogo continua em 720p até atingir a meta durante a partida.
 
+### 0.20.44 · Separação experimental dos comandos de renderização
+
+**Compilada e verificada no PC. Ainda sem resultado no Poco.** A referência mais recente continua sendo a 0.20.43. A abertura pelo ícone mantém o executor anterior. O APK ARM64 local tem código de versão 107 e SHA-256 `7d6cb63b5780e91bb74b936144b0e11d021a86ed766bceb52bb04ad35a340c5f`. A assinatura e o SHA-256 da biblioteca gráfica conferem com a 0.20.43. A cópia de recuperação da versão anterior foi verificada antes da alteração.
+
+#### O que pode rodar em paralelo
+
+Na 0.20.42, a tarefa 0 ainda consumia 55,55 ms de CPU depois de sinalizar a 11. No sentido inverso sobravam 0,22 ms. A [nova transferência](android/workers.h) começa quando a 0 publica um evento ou semáforo pelo qual a 11 já espera. A tarefa 11 consome o sinal normalmente. Uma vez por quadro, a 0 pode retomar enquanto a thread nativa `OriRender11` envia um lote já preparado. O Android escolhe os núcleos. O código não fixa afinidade.
+
+O [executor](android/managed/split.c) alterna entre dois lotes de até 64 comandos. No primeiro lote, a retomada antecipada requer 16 comandos e pelo menos um desenho. A tarefa 11 pode preparar o lote seguinte enquanto a auxiliar envia o anterior. Apenas uma thread de cada vez usa o contexto gráfico. O restante da tarefa 11, a execução Win64, a pilha, o estado de CPU, os eventos e as tabelas de objetos ainda compartilham a thread original. O teste não representa paralelismo integral das duas tarefas.
+
+A [ponte](android/guest_dx.h) admite 24 métodos sem valor de retorno em cada um dos dois tipos de contexto. Copia os argumentos e as listas de até 16 referências traduzidas, incluindo passos e deslocamentos dos buffers de vértices. A fila termina antes de Map, Unmap, Present, alterações de referência, comandos não habilitados e uso do contexto por outra tarefa. O encerramento aguarda a auxiliar antes de liberar objetos. Permanecem intactos os caminhos do Mali para `geometryStreams`, vinculação de memória, DXVK e armazenamento do perfil.
+
+#### Validação disponível
+
+- No Windows, o [teste com duas threads](tools/test_split_android.py) usa o escalonador do port, fibras do Windows no lugar da troca de pilhas ARM64 e chamadas gráficas simuladas. Conferiu 48 assinaturas, 720 retomadas e 58.320 comandos. Verificou ordem dos argumentos e dos comandos, estado local, erros, cancelamento e encerramento com trabalho pendente.
+- Durante uma carga artificial de 250 ms, a execução registrada amostrou as CPUs lógicas 4 e 6. O tempo de CPU somado excedeu o intervalo decorrido em cerca de 234 ms. A resolução do relógio do Windows limita a precisão. Essa verificação não executa o jogo, o driver Mali ou o DXVK.
+- O executável de teste para Android foi compilado com a troca de pilhas ARM64 real. Os testes no PC cobriram também 52 verificações da família `test_poco*.py`, 28 sequências do seletor anterior e os 3.072 casos ARM64 das rotinas 330 e 426. Para reproduzir o teste no Windows, executar `python tools/test_split_android.py --host CAMINHO_DO_ZIG` com Zig 0.13.0 e os arquivos de interface já gerados.
+
+#### Teste no Poco
+
+Com o jogo fechado, executar primeiro `python tools/test_split_android.py --device`. Conferir o APK com `python tools/test_managed.py --check` e atualizar com `python tools/test_managed.py --install-only`, preservando os dados. Cada linha abaixo é uma execução separada de `python tools/poco_split_run.py MODO`. Abrir o mesmo save Normal a 0% e manter Ori parado no Pântano Tinteiro.
+
+| Modo | O que muda nas seis janelas centrais | Pergunta |
+|---|---|---|
+| `splitcost` | Lotes na auxiliar, com relógios de CPU e amostras de núcleo | Há trabalho simultâneo verificável com a tarefa 0? |
+| `splitorder` | Mesma troca antecipada e formação dos lotes, execução na thread original | Quanto custa mudar a ordem e preparar lotes? |
+| `split` | Lotes na auxiliar, sem o perfil de CPU | Os intervalos apresentados melhoram contra os dois controles? |
+
+O teste começa após RCpc, com imagem recente e a tarefa 11 apresentando na cena 299. Cada sessão compara 360 quadros de referência, 720 experimentais e 360 de referência. A [coleta](tools/poco_split_run.py) filtra os logs pelo PID, aguarda o fim e grava o relatório local. O [analisador](tools/poco_split.py) rejeita execução interrompida, troca de cena, entrada alterada, falta de retomadas e trechos sem imagem. Com contadores ativos ele não publica FPS. Sem contadores usa os intervalos apresentados pelo SurfaceFlinger.
+
+Para estimar simultaneidade, somar o tempo de CPU de cada par medido e subtrair o intervalo entre o primeiro início e o último fim. Somar apenas excessos positivos. Esse limite inferior é conservador dentro da precisão dos relógios. Um valor zero é inconclusivo. Leituras de núcleos diferentes, por si sós, não garantem simultaneidade. Exigir uma repetição com ganho em FPS e nova verificação de movimento, salto, aterrissagem, imagem e transição antes de mudar o padrão.
+
+Evidências locais em `build/managed/apk-0.20.44-pc.json`, `build/boot/build244.log`, `build/boot/split244-windows.log` e `build/boot/poco244-tests.log`.
+
 ### 0.20.43 · Duas rotinas da tarefa principal em 720p
 
 **Estado em 15/12/2026** · APK ARM64 compilado, assinado e verificado no Poco. As rotinas 330 e 426 completaram os diagnósticos de CPU e os testes de FPS em 720p. Nenhuma demonstrou ganho de FPS. Após o ensaio da 330, a partida parada sem contadores de tarefas registrou 11,58 FPS. O APK local da 0.20.43 tem SHA-256 `4f4ad7ad51c959a84f1a57b7988555d4ed0debab1fbdee7369e3e498e15a27f8`. O hash do DXVK coincide com o da 0.20.42, cuja cópia de recuperação também foi verificada.

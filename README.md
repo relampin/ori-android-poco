@@ -1,6 +1,8 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**A 0.20.29 abriu o Pântano Tinteiro no Poco X6 Pro a 7,60 FPS.** Ori respondeu a salto, aterrissagem e movimento para os dois lados. A 0.20.26 mediu 8,13 FPS com o aparelho mais frio. Ainda não há ganho de desempenho confirmado. O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. O áudio Wwise está desativado.
+**A 0.20.43 registrou 11,34 FPS com movimento e saltos em 720p no Pântano Tinteiro.** A meta é sustentar 30 FPS. A [0.20.44](DESEMPENHO.md) permite testar o envio de comandos gráficos em uma segunda thread enquanto a lógica avança. O APK foi verificado no PC e aguarda medição no Poco. Abrir pelo ícone mantém o executor anterior.
+
+O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. O áudio Wwise está desativado.
 
 [Retomar no Obsidian](../../obsidian/primeiro/Projetos/Ori/Ori%20-%20Retomada%20do%20port.md) · [Diário de testes](../../obsidian/primeiro/Projetos/Ori/Ori%20-%20Di%C3%A1rio%20de%20testes.md)
 
@@ -9,6 +11,8 @@ Este repositório contém o código de compatibilidade, as ferramentas e os test
 ## Desempenho e entrada na partida
 
 ### Versões 0.20.27 a 0.20.29 · Tempo de CPU na partida
+
+A 0.20.29 abriu o Pântano Tinteiro no Poco X6 Pro a 7,60 FPS. Ori respondeu a salto, aterrissagem e movimento para os dois lados. A 0.20.26 mediu 8,13 FPS com o aparelho mais frio.
 
 Na 0.20.26, a referência sem inspeção foi de **8,13 FPS** em 60,509 s, com Ori parado no Pântano Tinteiro. A medição anterior de 6,78 FPS incluía movimentos e inspeção do personagem.
 

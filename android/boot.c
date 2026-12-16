@@ -1456,10 +1456,13 @@ K(ReleaseSemaphore) {
     if(__builtin_expect(dual_mode!=0,0))dual_signal(A0);
 #endif
     RET(1);
+#ifdef ORI_SPLIT_TRIAL
+    if(__builtin_expect(split_mode==2,0))split_signal(c,A0);
+#endif
 }
 K(SetEvent) {
     BootEvent *e=event_slot(c);
-#ifdef ORI_DUAL_TRIAL
+#if defined(ORI_DUAL_TRIAL) || defined(ORI_SPLIT_TRIAL)
     unsigned changed=!e->signaled;
 #endif
     e->signaled=1;
@@ -1467,6 +1470,9 @@ K(SetEvent) {
     if(__builtin_expect(dual_mode!=0,0) && changed)dual_signal(A0);
 #endif
     RET(1);
+#ifdef ORI_SPLIT_TRIAL
+    if(__builtin_expect(split_mode==2,0) && changed)split_signal(c,A0);
+#endif
 }
 K(ResetEvent) { event_slot(c)->signaled=0; RET(1); }
 K(WaitForSingleObject) { wait_one(c); }

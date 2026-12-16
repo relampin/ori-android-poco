@@ -117,7 +117,9 @@ static int dual_peer_ready(void){
            p->wait<=EVENT_LIMIT && !events[p->wait-1].mutex && ready(p->wait,0);
 }
 #endif
-static int schedule_worker(CPU *c,int may_wait) {
+// A directed transfer is only a scheduling preference. It must pass the
+// same readiness checks as a normal switch, and never waits for a peer.
+static int schedule_target(CPU *c,int may_wait,int target) {
     Worker *old=workers+active_worker;
     uint64_t earliest,now;
 again:
@@ -129,6 +131,7 @@ again:
     if(wave.count && !sound_notifying)earliest=now+2000000ull;
     for(unsigned offset=1;offset<=worker_count;offset++) {
         unsigned id=(active_worker+offset)%(worker_count+1);
+        if(target>=0 && id!=(unsigned)target)continue;
         Worker *next=workers+id;
         if(next->suspended || next->finished)continue;
         if(next->blocked_cs && rd32(next->blocked_cs+12))continue;
@@ -167,6 +170,9 @@ again:
             }
         }
 #endif
+#ifdef ORI_SPLIT_TRIAL
+        if(__builtin_expect(split_mode==2,0))split_switched(active_worker,id);
+#endif
         old->tid=state.host.tid;
         old->last_error=state.last_error;
         memcpy(old->tls,state.tls,sizeof state.tls);
@@ -200,6 +206,34 @@ again:
     }
     return 0;
 }
+static int schedule_worker(CPU *c,int may_wait){
+    return schedule_target(c,may_wait,-1);
+}
+#ifdef ORI_SPLIT_TRIAL
+void ori_split_frame(unsigned frame,int scene,unsigned color,unsigned rcpc){
+    split_frame(frame,scene,color,rcpc,active_worker,state.host.tid,workers[0].tid);
+}
+static int split_rendering(CPU *c){
+    return active_worker==11 && c==&workers[11].cpu && state.host.tid==split_owner;
+}
+// Yield from the producer only after the event was published, with the
+// correct return value saved. wait_one remains the sole consumer of the token.
+static void split_signal(CPU *c,uint64_t handle){
+    if(active_worker || c!=&state.cpu || state.host.tid!=split_main ||
+       worker_count<11 || sound_notifying || wave.count ||
+       handle-1>=EVENT_LIMIT || events[handle-1].mutex)return;
+    Worker *r=workers+11;
+    if(r->tid!=split_owner || r->wait!=handle || r->suspended || r->finished ||
+       r->wake || r->blocked_cs || r->condition || !ready(handle,11))return;
+    if(split_early() && !schedule_target(c,0,11))split_switched(0,0);
+}
+static void split_return(CPU *c){
+    Worker *m=workers;
+    if(m->tid!=split_main || m->wait || m->wake || m->condition || m->blocked_cs ||
+       m->suspended || m->finished || sound_notifying || wave.count ||
+       !schedule_target(c,0,0))split_switched(11,11);
+}
+#endif
 #ifdef ORI_DUAL_TRIAL
 static int dual_draw(CPU *c,unsigned kind,unsigned slot,void *ctx,const uint64_t *args,unsigned *hr){
     if(active_worker!=0 && active_worker!=11)return 0;

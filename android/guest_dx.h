@@ -5,6 +5,11 @@
 #include "managed/dual.h"
 static int dual_draw(CPU *,unsigned,unsigned,void *,const uint64_t *,unsigned *);
 #endif
+#ifdef ORI_SPLIT_TRIAL
+#include "managed/split.h"
+static int split_rendering(CPU *);
+static void split_return(CPU *);
+#endif
 #define DX_D3D 0x7fe000020000ull
 #define DX_GI 0x7fe000030000ull
 #define DX_CALL_BASE 0x7fd000000000ull
@@ -94,6 +99,15 @@ static void guest_graphics(CPU *c,uint64_t addr) {
     if(__builtin_expect(dual_mode==2,0))dual_fence();
 #endif
     unsigned kind=(addr-DX_CALL_BASE)>>12,slot=(addr>>4)&255;
+#ifdef ORI_SPLIT_TRIAL
+    // Never look up a guest resource on a different worker, or let any COM
+    // lifetime operation, map, query or Present pass outstanding commands.
+    int capture=0;
+    if(__builtin_expect(split_mode==2,0)){
+        capture=split_rendering(c) && split_supported(kind,slot);
+        if(!capture)split_drain();
+    }
+#endif
     if((addr&15) || kind>=96 || (!kind && slot>=4))
         boot_stop(BAD_CALL,"unknown graphics token",c->fn,addr);
     if(!allow_guest_dx || !native_dx)
@@ -219,6 +233,20 @@ static void guest_graphics(CPU *c,uint64_t addr) {
         }
         if(m->output && (dst=a[m->output])) {wr64(dst,0);a[m->output]=G(&out);}
         unsigned hr;
+#ifdef ORI_SPLIT_TRIAL
+        if(capture){
+            int accepted=split_record(kind,slot,obj->object,a,native_dx,1);
+            if(accepted){
+                if(slot==12 || slot==13 || slot==20 || slot==21 || slot==38)graphics_draws++;
+                RET(0);
+                // All transient arguments are owned by the page now. Don't
+                // dereference the wrapper or stack arguments after resuming.
+                if(accepted==2)split_return(c);
+                return;
+            }
+            split_drain();
+        }
+#endif
 #ifdef ORI_DUAL_TRIAL
         if(!(__builtin_expect(dual_mode!=0,0) && dual_scalar(kind,slot) &&
              !m->arr && !m->inputs && !m->output && !m->xmm &&
@@ -275,6 +303,9 @@ static void guest_graphics(CPU *c,uint64_t addr) {
 }
 
 void release_graphics(void) {
+#ifdef ORI_SPLIT_TRIAL
+    split_stop();
+#endif
 #ifdef ORI_DUAL_TRIAL
     dual_stop();
 #endif
