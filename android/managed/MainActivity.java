@@ -428,7 +428,9 @@ public final class MainActivity extends Activity {
                         android.system.Os.setenv("ORI_SPLIT",nativeJobs,true);
                     else if(testedPoco && !fullHD && ("logic330".equals(nativeJobs) || "logic426".equals(nativeJobs)
                             || (("logic610".equals(nativeJobs) || "logicpair".equals(nativeJobs)
-                                || "logicblock".equals(nativeJobs)) && getIntent().getBooleanExtra("reusepresent",false)
+                                || "logicblock".equals(nativeJobs) || "logicduo".equals(nativeJobs)
+                                || "logictrio".equals(nativeJobs) || "logicduoplay".equals(nativeJobs)
+                                || "logictrioplay".equals(nativeJobs)) && getIntent().getBooleanExtra("reusepresent",false)
                                 && getIntent().getBooleanExtra("rcpcplay",true)
                                 && !getIntent().getBooleanExtra("parallelbc7",false)))
                             && !getIntent().getBooleanExtra("inspectactor",false)

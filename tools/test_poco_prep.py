@@ -82,6 +82,19 @@ class TestPrep(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,1426)
 
+    def test_combined_dispatch(self):
+        for unit in (2462,2463):
+            d,events=self.data(False)
+            jobs=d["OriJobs"].replace("unit=610",f"unit={unit}").replace("PrepWindow","CombinedWindow")
+            for fast in (0,1):
+                jobs=jobs.replace(f"calls=0 bytes=0 alias=0 eligible=0 prefix=0 foreignSrc=0 foreignDst=0 mapped=0 ran={fast}",
+                                  f"pair={fast} render={fast} block={fast*int(unit==2463)}")
+            d["OriJobs"]=jobs
+            self.assertEqual(preparation_report(d.get,100,events,False,unit)["reference_fps"],10)
+            for k in ("pair","render","block"):
+                with self.assertRaises(ValueError):
+                    preparation_report(dict(d,OriJobs=jobs.replace(k+"=0",k+"=1",1)).get,100,events,False,unit)
+
     def test_local_block(self):
         for cost in (True,False):
             d,events=self.data(cost)

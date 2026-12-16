@@ -18,12 +18,40 @@ int strcmp(const char *a,const char *b){
     return (unsigned char)*a-(unsigned char)*b;
 }
 char *getenv(const char *key){
-    if(!strcmp(key,"ORI_LOGIC"))return choice==330?"logic330":choice==426?"logic426":choice==610?"logic610":choice==1426?"logicpair":choice==1330?"logicblock":choice?"other":0;
+    if(!strcmp(key,"ORI_LOGIC"))return choice==2462?"logicduo":choice==2463?"logictrio":choice==2464?"logicduoplay":
+        choice==2465?"logictrioplay":choice==330?"logic330":choice==426?"logic426":choice==610?"logic610":choice==1426?"logicpair":choice==1330?"logicblock":choice?"other":0;
     return !strcmp(key,"ORI_WORKER_COST") && detail?"1":0;
 }
 int __android_log_print(int prio,const char *tag,const char *fmt,...){++logs;return 0;}
 #define VERIFY(x) if(!(x))return __LINE__
 unsigned check(unsigned mode){
+    if(mode>=70){
+        unsigned play=(mode-70)&2,trio=mode&1,reason=(mode-70)>>2;
+        choice=2462+((mode-70)&3);
+        detail=reason==1;
+        uint64_t tag=(13ull<<32)|11;
+        ori_logic_reset();
+        for(unsigned i=120;i<=1800;i++){
+            ori_logic_frame(i,reason==3 && i==1745?298:299,i,1,tag);
+            int active=!detail && ((i>=480 && i<1200) ||
+                (play && i>=1680 && !(reason==3 && i>=1745)));
+            if(reason==2 && i>=600)active=0;
+            ori_logic_switch(0);VERIFY(ori_logic_active==(active?64u:0u));
+            ori_logic_switch(2);VERIFY(!ori_logic_active);
+            ori_logic_switch(11);VERIFY(ori_logic_active==(active?16u:0u));
+            VERIFY(ori_copy_mode==(active && trio?5u:0u));
+            if(active){
+                ori_prep_counts.ran=1;
+                if(reason!=2)ori_pair_counts.ran=1;
+                if(trio)ori_block_counts.ran=1;
+            }
+        }
+        if(play && !reason){VERIFY(ori_logic_fast && window==13);}
+        else{VERIFY(!ori_logic_mask && !ori_logic_active && !ori_copy_mode && !wanted);}
+        ori_logic_reset();
+        VERIFY(!ori_logic_active && !ori_copy_mode && !play_after);
+        return 0;
+    }
     choice=mode>=56?1330:mode>=42?1426:mode>=28?610:(mode & 1)?426:330;
     if(mode>=28)mode=(mode%14)*2;
     detail=(mode>>1)&1;
@@ -122,7 +150,7 @@ with TemporaryDirectory() as tmp:
                     "-Wl,-e,check","-Wl,--image-base=0x4000000","-x","c","-","-o",path],
                    input=HARNESS,text=True,check=True)
     elf=lief.parse(str(path))
-    for mode in range(70):
+    for mode in range(86):
         cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         cpu.mem_map(0x4000000,0x200000)
         for seg in elf.segments:
@@ -136,4 +164,4 @@ with TemporaryDirectory() as tmp:
         assert cpu.reg_read(UC_ARM64_REG_PC)==stop
         status=cpu.reg_read(UC_ARM64_REG_X0)
         assert status==0,(mode,status,HARNESS.splitlines()[status-1])
-    print("70 ARM64 schedules passed, including 10 complete 1440-frame runs and 60 cancellations")
+    print("86 ARM64 schedules passed, including 16 combined runs with activation and cancellation checks")

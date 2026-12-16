@@ -24,7 +24,7 @@ def analyze(jobs,graphics,perf,pid):
 
     head=take("LogicStart","frame unit details owner")
     start,unit,details,owner=head.values()
-    if (not start or start%120 or unit not in (330,426,610,1426,1330) or details not in (0,1)
+    if (not start or start%120 or unit not in (330,426,610,1426,1330,2462,2463) or details not in (0,1)
             or not owner):raise ValueError("Invalid start")
     for tid,line in rows(perf,pid,"OriPerf"):
         if ("enabled=1" in line or line.startswith(("WorkerCost ","WorkerEnd "))) and (
@@ -43,14 +43,21 @@ def analyze(jobs,graphics,perf,pid):
     if unit==1426:counters="calls used ran"
     if unit==1330:counters="calls large eligible prefix ran"
     record_name={610:"PrepWindow",1426:"PairWindow",1330:"BlockWindow"}.get(unit,"LogicWindow")
+    if unit in (2462,2463):
+        if details:raise ValueError("Combined trials require unmetered workers")
+        record_name="CombinedWindow"
+        counters="pair render block"
     windows=[]
     for i in range(12):
         end=start+120*(i+1)
         w=take(record_name,"frame index fast "+counters)
         if (w["frame"],w["index"],w["fast"])!=(end,i,int(3<=i<9)):
             raise ValueError("Broken schedule")
-        n=w["calls"]
-        if unit==1330:
+        n=w.get("calls",0)
+        if unit in (2462,2463):
+            if (w["pair"],w["render"],w["block"])!=(w["fast"],w["fast"],int(unit==2463)*w["fast"]):
+                raise ValueError("Unexpected combined activation")
+        elif unit==1330:
             if w["ran"]!=w["fast"] or bool(n)!=bool(details) or not w["eligible"]<=w["large"]<=n:
                 raise ValueError("Missing or inactive local block experiment")
             if (details and w["fast"] and not w["eligible"] or w["prefix"]%16 or

@@ -11,12 +11,13 @@ LogicCounts ori_logic_counts;
 PrepCounts ori_prep_counts;
 PairCounts ori_pair_counts;
 PrepMap ori_prep_map;
-static unsigned configured,wanted,visit,last,window,owner;
+static unsigned configured,wanted,visit,last,window,owner,play_after;
+static int combined(void){return wanted==2462 || wanted==2463;}
 #define LOGIC(...) __android_log_print(ANDROID_LOG_INFO,"OriJobs",__VA_ARGS__)
 
 static void disable(void){
     ori_prep_forget();
-    if(wanted==1330)ori_copy_mode=0;
+    if(wanted==1330 || wanted==2463)ori_copy_mode=0;
     wanted=ori_logic_selected=ori_logic_fast=ori_logic_active=ori_logic_mask=0;
     ori_logic_counts=(LogicCounts){0};
     ori_prep_counts=(PrepCounts){0};
@@ -25,7 +26,7 @@ static void disable(void){
 }
 void ori_logic_reset(void){
     disable();
-    configured=visit=last=window=owner=ori_logic_details=0;
+    configured=visit=last=window=owner=ori_logic_details=play_after=0;
 }
 
 void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint64_t presenter){
@@ -39,8 +40,12 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         if(!strcmp(kind,"logic610"))wanted=610;
         if(!strcmp(kind,"logicpair"))wanted=1426;
         if(!strcmp(kind,"logicblock"))wanted=1330;
+        if(!strcmp(kind,"logicduo") || !strcmp(kind,"logicduoplay"))wanted=2462;
+        if(!strcmp(kind,"logictrio") || !strcmp(kind,"logictrioplay"))wanted=2463;
+        play_after=combined() && (!strcmp(kind,"logicduoplay") || !strcmp(kind,"logictrioplay"));
         const char *meter=getenv("ORI_WORKER_COST");
         ori_logic_details=meter && !strcmp(meter,"1");
+        if(combined() && ori_logic_details)disable();
     }
     if(!wanted)return;
     if(scene!=299 || !rcpc){
@@ -56,13 +61,36 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
     }
     last=frame;
     if(frame%120)return;
+    // Explicit play modes resume after one extra reference window. Keep
+    // checking scene, frame continuity, RCpc, presenter and recent color.
+    if(combined() && window>=12){
+        if(window==12){
+            window=13;
+            ori_logic_fast=1;
+            ori_logic_mask=16u|64u;
+            if(wanted==2463)ori_copy_mode=5;
+            ori_logic_switch(slot);
+            LOGIC("PlayStart frame=%u unit=%u",frame,wanted);
+        }else{
+            if(!ori_pair_counts.ran || !ori_prep_counts.ran ||
+               (wanted==2463 && !ori_block_counts.ran))goto cancel;
+            LOGIC("PlayActive frame=%u unit=%u",frame,wanted);
+        }
+        ori_pair_counts.ran=ori_prep_counts.ran=ori_block_counts.ran=0;
+        return;
+    }
     if(!ori_logic_selected){
         ori_logic_selected=wanted;
         owner=tid;
         LOGIC("LogicStart frame=%u unit=%u details=%u owner=%u",frame,wanted,ori_logic_details,owner);
     }else{
         LogicCounts s=ori_logic_counts;
-        if(wanted==1330){
+        if(combined()){
+            LOGIC("CombinedWindow frame=%u index=%u fast=%u pair=%" PRIu64 " render=%" PRIu64 " block=%" PRIu64,
+                  frame,window,ori_logic_fast,ori_pair_counts.ran,ori_prep_counts.ran,ori_block_counts.ran);
+            if(ori_pair_counts.ran!=ori_logic_fast || ori_prep_counts.ran!=ori_logic_fast ||
+               ori_block_counts.ran!=(wanted==2463 && ori_logic_fast))goto cancel;
+        }else if(wanted==1330){
             BlockCounts p=ori_block_counts;
             LOGIC("BlockWindow frame=%u index=%u fast=%u calls=%" PRIu64 " large=%" PRIu64
                   " eligible=%" PRIu64 " prefix=%" PRIu64 " ran=%" PRIu64,
@@ -83,7 +111,7 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
               frame,window,ori_logic_fast,s.calls,s.items,s.short_calls,s.fast_calls);
         if(++window==12){
             LOGIC("LogicEnd frame=%u unit=%u",frame,wanted);
-            disable();
+            if(!play_after)disable();
             return;
         }
     }
@@ -96,6 +124,10 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
     unsigned bit=wanted==330?1u:2u;
     ori_logic_mask=(ori_logic_fast?bit:0)|(ori_logic_details?bit<<2:0);
     if(wanted==610)ori_logic_mask=(ori_logic_fast?16u:0)|(ori_logic_details?32u:0);
+    if(combined()){
+        ori_logic_mask=ori_logic_fast?(64u|16u):0u;
+        if(wanted==2463)ori_copy_mode=ori_logic_fast?5u:0u;
+    }
     if(wanted==1426)ori_logic_mask=(ori_logic_fast?64u:0)|(ori_logic_details?128u:0);
     if(wanted==1330){
         ori_logic_mask=0;
