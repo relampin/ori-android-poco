@@ -1,4 +1,4 @@
-"""Start a single 0.20.44 experiment and save private, PID-filtered evidence."""
+"""Start a single renderer or memory preparation experiment and save private, PID-filtered evidence."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -16,13 +16,15 @@ from poco_reuse import start
 from poco_split import analyze
 
 TAGS=("OriNative","OriJobs","OriPerf","OriTextures")
-MODES=("splitcost","splitorder","split")
+MODES=("splitcost","splitorder","split","logic610cost","logic610")
 
 
-def stream(lines,pid,handles,ready):
+def stream(lines,pid,handles,ready,*,prep=False):
     pattern=re.compile(rf"^\S+ \S+\s+{pid}\s+(\d+)\s+I (Ori\w+)\s*:\s*(.*)$")
     tid=None
     collecting=False
+    metered=False
+    end_frame=worker_frame=None
     for line in lines:
         m=pattern.match(line)
         if not m or m[2] not in handles:continue
@@ -35,20 +37,75 @@ def stream(lines,pid,handles,ready):
             if not collecting and tid and re.match(r"Live \d+ \d+ \d+ 299 ",msg):
                 ready(tid)
                 collecting=True
-        if tag=="OriJobs" and msg.startswith("Split"):
+        if tag=="OriJobs" and prep and msg.startswith(("Logic","Prep")):
+            print(msg,flush=True)
+            if msg.startswith("LogicCancel"):raise RuntimeError("Preparação cancelada.")
+            if msg.startswith("LogicStart "):metered=" details=1 " in msg
+            if msg.startswith("LogicEnd "):
+                end_frame=int(re.match(r"LogicEnd frame=(\d+) ",msg)[1])
+                if not metered or worker_frame==end_frame:return
+        # The runtime can log LogicEnd before it flushes the last worker
+        # costs. Stop on the matching WorkerEnd, not on the next frame.
+        if prep and tag=="OriPerf" and msg.startswith("WorkerEnd "):
+            worker_frame=int(re.match(r"WorkerEnd frame=(\d+) ",msg)[1])
+            if end_frame is not None:
+                if worker_frame!=end_frame:raise RuntimeError("Janela de CPU final ausente.")
+                return
+        if tag=="OriJobs" and not prep and msg.startswith("Split"):
             print(msg,flush=True)
             if msg.startswith("SplitCancel"):raise RuntimeError("O executor cancelou o ensaio.")
             if msg.startswith("SplitEnd "):return
     raise RuntimeError("Coleta interrompida antes do último quadro.")
 
 
-def measure(mode):
+def preparation_report(text,pid,events,details):
+    from poco_logic import analyze as logic,analyze_display,by_frequency
+    from poco_dual import with_display
+    from poco_workers import rows
+    r=logic(text("OriJobs"),text("OriTextures"),text("OriPerf"),pid)
+    if r["unit"]!=610 or r["diagnostic"]!=details:raise ValueError("Wrong preparation mode")
+    native=text("OriNative")
+    surface=[]
+    colors=[]
+    for tid,line in rows(native,pid,"OriNative"):
+        if line.startswith("GuestSurface request="):surface.append((tid,line))
+        m=re.fullmatch(r"Surface 0 nonblack=(\d+) frame=(\d+)",line)
+        if m and r["start"]<int(m[2])<=r["start"]+1440:
+            if not int(m[1]):raise ValueError("Black frame during preparation")
+            colors.append(int(m[2]))
+    if surface!=[(r["host_tid"],"GuestSurface request=1280x720")]:
+        raise ValueError("Unexpected render resolution")
+    points=[r["start"]]+colors+[r["start"]+1441]
+    if any(not 0<b-a<=125 for a,b in zip(points,points[1:])):raise ValueError("Missing color samples")
+    if details:with_display(r,native,events)
+    else:r=analyze_display(r,native,events)
+    r["frequency_check"]=by_frequency(r,events)
+    return r
+
+
+def resumed_pid(phone,info,pid,mode):
+    """Collect an Android restart without injecting input or restarting it."""
+    if (mode not in ("logic610cost","logic610") or info["model"]!="2311DRK48I" or pid<=0 or
+        phone("shell",f"pidof {PACKAGE} || true")!=str(pid) or
+        phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()!="versionName=0.20.45"):
+        raise SystemExit("Processo ou versão incompatível com a retomada.")
+    # The log analyzer checks the original resolution, trial unit, worker
+    # timer and complete schedule. Never infer the experiment from the PID.
+    print("POCO X6 Pro 0.20.45",mode,"720p PID",pid)
+    return pid
+
+
+def measure(mode,attach_pid=None):
     phone,info=device()
     serial=phone("get-serialno")
-    pid=start(mode,connected=(phone,info))
+    pid=(start(mode,connected=(phone,info)) if attach_pid is None else
+         resumed_pid(phone,info,attach_pid,mode))
     folder=Path(__file__).resolve().parents[1]/"build/managed/device-runs"
     folder.mkdir(parents=True,exist_ok=True)
-    prefix=f"foreground-244-{pid}-"+datetime.now().strftime("%Y%m%d-%H%M%S-")
+    prep=mode.startswith("logic610")
+    version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()
+    release=245 if version=="versionName=0.20.45" else 244
+    prefix=f"foreground-{release}-{pid}-"+datetime.now().strftime("%Y%m%d-%H%M%S-")
     def path(suffix):return folder/(prefix+suffix)
     print(path(""),flush=True)
     print("Abra o save Normal a 0% no Pântano Tinteiro e deixe o personagem parado.",flush=True)
@@ -64,7 +121,7 @@ def measure(mode):
                                "-s",*[k+":I" for k in TAGS]],
                               stdout=subprocess.PIPE,encoding="utf8",errors="replace")
         try:
-            reader=pool.submit(stream,proc.stdout,pid,files,ready)
+            reader=pool.submit(stream,proc.stdout,pid,files,ready,prep=prep)
             deadline=time.monotonic()+1200
             while not reader.done():
                 if time.monotonic()>deadline:raise TimeoutError("Tempo de coleta esgotado.")
@@ -85,12 +142,17 @@ def measure(mode):
     sf.result()
     events=[json.loads(s) for s in path("sf.jsonl").read_text(encoding="utf8").splitlines()]
     def text(tag):return path(tag+".log").read_text(encoding="utf8")
-    r=analyze(text("OriJobs"),text("OriTextures"),text("OriPerf"),text("OriNative"),pid,events)
-    if (r["diagnostic"],r["order_only"])!=(mode=="splitcost",mode=="splitorder"):
-        raise RuntimeError("O modo executado diverge do solicitado.")
+    if prep:
+        r=preparation_report(text,pid,events,mode.endswith("cost"))
+    else:
+        r=analyze(text("OriJobs"),text("OriTextures"),text("OriPerf"),text("OriNative"),pid,events)
+        if (r["diagnostic"],r["order_only"])!=(mode=="splitcost",mode=="splitorder"):
+            raise RuntimeError("O modo executado diverge do solicitado.")
     path("conditions.json").write_text(json.dumps(r,indent=2),encoding="utf8")
     print(path("conditions.json"))
-    if r["diagnostic"]:
+    if prep and r["diagnostic"]:
+        print("CPU da tarefa 11 poupada por quadro em ms",r["savings_ms_frame"]["render_cpu_ms_frame"])
+    elif r["diagnostic"]:
         print("Limite inferior da CPU simultânea em ms por quadro",r["concurrent_cpu_lower_ms_frame"])
     else:
         print("FPS de referência",r["reference_fps"],"FPS do teste",r["display"]["trial"]["fps"])
@@ -99,4 +161,6 @@ def measure(mode):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode",choices=MODES)
-    measure(parser.parse_args().mode)
+    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 sem reiniciar o aplicativo.")
+    args=parser.parse_args()
+    measure(args.mode,args.attach_pid)

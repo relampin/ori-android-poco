@@ -34,9 +34,9 @@ def build(rcpc=False):
         import mobile_rcpc as trial
         ref,alt=trial.build()
         names[names.index(trial.UNIT)]=ref.name
-        names.append(alt.name)
+        names.extend([alt.name,trial.build_prepared().name])
         expected.remove(trial.NAME)
-        expected.extend(["ori_standard_copy","ori_rcpc_copy"])
+        expected.extend(["ori_standard_copy","ori_rcpc_copy","ori_prep_copy"])
     (mobile/"textures.rsp").write_text("\n".join([*names,"bc7.o"]))
     run(BIN/"ld.lld.exe","-r","-o","textures.tmp","@textures.rsp")
     tmp=mobile/"textures.tmp"

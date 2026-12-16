@@ -1,6 +1,8 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**A 0.20.43 registrou 11,34 FPS com movimento e saltos em 720p no Pântano Tinteiro.** A meta é sustentar 30 FPS. Na [0.20.44](DESEMPENHO.md), uma variante experimental enviou um lote gráfico por quadro a outra thread. No Poco, com o personagem parado em 720p, a média caiu de 11,90 para 11,49 FPS. A opção continua desativada ao abrir o aplicativo pelo ícone.
+**A 0.20.45 registrou 11,67 FPS com movimento e saltos em 720p no Pântano Tinteiro, na configuração padrão.** A meta é sustentar 30 FPS.
+
+Em duas comparações com Ori parado, a [cópia experimental de buffers](DESEMPENHO.md) elevou a média de 12,08 para 13,50 FPS. A tarefa de renderização consumiu 38,1% menos tempo de CPU no diagnóstico. O 1% low combinado caiu de 6,72 para 6,27 FPS e três intervalos passaram de 200 ms. A opção continua desligada ao abrir o aplicativo pelo ícone.
 
 O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. O áudio Wwise está desativado.
 

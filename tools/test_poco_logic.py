@@ -26,6 +26,25 @@ def fixture(details=False):
 
 
 class TestLogic(unittest.TestCase):
+    def test_prepared_isolated_worker(self):
+        for details in (True,False):
+            jobs,g,p=fixture(details)
+            jobs=jobs.replace("unit=426","unit=610").replace("LogicWindow","PrepWindow")
+            n=500 if details else 0
+            for fast in (0,1):
+                jobs=jobs.replace(f"fast={fast} calls={n} items={4*n} small={n//2} used={n*fast}",
+                                  f"fast={fast} calls={n} bytes={n*512} alias=0 eligible={n} prefix={n*256} foreignSrc=0 foreignDst=0 mapped={n} ran={fast}")
+            r=analyze(jobs,g,p,100)
+            self.assertEqual(r["unit"],610)
+            if details:
+                self.assertEqual(r["trial"]["prefix"],768000)
+                self.assertEqual(r["trial"]["mapped"],3000)
+                with self.assertRaises(ValueError):analyze(jobs.replace("mapped=500","mapped=501",1),g,p,100)
+                self.assertEqual(r["reference"]["render_cpu_ms_frame"],30)
+                with self.assertRaises(ValueError):analyze(jobs.replace("prefix=128000","prefix=128001",1),g,p,100)
+            with self.assertRaises(ValueError):analyze(jobs.replace("ran=0","ran=1",1),g,p,100)
+            with self.assertRaises(ValueError):analyze(jobs.replace("ran=1","ran=0",1),g,p,100)
+
     def test_meter(self):
         result=analyze(*fixture(True),100)
         self.assertEqual(result["savings_ms_frame"]["logic_cpu_ms_frame"],1)

@@ -13,6 +13,10 @@ extern unsigned current_guest_worker(void);
 
 extern void ori_standard_copy(CPU *);
 extern void ori_rcpc_copy(CPU *);
+#ifdef ORI_LOGIC_TRIAL
+#include "logic_trial.h"
+extern void ori_prep_copy(CPU *);
+#endif
 static _Atomic unsigned use_rcpc;
 
 unsigned ori_rcpc_enabled(void){
@@ -31,8 +35,15 @@ void F_1611caa80(CPU *c) {
         }
     }
 #endif
-    if (atomic_load_explicit(&use_rcpc, memory_order_relaxed))
+    if (atomic_load_explicit(&use_rcpc, memory_order_relaxed)){
+#ifdef ORI_LOGIC_TRIAL
+        if(__builtin_expect((ori_logic_active&48u)!=0,0)){
+            ori_prep_copy(c);
+            return;
+        }
+#endif
         ori_rcpc_copy(c);
+    }
     else
         ori_standard_copy(c);
 }

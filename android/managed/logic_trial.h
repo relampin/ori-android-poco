@@ -2,18 +2,43 @@
 #include <stdint.h>
 
 // Owned by the cooperative executor. Update on a real switch, not on every
-// copy. No guest addresses or guest stack pointers are kept across calls.
+// copy. Invalidate the write range on each switch.
 typedef struct {
     uint64_t calls,items,short_calls,fast_calls;
 } LogicCounts;
 extern unsigned ori_logic_mask,ori_logic_fast;
 extern __attribute__((visibility("hidden"))) unsigned ori_logic_active;
 extern LogicCounts ori_logic_counts;
+typedef struct {
+    uint64_t calls,bytes,alias,eligible,prefix,foreign_src,foreign_dst,ran,mapped;
+} PrepCounts;
+extern PrepCounts ori_prep_counts;
+
+// Only the immediately preceding successful D3D11 Map of a buffer may
+// authorize an external destination. A switch or any COM call revokes it.
+typedef struct {uint64_t begin,size;} PrepMap;
+extern __attribute__((visibility("hidden"))) PrepMap ori_prep_map;
+static inline void ori_prep_forget(void){
+    ori_prep_map.size=0;
+}
+static inline void ori_prep_offer(unsigned resource,unsigned sub,unsigned mode,unsigned flags,
+                                 uint64_t begin,unsigned row,unsigned depth){
+    ori_prep_forget();
+    // Buffer (type 20), WRITE_DISCARD or WRITE_NO_OVERWRITE. DXVK
+    // returns ByteWidth for both pitches. Reject textures and partial maps.
+    if((ori_logic_active&48u) && resource==20 && !sub && (mode==4 || mode==5) &&
+       !flags && begin && row && row==depth && begin<=UINT64_MAX-row)
+        ori_prep_map=(PrepMap){begin,row};
+}
+static inline int ori_prep_contains(uint64_t dst,uint64_t n){
+    return n && n<=ori_prep_map.size && dst-ori_prep_map.begin<=ori_prep_map.size-n;
+}
 void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint64_t presenter);
 void ori_logic_reset(void);
 
 static inline void ori_logic_switch(unsigned slot){
-    ori_logic_active=slot==0?ori_logic_mask:0;
+    ori_prep_forget();
+    ori_logic_active=slot==0?(ori_logic_mask&15u):slot==11?(ori_logic_mask&48u):0;
 }
 static inline __attribute__((always_inline)) int ori_logic_use(unsigned unit,uint64_t count){
     // Bits 0..1 select a loop. Bits 2..3 enable diagnostic counters.

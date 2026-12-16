@@ -24,7 +24,7 @@ def analyze(jobs,graphics,perf,pid):
 
     head=take("LogicStart","frame unit details owner")
     start,unit,details,owner=head.values()
-    if (not start or start%120 or unit not in (330,426) or details not in (0,1)
+    if (not start or start%120 or unit not in (330,426,610) or details not in (0,1)
             or not owner):raise ValueError("Invalid start")
     for tid,line in rows(perf,pid,"OriPerf"):
         if ("enabled=1" in line or line.startswith(("WorkerCost ","WorkerEnd "))) and (
@@ -39,14 +39,26 @@ def analyze(jobs,graphics,perf,pid):
         if tid!=host or f in timings:raise ValueError("Mismatched or duplicate timing")
         timings[f]=data
 
+    counters=('calls bytes alias eligible prefix foreignSrc foreignDst mapped ran' if unit==610 else 'calls items small used')
     windows=[]
     for i in range(12):
         end=start+120*(i+1)
-        w=take("LogicWindow","frame index fast calls items small used")
+        w=take("PrepWindow" if unit==610 else "LogicWindow","frame index fast "+counters)
         if (w["frame"],w["index"],w["fast"])!=(end,i,int(3<=i<9)):
             raise ValueError("Broken schedule")
         n=w["calls"]
-        if (bool(n)!=bool(details) or w["used"]!=n*w["fast"] or w["small"]>n
+        if unit==610:
+            if w["ran"]!=w["fast"]:raise ValueError("Preparation not active in expected windows")
+            if not details and any(w[k] for k in counters.split()[:-1]):
+                raise ValueError("Counters in clean preparation trial")
+            if details:
+                excluded=n-w["eligible"]-w["alias"]
+                if (not n or w["mapped"]>w["eligible"] or w["prefix"]%128 or not 272*n<=w["bytes"]<=65536*n or
+                    not 128*w["eligible"]<=w["prefix"]<=w["bytes"]-144*w["eligible"] or
+                    not max(w["foreignSrc"],w["foreignDst"])<=excluded<=w["foreignSrc"]+w["foreignDst"] or
+                    (w["fast"] and not w["eligible"])):
+                    raise ValueError("Invalid copy eligibility or volume")
+        elif (bool(n)!=bool(details) or w["used"]!=n*w["fast"] or w["small"]>n
                 or w["items"]<4*n-3*w["small"] or (w["small"]==n and w["items"]>3*n)):
             raise ValueError("Invalid or absent call counts")
         m=timings.get(end)
@@ -71,12 +83,13 @@ def analyze(jobs,graphics,perf,pid):
         if not index:identity=logic[0]["slot_tid"]
         if identity!=logic[0]["slot_tid"]:raise ValueError("Recycled worker")
         w["logic_cpu_ms_frame"]=logic[0]["cpu_ms_frame"]
+        if unit==610:w["render_cpu_ms_frame"]=next(r["cpu_ms_frame"] for r in costs["workers"] if r["presents"])
     if details:report["logic_worker"]=identity
     for name,group in (("first",windows[:3]),("trial",windows[3:9]),("last",windows[9:]),
                        ("reference",windows[:3]+windows[9:])):
         stats={key:round(mean(w[key] for w in group),5) for key in group[0] if key.endswith("_ms_frame")}
         if details:
-            stats.update({key:sum(w[key] for w in group) for key in ("calls","small","items","used")})
+            stats.update({key:sum(w[key] for w in group) for key in counters.split()})
         report[name]=stats
     report["savings_ms_frame"]={k:round(report["reference"][k]-report["trial"][k],5)
                                  for k in report["trial"] if k.endswith("_ms_frame")}
@@ -100,7 +113,7 @@ def by_frequency(report,events):
         samples.setdefault(frame,set()).add(rates[2] if len(rates)==3 else 0)
     groups={}
     omitted=[]
-    key="logic_cpu_ms_frame" if report["diagnostic"] else "host_cpu_ms_frame"
+    key=("render_cpu_ms_frame" if report.get("unit")==610 else "logic_cpu_ms_frame") if report["diagnostic"] else "host_cpu_ms_frame"
     for w in report["windows"]:
         clocks=[values for f,values in samples.items() if w["frame"]-120<f<=w["frame"]]
         rates=set().union(*clocks)

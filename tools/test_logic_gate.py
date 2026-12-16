@@ -16,13 +16,14 @@ int strcmp(const char *a,const char *b){
     return (unsigned char)*a-(unsigned char)*b;
 }
 char *getenv(const char *key){
-    if(!strcmp(key,"ORI_LOGIC"))return choice==330?"logic330":choice==426?"logic426":choice?"other":0;
+    if(!strcmp(key,"ORI_LOGIC"))return choice==330?"logic330":choice==426?"logic426":choice==610?"logic610":choice?"other":0;
     return !strcmp(key,"ORI_WORKER_COST") && detail?"1":0;
 }
 int __android_log_print(int prio,const char *tag,const char *fmt,...){++logs;return 0;}
 #define VERIFY(x) if(!(x))return __LINE__
 unsigned check(unsigned mode){
-    choice=(mode & 1)?426:330;
+    choice=mode>=28?610:(mode & 1)?426:330;
+    if(mode>=28)mode=(mode-28)*2;
     detail=(mode>>1)&1;
     unsigned reason=mode>>2;
     uint64_t tag=(13ull<<32)|11;
@@ -44,10 +45,36 @@ unsigned check(unsigned mode){
     VERIFY(!logs && !ori_logic_selected);
     unsigned start=840;
     ori_logic_frame(start,299,start,1,tag);
-    VERIFY(logs==1 && ori_logic_selected==choice && !ori_logic_active);
+    VERIFY(logs==1 && ori_logic_selected==choice && ori_logic_active==(choice==610?32u*detail:0));
     for(unsigned f=1;f<=1440;f++){
         unsigned fast=f>360 && f<=1080;
-        VERIFY(ori_logic_fast==fast && !ori_logic_active);
+        VERIFY(ori_logic_fast==fast);
+        if(choice==610){
+            VERIFY(ori_logic_active==(16u*fast+32u*detail));
+            ori_prep_offer(20,0,4,0,4096,256,256);
+            VERIFY(ori_prep_contains(4096,256)==!!ori_logic_active);
+            VERIFY(!ori_prep_contains(4095,1) && !ori_prep_contains(4096,257));
+            VERIFY(!ori_prep_contains(4352,1) && !ori_prep_contains(4096,0));
+            ori_prep_offer(21,0,4,0,4096,256,256);
+            VERIFY(!ori_prep_map.size);
+            ori_prep_offer(20,1,4,0,4096,256,256);
+            VERIFY(!ori_prep_map.size);
+            ori_prep_offer(20,0,1,0,4096,256,256);
+            VERIFY(!ori_prep_map.size);
+            ori_prep_offer(20,0,4,1,4096,256,256);
+            VERIFY(!ori_prep_map.size);
+            ori_prep_offer(20,0,4,0,4096,256,257);
+            VERIFY(!ori_prep_map.size);
+            ori_prep_offer(20,0,4,0,UINT64_MAX-1,256,256);
+            VERIFY(!ori_prep_map.size);
+            ori_prep_offer(20,0,5,0,4096,256,256);
+            VERIFY(ori_prep_contains(4351,1)==!!ori_logic_active);
+            ori_logic_switch(0);VERIFY(!ori_logic_active && !ori_prep_map.size);
+            ori_logic_switch(2);VERIFY(!ori_logic_active);
+            ori_logic_switch(11);VERIFY(ori_logic_active==(16u*fast+32u*detail));
+            VERIFY(!ori_logic_use(330,9) && !ori_logic_use(426,9));
+        }else{
+        VERIFY(!ori_logic_active);
         ori_logic_switch(0);
         VERIFY(!ori_logic_use(choice==330?426:330,9));
         VERIFY(!!ori_logic_use(choice,9)==fast);
@@ -59,6 +86,7 @@ unsigned check(unsigned mode){
         VERIFY(!ori_logic_use(choice,3));
         ori_logic_switch(11);
         VERIFY(!ori_logic_use(choice,2));
+        }
         unsigned frame=start+f;
         if(f==412 && reason){
             ori_logic_frame(frame+(reason==1),reason==2?8:299,reason==3?frame-121:frame,
@@ -81,7 +109,7 @@ with TemporaryDirectory() as tmp:
                     "-Wl,-e,check","-Wl,--image-base=0x4000000","-x","c","-","-o",path],
                    input=HARNESS,text=True,check=True)
     elf=lief.parse(str(path))
-    for mode in range(28):
+    for mode in range(42):
         cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         cpu.mem_map(0x4000000,0x200000)
         for seg in elf.segments:
@@ -95,4 +123,4 @@ with TemporaryDirectory() as tmp:
         assert cpu.reg_read(UC_ARM64_REG_PC)==stop
         status=cpu.reg_read(UC_ARM64_REG_X0)
         assert status==0,(mode,status,HARNESS.splitlines()[status-1])
-    print("28 ARM64 schedules passed, including 4 complete 1440-frame runs and 24 cancellations")
+    print("42 ARM64 schedules passed, including 6 complete 1440-frame runs and 36 cancellations")

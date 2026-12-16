@@ -2,7 +2,69 @@
 
 ## Prioridade atual em 720p
 
-**O percurso com movimento e saltos no Pântano Tinteiro alcançou 11,34 FPS na 0.20.43, 11,15 na 0.20.41 e 11,07 na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 85,02 ms de CPU por quadro nas janelas completas do percurso da 0.20.43, com os experimentos desligados. O jogo continua em 720p até atingir a meta durante a partida.
+**O percurso com movimento e saltos no Pântano Tinteiro alcançou 11,67 FPS na 0.20.45, 11,34 FPS na 0.20.43, 11,15 na 0.20.41 e 11,07 na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 85,02 ms de CPU por quadro nas janelas completas do percurso da 0.20.43, com os experimentos desligados. O jogo continua em 720p até atingir a meta durante a partida.
+
+### 0.20.45 · Cópias da tarefa de renderização em 720p
+
+#### O que mudou
+
+A tarefa 11 faz milhares de cópias pequenas por quadro na rotina 610 do Unity. A [variante ARM64](tools/mobile_rcpc.py) preserva a seleção RCpc, os primeiros bytes, a última iteração de 128 bytes e a cauda. Só o miolo de cópias para a frente, sem sobreposição e de até 64 KiB, pode passar por `memcpy` síncrono com barreiras antes e depois. A execução permanece na tarefa que tem acesso aos dados. A abertura pelo ícone não ativa esse experimento.
+
+A primeira compilação (`5adfd98d…694d`) exigia origem e destino na memória privada do port. No Poco, em 1.440 quadros no Pântano Tinteiro, 37.440 das 2.900.818 chamadas avaliadas tinham sobreposição. As outras 2.863.378 tinham destino externo. Nenhuma ativou a cópia otimizada. O analisador rejeitou a comparação de FPS.
+
+A segunda compilação (`0.20.45`, código 108, SHA-256 `d6d8877ec3bdfb81ef57bde6391d08dcfb2179e80d5465e65522c769821beb2c`) preserva a assinatura e a biblioteca DXVK da 0.20.44. A [ponte D3D11](android/guest_dx.h) reconhece um `Map` bem-sucedido de buffer de escrita em modo descarte ou sem sobrescrita. As duas medidas de tamanho que o DXVK fornece devem coincidir. A [verificação](android/managed/prep_copy.h) exige que o destino inteiro caiba nessa faixa e que a origem esteja na memória legível do port. Uma chamada gráfica ou troca de tarefa revoga a faixa. Nenhum ponteiro mapeado vai para outra thread. A correção de `geometryStreams`, a vinculação de memória e os formatos de textura permanecem inalterados.
+
+#### Como conferir
+
+No PC, [2.668 comparações ARM64](tools/test_prep_copy.py) verificaram todos os bytes e o estado do processador emulado, incluindo 976 ativações. Mais 24 casos conferiram os dois lados do limite de 64 KiB. O teste cobre sobreposição, alinhamento, limites de mapeamento e recusa de leitura. O [controle do experimento](tools/test_logic_gate.py) passou em seis execuções de 1.440 quadros e 36 cancelamentos. Outras 960 comparações verificaram a cópia RCpc. O teste das rotinas 330 e 426 conferiu também o binário empacotado.
+
+No Poco, executar `python tools/poco_split_run.py logic610cost` para diagnóstico e `python tools/poco_split_run.py logic610` para FPS. Usar a partida Normal a 0% no Pântano Tinteiro e manter o personagem parado. O [analisador](tools/poco_logic.py) compara 360 quadros de controle, 720 experimentais e mais 360 de controle. O modo de FPS desliga os contadores de volume e os relógios por tarefa. Conserva um indicador de ativação por janela, os registros normais do port e a coleta do SurfaceFlinger.
+
+#### CPU no Poco
+
+Uma execução terminou em segundo plano no quadro 7.527. O Android registrou `LOW_MEMORY` antes da ativação prevista no quadro 7.561. O teste completo usou outro processo desde o início da partida, sem misturar janelas. A opção `--attach-pid` permite acompanhar uma retomada com os mesmos parâmetros. O log do processo 22800 continha as cinco linhas finais de CPU após `LogicEnd` no quadro 8.400. Elas foram recuperadas do logcat. O coletor agora espera o `WorkerEnd` correspondente. A reprodução da coleta confirmou todas as métricas.
+
+| CPU por quadro | Antes | Cópia em blocos | Depois | Controles reunidos |
+|---|---:|---:|---:|---:|
+| Tarefa 11, renderização | 25,88 ms | 15,99 ms | 25,80 ms | 25,84 ms |
+| Tarefa 0, lógica | 49,60 ms | 49,73 ms | 49,50 ms | 49,55 ms |
+| Thread do executor | 75,76 ms | 66,01 ms | 75,58 ms | 75,67 ms |
+
+A tarefa 11 economizou 9,85 ms por quadro (38,11%). Nos 720 quadros de teste foram avaliadas 1.448.867 chamadas. As 18.720 com sobreposição continuaram no caminho original. As outras 1.430.147 usaram a faixa de escrita de buffers mapeados. O miolo copiado somou 2.427.125.376 bytes. A política 7 marcou 2,10 GHz nas amostras das 12 janelas. Isso não identifica o núcleo de cada tarefa. A bateria ficou entre 39,8 e 39,9 °C, estado térmico 0.
+
+#### Vale distribuir essas cópias entre oito threads?
+
+Com o aplicativo fechado, `python tools/poco_prep_batch.py CAMINHO_DO_DIAGNOSTICO_JSON --device` executa [lotes sintéticos](tools/test_prep_batch.c) de dimensões derivadas da média do diagnóstico. Nesta medição, cada lote teve 1.986 cópias de tamanhos aproximadamente iguais, somando 3.371.008 bytes em memória privada. A variante agrupada fez uma cópia contígua por subdivisão do lote. O teste alternou a ordem dos limites e verificou os dados e as bordas de cada buffer. Cada valor abaixo é a mediana de 24 tentativas, em milissegundos.
+
+| Limite de threads | Separadas, rodada 1 | Separadas, rodada 2 | Agrupadas, rodada 1 | Agrupadas, rodada 2 |
+|---:|---:|---:|---:|---:|
+| 1 | 0,681 | 0,583 | 0,527 | 0,491 |
+| 2 | 1,866 | 0,992 | 1,421 | 0,811 |
+| 4 | 1,588 | 1,336 | 1,288 | 1,280 |
+| 8 | 1,570 | 1,309 | 1,629 | 1,025 |
+
+O limite de oito resultou em até cinco participantes com trabalho. Uma thread terminou primeiro nas duas rodadas. O teste não reproduz a disposição real da memória do driver. A implantação preserva a ordem das cópias de cada buffer e evita distribuir ponteiros mapeados entre threads.
+
+#### FPS exibidos pelo Android
+
+Duas execuções separadas do diagnóstico, com o mesmo APK e o personagem parado. O SurfaceFlinger mede os intervalos de apresentação da superfície do jogo. Cada trecho começa e termina em marcações internas da cena. A referência combina o tempo e os intervalos dos controles anterior e posterior. O agrupamento das duas execuções também soma tempos e contagens, sem incluir os intervalos entre trechos.
+
+| Ensaio | Intervalos | Duração | FPS | Média | P95 | P99 | 1% low |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 · controle | 641 | 52,24 s | 12,270 | 81,50 ms | 107,80 ms | 124,52 ms | 6,802 |
+| 1 · blocos | 646 | 48,36 s | 13,357 | 74,87 ms | 97,53 ms | 124,52 ms | 5,476 |
+| 2 · controle | 574 | 48,33 s | 11,876 | 84,20 ms | 107,96 ms | 132,85 ms | 6,689 |
+| 2 · blocos | 660 | 48,41 s | 13,635 | 73,34 ms | 83,07 ms | 99,60 ms | 7,735 |
+| Controles reunidos | 1.215 | 100,57 s | 12,081 | 82,78 ms | 107,93 ms | 132,83 ms | 6,721 |
+| Blocos reunidos | 1.306 | 96,77 s | 13,496 | 74,10 ms | 91,31 ms | 116,24 ms | 6,270 |
+
+Na primeira execução, os controles foram de 12,881 e 11,748 FPS. A política 7 variou de 2,10 a 1,90 GHz. Na segunda, os controles foram de 11,699 e 12,054 FPS. A política 7 ficou em 1,90 GHz nas 12 janelas. Nessa condição, a CPU do executor passou de 82,04 para 72,00 ms por quadro. As frequências medianas das políticas 0, 4 e 7 foram 1,30/1,90/1,90 GHz e 0,48/1,90/1,90 GHz, respectivamente. RSS mediano de 2.114 e 2.134 MiB. A bateria ficou entre 40,1 e 40,8 °C na primeira execução e 41,7 e 42,0 °C na segunda. Estado térmico 0 em ambas. Não houve medição de tempo ou frequência da GPU.
+
+**O ganho médio de 11,71% em repouso ainda deixa o jogo longe dos 30 FPS.** Todos os intervalos ultrapassaram 33,33 ms. No modo experimental, três passaram de 200 ms (207, 257 e 282 ms), contra zero nos controles. Os dados não identificam a causa desses picos. O 1% low combinado piorou apesar do P95 e do P99 melhores. A amostra é insuficiente para o 0,1% low. A opção permanece desligada por padrão até investigar os picos e validar a via rápida em movimento.
+
+#### Movimento com a configuração padrão
+
+Depois do encerramento automático da comparação no quadro 8.280, a rotina original voltou a atender a tarefa 11. No mesmo processo, entre os quadros 8.615 e 9.371, quatro ciclos de salto, direita, salto e esquerda somaram 16 entradas. Foram 755 intervalos em 64,70 s, média de **11,669 FPS**, 85,70 ms por quadro, P95 de 107,98 ms e 1% low de 5,021 FPS. A bateria ficou a 41,7 °C, estado térmico 0. O personagem estava visível na plataforma ao final. Capturas posteriores ao percurso confirmaram um salto e a aterrissagem. O teste não mede movimento com a via rápida ativa.
 
 ### 0.20.44 · Separação experimental dos comandos de renderização
 

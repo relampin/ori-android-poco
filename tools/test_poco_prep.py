@@ -1,0 +1,81 @@
+"""Synthetic logs only. Do not reuse fixture timings as device evidence."""
+import io
+import unittest
+from unittest.mock import Mock
+from contextlib import redirect_stdout
+from test_poco_logic import fixture
+from test_poco_frames import batch
+from poco_split_run import preparation_report,stream,TAGS,resumed_pid
+from poco_prep_batch import dimensions,summarize
+
+
+class TestPrep(unittest.TestCase):
+    def data(self,detail):
+        jobs,t,p=fixture(detail)
+        jobs=jobs.replace("unit=426","unit=610").replace("LogicWindow","PrepWindow")
+        n=500 if detail else 0
+        for fast in (0,1):
+            jobs=jobs.replace(f"fast={fast} calls={n} items={n*4} small={n//2} used={fast*n}",
+                              f"fast={fast} calls={n} bytes={n*512} alias=0 eligible={n} prefix={n*256} foreignSrc=0 foreignDst=0 mapped={n} ran={fast}")
+        prefix="12-15 14:22:45.009 100  101 I OriNative: "
+        native=prefix+"GuestSurface request=1280x720\n"+prefix+"CopyTrial frame=7301 rcpc=1\n"
+        native+="".join(prefix+f"Live {f} 1 1 299 5 4 576\n" for f in range(7450,8880,40))
+        native+="".join(prefix+f"Surface 0 nonblack=555 frame={f}\n" for f in range(7500,8880,100))
+        d=dict(OriNative=native,OriJobs=jobs,OriPerf=p,OriTextures=t)
+        events=[dict(batch(7440,8880,pid=100,keys=4),tid=101)]
+        return d,events
+
+    def test_stream_and_report(self):
+        for detail in (False,True):
+            d,events=self.data(detail)
+            logs={k:io.StringIO() for k in TAGS}
+            tids=[]
+            with redirect_stdout(io.StringIO()):
+                stream("".join(d[k] for k in ("OriPerf","OriTextures","OriNative","OriJobs")).splitlines(True),
+                       100,logs,tids.append,prep=True)
+            self.assertEqual(tids,[101])
+            r=preparation_report(lambda tag:logs[tag].getvalue(),100,events,detail)
+            if detail:
+                self.assertNotIn("display",r)
+                self.assertEqual(dimensions(r),(4,8))
+            else:
+                self.assertEqual(r["reference_fps"],10)
+                with self.assertRaises(ValueError):dimensions(r)
+            for before,after in [("1280x720","1920x1080"),("nonblack=555","nonblack=0"),
+                                 (" 299 5 4 "," 299 5 5 "),("rcpc=1","rcpc=0")]:
+                invalid=dict(d,OriNative=d["OriNative"].replace(before,after,1))
+                with self.assertRaises(ValueError):preparation_report(invalid.get,100,events,detail)
+
+    def test_cost_waits_for_trailing_worker_end(self):
+        d,events=self.data(True)
+        perf=d["OriPerf"].splitlines(True)
+        lines=perf[:-3]+(d["OriTextures"]+d["OriNative"]+d["OriJobs"]).splitlines(True)+perf[-3:]
+        def collect(lines):
+            logs={k:io.StringIO() for k in TAGS}
+            with redirect_stdout(io.StringIO()):
+                stream(lines,100,logs,lambda _:None,prep=True)
+            return logs
+        logs=collect(lines)
+        self.assertEqual(logs["OriPerf"].getvalue(),d["OriPerf"])
+        preparation_report(lambda tag:logs[tag].getvalue(),100,events,True)
+        with self.assertRaises(RuntimeError):collect(lines[:-1])
+
+    def test_collect_resumed_process(self):
+        info=dict(model="2311DRK48I")
+        phone=Mock(side_effect=["101"," versionName=0.20.45 "])
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(resumed_pid(phone,info,101,"logic610cost"),101)
+        self.assertEqual(phone.call_count,2)
+        for pid,mode,reply in [(0,"logic610",[]),(101,"split",[]),
+                (101,"logic610",["102"]),(101,"logic610cost",["101","versionName=0.20.44"])]:
+            with self.assertRaises(SystemExit):resumed_pid(Mock(side_effect=reply),info,pid,mode)
+
+    def test_private_batch_input(self):
+        raw="round,packed,limit,lanes,active,mask,wall,cpu\n"
+        raw+="".join(f"{i},{p},{n},{n},1,1,500,600\n" for i in range(1,25)
+                     for p in (0,1) for n in (1,2,4,8))
+        self.assertEqual(len(summarize(raw)),8)
+        self.assertEqual(summarize(raw)[0]["sampled_cpus"],[0])
+        with self.assertRaises(ValueError):summarize(raw.replace(",1,500,600",",3,500,600",1))
+        for bad in (raw+raw,raw.replace(",500,",",0,",1),raw.replace("1,0,1,1,1","1,0,1,1,2",1)):
+            with self.assertRaises(ValueError):summarize(bad)

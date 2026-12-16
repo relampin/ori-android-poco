@@ -1,6 +1,9 @@
 #pragma once
 // Win64 function pointers are guest tokens. Never jump to a native vtable.
 #include "scene.h"
+#ifdef ORI_LOGIC_TRIAL
+#include "managed/logic_trial.h"
+#endif
 #ifdef ORI_DUAL_TRIAL
 #include "managed/dual.h"
 static int dual_draw(CPU *,unsigned,unsigned,void *,const uint64_t *,unsigned *);
@@ -95,6 +98,9 @@ static void dx_wrap(CPU *c,uint64_t dst,unsigned type,void *native){
     wr64(dst,G(&guest_objects[i]));
 }
 static void guest_graphics(CPU *c,uint64_t addr) {
+#ifdef ORI_LOGIC_TRIAL
+    if(__builtin_expect(ori_logic_active&48u,0))ori_prep_forget();
+#endif
 #ifdef ORI_DUAL_TRIAL
     if(__builtin_expect(dual_mode==2,0))dual_fence();
 #endif
@@ -253,6 +259,16 @@ static void guest_graphics(CPU *c,uint64_t addr) {
              dual_draw(c,kind,slot,obj->object,a,&hr)))
 #endif
             hr=native_dx(kind,slot,obj->object,a,NULL);
+#ifdef ORI_LOGIC_TRIAL
+        // A1 is still the guest resource token, whereas a[1] has been
+        // translated for native_dx. Never examine an unsuccessful Map.
+        if(__builtin_expect(slot==14 && (kind==5 || kind==7) && (ori_logic_active&48u),0)
+           && !hr && a[5]){
+            GuestObject *resource=dx_find(A1);
+            if(resource && resource->type==20)
+                ori_prep_offer(resource->type,a[2],a[3],a[4],rd64(a[5]),rd32(a[5]+8),rd32(a[5]+12));
+        }
+#endif
         if((kind==4 || kind==6) && slot>=12 && slot<=18){
             if(hr&0x80000000u) graphics_failed++;
             else if(out) graphics_shaders++;
