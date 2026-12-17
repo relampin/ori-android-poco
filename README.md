@@ -1,5 +1,7 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
+**A 0.20.49 registrou 16,00 FPS em movimento no POCO X6 Pro em 720p.** Com Ori parado, as 65 variantes gráficas elevaram a média de 16,14 para 16,61 FPS. A restrição da thread do DXVK aos núcleos 4 a 6 não trouxe ganho. O percurso teve quatro pausas acima de 200 ms. As mudanças continuam opcionais. Veja o [relatório de desempenho](DESEMPENHO.md) para reproduzir os testes.
+
 **A 0.20.48 registrou 16,14 FPS em movimento no POCO X6 Pro em 720p.** O teste opcional de 439 funções do Unity e 99 do GameAssembly reduziu o tempo da lógica de 46,56 para 41,40 ms por quadro na mesma execução, uma economia de 11,07%. O [relatório de desempenho](DESEMPENHO.md) detalha os 2.090 intervalos exibidos, a comparação em repouso descartada por entradas adicionais e os controles necessários para isolar a variação de FPS. Pelo ícone, continuam ativas a 426 e a 610.
 
 **A 0.20.47 mantém a 426 e a 610 na abertura normal em 720p no POCO X6 Pro.** A rotina 330 experimental reduziu o custo de CPU da lógica de 47,30 para 44,81 ms por quadro. Com Ori parado, a média subiu de 16,54 para 17,23 FPS. A meta de 30 FPS continua aberta.
@@ -759,7 +761,7 @@ A pasta `build/coverage` precisa conter os módulos de inicialização e do Unit
 $python = '.\.local\venv\Scripts\python.exe'
 $env:ORI_COVERAGE = '1'
 & $python tools/bulk_assembly.py
-& $python tools/dx_android.py --trial
+& $python tools/dx_android.py --trial --probe-present --lanes
 & $python tools/mobile_unity.py
 & $python tools/mobile_assembly.py
 & $python tools/effect_inputs.py --supplied 'D:/SteamLibrary/steamapps/common/Ori and the Will of the Wisps/oriwotw_Data/sharedassets2.resource'

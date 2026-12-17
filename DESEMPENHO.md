@@ -2,9 +2,89 @@
 
 ## Prioridade atual em 720p
 
+**A 0.20.49 registrou 16,00 FPS em movimento no POCO X6 Pro em 720p.** Com Ori parado, as 65 variantes gráficas elevaram a média de 16,14 para 16,61 FPS. A restrição da thread do DXVK aos núcleos 4 a 6 não trouxe ganho. O percurso teve quatro pausas acima de 200 ms. As mudanças continuam opcionais.
+
 **A 0.20.48 registrou 16,14 FPS em movimento em 720p.** A CPU da tarefa principal caiu de 46,56 para 41,40 ms por quadro no ensaio controlado. Os percursos completos somaram 32 comandos. A meta de 30 FPS continua aberta.
 
 **A 0.20.47 reduziu o custo de CPU da lógica de 47,30 para 44,81 ms por quadro no Pântano Tinteiro.** Com Ori parado, a média limpa passou de 16,54 para 17,23 FPS. Nos dois percursos com a rotina 330 experimental, o Poco registrou 15,94 e 15,39 FPS. Após mais de duas horas com o jogo aberto, a configuração normal marcou 13,61 FPS. A meta de 30 FPS exige 33,33 ms por quadro. A tarefa principal sozinha ainda ultrapassa esse orçamento em 11,48 ms.
+
+### 0.20.49 · Renderização e execução simultânea com a lógica
+
+O APK 112 preserva o perfil do ícone com 426 e 610. SHA-256 `3cb91065588f0bb1dc4a069134bbd227c5bc42042c86289c5c6961b89bbb3db1`. O certificado coincide com o da 111. A alteração do DXVK registra a entrada e a saída do trabalhador da fila de comandos. A emissão de comandos no dispositivo, os vínculos de memória e as correções de geometryStreams permanecem como na versão anterior.
+
+**O que pode rodar em paralelo.** O executor das tarefas 0 e 11 compartilha estado de execução, pilhas suspensas, identificadores e TLS do ambiente Win64. Executar as duas pilhas ao mesmo tempo exigiria isolar esse estado e revisar os pontos em que o jogo depende da ordem de execução. O experimento usa a thread nativa que o DXVK já mantém para consumir os comandos. O teste anterior de mover lotes de desenho para uma nova thread atingiu apenas três comandos em cerca de 10.500 por quadro.
+
+**Seleção das funções.** Das 2.107 amostras da tarefa 11 no perfil histórico da 0.20.43, 904 apontavam para 80 funções do Unity. Ficaram fora oito funções com sincronização e sete sem leituras elegíveis. As [65 restantes](tools/render_profile.json) incluem 56 novas e nove já usadas na lógica. Juntas representam 740 amostras daquele perfil. A seleção do caminho na tarefa 11 é independente da tarefa 0, inclusive nas nove funções compartilhadas. A cobertura histórica serve para escolher o que testar. Ela não prevê a economia de tempo na 0.20.49.
+
+| Ensaio de 1.440 quadros na cena 299 | Referência nos 360 iniciais e 360 finais | 720 centrais |
+| --- | --- | --- |
+| 2490, `logicrender` | 426, 610, 330 e perfil ampliado da lógica da 0.20.48 | Mesma lógica e 65 variantes gráficas |
+| 2491, `logiclanes` | Todas as variantes do 2490 com o escalonador do Android | Mesmas funções com a thread de comandos DXVK limitada aos núcleos permitidos entre 4 e 6 |
+
+Acrescentar `cost` ao modo habilita atribuição de CPU e impede a divulgação de FPS dessa sessão. Em `logiclanescost`, para cada intervalo em que a tarefa 0 está ativa, o teste lê os relógios de CPU da thread executora e da thread DXVK dentro de um intervalo monotônico. Soma o excesso positivo dos dois tempos de CPU sobre o tempo decorrido, limitado pelo menor tempo de CPU. Esse valor estima um limite inferior do trabalho simultâneo, em ms por quadro. Inclui a troca de tarefa e o custo do diagnóstico. O relógio da GPU não participa do cálculo.
+
+A primeira tentativa sintética de fixar a lógica no núcleo 7 perdeu a afinidade por decisão do Android. O código atual preserva a escolha do sistema para a lógica. O [teste sintético](tools/test_render_lanes.c) executou dez ciclos no Poco com verificação do relógio e restauração da máscara gráfica. O ensaio 2491 exige uma única thread registrada e a mesma identidade até o fim. Se o sistema mudar a máscara, o teste é cancelado e respeita a nova decisão. A configuração temporária termina antes da última série de referência. O modo opcional `logicrenderplay` permite medir movimento depois da comparação, sem fixar afinidade.
+
+**Verificação local.** As 594 funções tiveram IR otimizado equivalente nos oito lotes comparados, exceto o atributo de arquitetura. O ARM64 ligado usa 19.516 leituras RCpc, das quais 1.888 pertencem ao conjunto gráfico. Passaram 4.752 caminhos de seleção e 171 cenários do controlador. O ensaio sintético de estado atingiu fronteiras comparáveis em 507 funções e retornos completos em 241, sem divergência nos casos comparáveis. Entre as 65 funções gráficas, 57 tiveram comparações válidas e 33 tiveram pelo menos um retorno completo. Essa verificação é parcial.
+
+Para reproduzir com os insumos locais já verificados, use os comandos abaixo em PowerShell. Cada coleta precisa de uma nova sessão e do mesmo save Normal a 0% no Pântano Tinteiro. Durante a comparação, mantenha os controles livres.
+
+~~~powershell
+$python = '.\.local\venv\Scripts\python.exe'
+$env:ORI_COVERAGE = '1'
+& $python tools/dx_android.py --trial --probe-present --lanes
+& $python tools/apk.py --managed --mobile --profiled
+& $python tools/test_managed.py --check
+& $python tools/test_mobile_wide.py
+& $python tools/test_logic_gate.py
+& $python tools/test_render_lanes.py --device
+& $python tools/test_managed.py --install-only
+& $python tools/poco_split_run.py logiclanescost
+~~~
+
+#### Resultado da distribuição entre núcleos
+
+Com as 65 variantes ativas de ponta a ponta, o ensaio 2491 no Poco comparou os quadros 6.841 a 8.280. Uma única thread de comandos permaneceu registrada. A leitura de `Cpus_allowed_list` confirmou os núcleos 0 a 7 para o executor e 4 a 6 para a thread de comandos durante o experimento. No último grupo de referência, ambas voltaram ao conjunto 0 a 7.
+
+| Média por quadro com contadores | Android, 720 quadros | DXVK nos núcleos 4 a 6, 720 quadros |
+| --- | ---: | ---: |
+| Tempo total | 60,063 ms | 60,319 ms |
+| CPU da lógica | 41,782 ms | 41,875 ms |
+| CPU da preparação gráfica | 16,714 ms | 16,905 ms |
+| CPU do DXVK durante a lógica | 2,072 ms | 1,505 ms |
+| Sobreposição mínima estimada | 1,515 ms | 1,009 ms |
+
+A bateria variou de 43,6 a 43,7 °C. O estado térmico informado foi zero. A política 7 apareceu a 1,8 GHz nas leituras válidas. O RSS máximo amostrado foi 2.217 MiB. O período central ficou entre o primeiro controle de 60,777 ms e o último de 59,348 ms. A diferença de 0,256 ms frente ao controle agrupado não estabelece uma regressão reproduzível. A restrição de afinidade não demonstrou benefício e permanece desativada por padrão. A sobreposição medida envolve a CPU do DXVK e a lógica. As tarefas convidadas 0 e 11 continuam cooperativas e os tempos de GPU não foram medidos.
+
+#### Resultado da renderização em 720p
+
+[Versão testada](https://github.com/relampin/ori-android-poco/commit/fadeb4b853521bd6a00364e90ac3464fbf1a32ec). No modo `logicrenderplay`, as 12 janelas da cena 299 cobriram os quadros 6.961 a 8.400. O contador de entradas ficou em quatro, as amostras de imagem indicaram cor e o perfil ampliado da lógica ficou ativo durante todo o ensaio. A apresentação foi medida no SurfaceFlinger, entre amostras internas de cada período, sem misturar as transições. Os temporizadores por tarefa permaneceram desligados.
+
+| Em repouso | Intervalos exibidos | FPS | Média | P95 | 1% low | Máximo |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Referências reunidas | 586 | 16,142 | 61,949 ms | 66,536 ms | 6,757 FPS | 331,938 ms |
+| Variantes gráficas | 671 | 16,611 | 60,201 ms | 66,517 ms | 9,688 FPS | 116,222 ms |
+
+O resultado central superou os controles inicial e final, de 15,962 e 16,367 FPS. A diferença de 2,91% frente aos controles reunidos inclui uma pausa de 332 ms na referência inicial. Excluindo apenas esse intervalo na análise de sensibilidade, a referência passa a 16,263 FPS e o ganho cai para 2,14%. O P95 ficou praticamente igual. A bateria variou de 44,1 a 44,2 °C e o Android informou estado térmico zero.
+
+A CPU do executor passou de 60,492 para 58,679 ms por quadro nas janelas inteiras. São 1,813 ms poupados por quadro. Cinco janelas de cada grupo tiveram pelo menos duas leituras consistentes de 1,8 GHz na política 7. Nesse recorte, a economia de CPU do executor foi de 2,055 ms. A coleta limpa não isola o custo de CPU da tarefa 11.
+
+#### Movimento, pausas e decisão
+
+Após a confirmação da unidade 2490, o teste de movimento enviou 16 comandos em quatro ciclos de salto, direita, salto e esquerda. A medição cobriu os quadros 8.836 a 9.871, com o contador de entradas passando de 4 para 20. A amostra visual ao final ainda mostrava o personagem e o cenário. O jogo foi encerrado após a verificação e o APK foi mantido no aparelho.
+
+| Movimento em 720p | Intervalos | Duração | FPS | Média | P95 | 1% low | Acima de 200 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.20.48, dois percursos anteriores | 2.090 | 129,518 s | 16,137 | 61,970 ms | 66,535 ms | 10,002 FPS | 0 |
+| 0.20.49, um percurso | 1.035 | 64,693 s | 15,999 | 62,505 ms | 74,708 ms | 4,346 FPS | 4 |
+
+A bateria marcou de 44,2 a 44,3 °C durante o percurso, frente a 43,0 a 43,1 °C na medição histórica. O estado térmico informado foi zero. A frequência mediana das políticas 0, 4 e 7 foi de 0,7, 1,8 e 1,8 GHz. O RSS máximo amostrado foi de 2.349 MiB. O executor acumulou CPU por 96,22% do período amostrado e 193 ms em fila de execução em 64,445 s. Houve somente um intervalo de até 33,33 ms. A amostra é insuficiente para o 0,1% low.
+
+As quatro pausas duraram 357, 432, 423 e 315 ms. O tempo entre quadros prontos foi de 362, 431, 414 e 317 ms, seguido de 4 a 19 ms até a exibição. A demora já estava presente antes de o quadro ficar pronto. É preciso separar CPU, acesso a dados e GPU para atribuir a causa. Mesmo retirando esses quatro intervalos, a média seria de apenas 16,322 FPS.
+
+Também houve uma pausa durante a entrada do save, antes da comparação. O mesmo histórico de apresentação registrou intervalos de 14,644 s no primeiro processo e 15,142 s no segundo. No primeiro, o quadro de execução 5.742 demorou 12,103 s, com 146 ms de CPU do executor. Os dois quadros anteriores tiveram 22.339 e 9.775 faltas de página principais. Esses sinais podem orientar o rastreamento do carregamento, sem atribuir a pausa a uma causa já comprovada.
+
+**Decisão.** O perfil do ícone continua com 426 e 610. As variantes gráficas são opcionais e a afinidade especial fica restrita ao ensaio 2491. O ganho em repouso e a comparação histórica com temperaturas diferentes ainda não demonstram benefício em movimento. O próximo controle é repetir o mesmo percurso com `logicwideplay` e `logicrenderplay` na mesma versão, alternando a ordem com temperaturas próximas. Usar `logicrendercost` em sessão separada para atribuir a economia ao trabalho de cada tarefa. A lógica sozinha permanece acima dos 33,33 ms disponíveis para o quadro inteiro.
 
 ### 0.20.48 · Tarefa principal do Unity e do GameAssembly
 
