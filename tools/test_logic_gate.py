@@ -9,7 +9,25 @@ from unicorn.arm64_const import UC_ARM64_REG_LR, UC_ARM64_REG_SP, UC_ARM64_REG_P
 from boot import FLAGS, SRC
 
 HARNESS=r"""
+#define ORI_RENDER_LANES
+#define memset __builtin_memset
 #include "logic_trial.c"
+static unsigned pin,fail,step,clk,overlap;
+int ori_cs_plan(unsigned mode){
+    if(mode==2){pin=0;return 1;}
+    if(fail)return 0;
+    if(mode<2)pin=mode;
+    return 45;
+}
+uint64_t ori_cs_time(unsigned expected){
+    step+=4+overlap;
+    return expected==45?step:0;
+}
+int clock_gettime(clockid_t id,struct timespec *now){
+    now->tv_sec=0;
+    now->tv_nsec=(++clk)*2;
+    return 0;
+}
 unsigned ori_copy_mode;
 BlockCounts ori_block_counts;
 static unsigned choice,detail,logs;
@@ -18,6 +36,8 @@ int strcmp(const char *a,const char *b){
     return (unsigned char)*a-(unsigned char)*b;
 }
 char *getenv(const char *key){
+    if(!strcmp(key,"ORI_LOGIC") && choice>=2490)
+        return choice==2490?"logicrender":choice==2491?"logiclanes":"logicrenderplay";
     if(!strcmp(key,"ORI_LOGIC") && choice>=2480)
         return choice==2480?"logicwide":"logicwideplay";
     if(!strcmp(key,"ORI_LOGIC") && choice>=2470)
@@ -29,6 +49,41 @@ char *getenv(const char *key){
 int __android_log_print(int prio,const char *tag,const char *fmt,...){++logs;return 0;}
 #define VERIFY(x) if(!(x))return __LINE__
 unsigned check(unsigned mode){
+    if(mode>=147){
+        unsigned reason=(mode-147)/3;
+        choice=2490+(mode-147)%3;
+        int lanes=choice==2491,play=choice==2492;
+        overlap=reason==7;
+        detail=reason==1 || overlap;
+        uint64_t tag=(19ull<<32)|11;
+        ori_logic_reset();
+        for(unsigned f=120;f<=1920;f++){
+            fail=reason==6 && f>=700;
+            ori_logic_frame(f,reason==2 && f==701?298:299,f,1,tag);
+            int active=!(detail && play) && (f<1560 || play);
+            if((reason==2 && f>=701)||(reason==3 && f>=600)||(reason==4 && f>=360)||
+               (reason==5 && play && f>=1800)||(reason==6 && lanes && f>=720))active=0;
+            int trial=f>=480 && f<1200;
+            int extra=active && (lanes || trial || (play && f>=1680));
+            VERIFY(pin==(lanes && active && trial));
+            VERIFY(ori_lane_meter==(lanes && active && detail));
+            ori_logic_switch(0);
+            VERIFY(ori_logic_active==(active?64u+1024u+2048u:0u));
+            ori_logic_switch(2);VERIFY(!ori_logic_active && !ori_copy_mode);
+            ori_logic_switch(11);VERIFY(ori_logic_active==(active?16u:0u)+(extra?4096u:0u));
+            if(ori_lane_meter)VERIFY(lane.cs_ns==(4+overlap)*lane.slices && lane.slices>0 &&
+                                      lane.overlap_ns==overlap*lane.slices && lane.concurrent==overlap*lane.slices);
+            if(active){
+                ori_pair_counts.ran=1;
+                ori_prep_counts.ran=!(reason==4 && f>=240);
+                ori_main_ran=1;
+                ori_wide_seen=(reason==3 && f>=480) || (reason==5 && f>=1680)?3:extra?7:3;
+            }
+        }
+        ori_logic_reset();
+        VERIFY(!pin && !ori_lane_meter && !ori_logic_active && !ori_wide_seen);
+        return 0;
+    }
     if(mode>=121){
         unsigned play=(mode-121)%2,reason=(mode-121)/2;
         choice=2480+play;
@@ -222,7 +277,7 @@ with TemporaryDirectory() as tmp:
                     "-Wl,-e,check","-Wl,--image-base=0x4000000","-x","c","-","-o",path],
                    input=HARNESS,text=True,check=True)
     elf=lief.parse(str(path))
-    for mode in range(147):
+    for mode in range(171):
         cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         cpu.mem_map(0x4000000,0x200000)
         for seg in elf.segments:
@@ -236,4 +291,4 @@ with TemporaryDirectory() as tmp:
         assert cpu.reg_read(UC_ARM64_REG_PC)==stop
         status=cpu.reg_read(UC_ARM64_REG_X0)
         assert status==0,(mode,status,HARNESS.splitlines()[status-1])
-    print("147 ARM64 schedules passed, including 26 checks for the task-0 trial")
+    print("171 ARM64 schedules passed, including 24 checks for render and CS trials")

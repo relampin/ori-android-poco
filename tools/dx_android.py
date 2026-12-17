@@ -142,6 +142,25 @@ if "--probe-present" in sys.argv:
     files.remove(original)
     files.add(trial)
     flags.extend(["-I",str(original.parent)])
+if "--lanes" in sys.argv:
+    if "--probe-present" not in sys.argv:raise SystemExit("Lanes requires the tested presentation path")
+    original=src/"dxvk/dxvk_cs.cpp"
+    trial=gen/"dxvk_cs_lanes.cpp"
+    data=original.read_text(encoding="utf8")
+    if hashlib.sha256(data.encode()).hexdigest()!="cea284ce41eeaac5ac4fde0e2eb6f1ffcea06623da61c859e6627d655d6c94af":
+        raise ValueError("Recheck DXVK command thread lifetime")
+    marker='    env::setThreadName("dxvk-cs");'
+    assert data.count(marker)==1
+    data='extern "C" void ori_cs_register(int);\n'+data.replace(marker,marker+"""
+    struct Registration {
+      Registration() { ori_cs_register(1); }
+      ~Registration() { ori_cs_register(0); }
+    } registration;""")
+    if not trial.exists() or trial.read_text(encoding="utf8")!=data:
+        trial.write_text(data,encoding="utf8")
+    files.remove(original)
+    files.update((trial,ROOT/"android/dx/render_lanes.c"))
+    flags.extend(["-I",str(original.parent)])
 with ThreadPoolExecutor(max_workers=4) as pool:
     list(pool.map(shader,shaders))
     if "--small" in sys.argv:
@@ -152,6 +171,7 @@ with ThreadPoolExecutor(max_workers=4) as pool:
 if "--small" in sys.argv: raise SystemExit(0)
 target=build/"trial" if "--trial" in sys.argv else build
 if "--probe-present" in sys.argv:target=build/"probe-present"
+if "--lanes" in sys.argv:target=build/"render-lanes"
 target.mkdir(exist_ok=True)
 link=[BIN/"clang++.exe","--target=aarch64-linux-android28","-static-libstdc++","-Wl,-z,max-page-size=16384","-Wl,--no-undefined","-Wl,--gc-sections","-Wl,--strip-all"]
 rsp=(target if "--probe-present" in sys.argv else build)/"objects.rsp"

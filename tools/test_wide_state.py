@@ -13,6 +13,7 @@ from unicorn.arm64_const import (UC_ARM64_REG_X0,UC_ARM64_REG_X1,UC_ARM64_REG_X2
                                 UC_ARM64_REG_LR,UC_ARM64_REG_PC,
                                 UC_ARM64_REG_SP,UC_CPU_ARM64_MAX)
 from test_mobile_wide import WORK,library
+from mobile_wide import roles
 
 STATE=0x200000000
 HEAP=STATE+0x4000
@@ -110,16 +111,20 @@ def exercise(data,sec,symbols,table):
     checked=set()
     mismatches=[]
     completed=set()
-    for case in range(6):
+    for case in range(10):
         globals_page=struct.pack("<Q",HEAP if case in (1,3) else 0)*512
         for addr in pages:u.mem_write(addr,globals_page)
         for name in table:
             pointer=HEAP+(case==2)
-            mem=bytearray(struct.pack("<Q",pointer if case in (1,2,3) else 0)*8192)
+            mem=bytearray(struct.pack("<Q",pointer if case in (1,2,3,6,8) else 0)*8192)
             for i in range(16):
                 x=STACK if i==4 else (i&3 if case==3 and i in (2,8,9) else pointer+256*i)
                 if i!=4 and case==4:x=HEAP
                 if i!=4 and case==5:x=HEAP if i==1 else 0
+                # Microsoft x64 calling convention. Also cover short count,
+                # null and pointer arguments in RDX, R8 and R9.
+                if case>=6 and i in (2,8,9):
+                    x={6:(0,0,0),7:(1,4,0),8:(HEAP+128,8,1),9:(2,HEAP+64,16)}[case][(2,8,9).index(i)]
                 struct.pack_into("<Q",mem,i*8,x)
             mem[128:1024]=bytes(896)
             struct.pack_into("<Q",mem,384,HEAP)
@@ -139,7 +144,14 @@ def exercise(data,sec,symbols,table):
     print("Mismatches at identical boundaries",len(mismatches),mismatches[:5])
     print("At least one complete synthetic return for",len(completed),"functions")
     # Refuse a silent drop in coverage on the pinned build.
-    assert not mismatches and len(checked)>=458 and len(completed)>=210
+    masks=roles()
+    for name,bit,minimum,returns in (("logic",2048,458,210),("render",4096,57,33)):
+        subset={key for key,row in table.items() if masks[tuple(row)]&bit}
+        matches=len(checked&subset)
+        full=len(completed&subset)
+        print(name,len(subset),"comparable",matches,"with complete returns",full)
+        assert matches>=minimum and full>=returns
+    assert not mismatches
 
 
 if __name__=="__main__":

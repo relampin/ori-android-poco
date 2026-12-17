@@ -22,6 +22,7 @@ def main():
     if "--probe-present" in sys.argv:
         dx="probe-present"
         sys.argv.remove("--probe-present")
+    if release>=(0,20,49):dx="render-lanes"
     expected={"lib/arm64-v8a/libboot.so":OUT/"managed/apk/libunityboot.so",
               "lib/arm64-v8a/libdxandroid.so":OUT/"dx-android"/dx/"libdxandroid.so"}
     with zipfile.ZipFile(apk) as z:

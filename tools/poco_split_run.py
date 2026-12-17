@@ -20,6 +20,15 @@ PREP=tuple(k for k,v in LOGIC_RELEASES.items() if v>=45)
 MODES=("splitcost","splitorder","split",*PREP)
 
 
+class IncompleteLog(RuntimeError):
+    pass
+
+
+def retry_empty_log(files,attempt,current,pid):
+    # Never splice separate readings once any of the four tags was seen.
+    return attempt==0 and current==str(pid) and not any(f.tell() for f in files.values())
+
+
 def stream(lines,pid,handles,ready,*,prep=False):
     pattern=re.compile(rf"^\S+ \S+\s+{pid}\s+(\d+)\s+I (Ori\w+)\s*:\s*(.*)$")
     tid=None
@@ -38,7 +47,7 @@ def stream(lines,pid,handles,ready,*,prep=False):
             if not collecting and tid and re.match(r"Live \d+ \d+ \d+ 299 ",msg):
                 ready(tid)
                 collecting=True
-        if tag=="OriJobs" and prep and msg.startswith(("Logic","Prep","Pair","Block","Scan","Combined","Main","Wide")):
+        if tag=="OriJobs" and prep and msg.startswith(("Logic","Prep","Pair","Block","Scan","Combined","Main","Wide","Render","Lane")):
             print(msg,flush=True)
             if msg.startswith("LogicCancel"):raise RuntimeError("Preparação cancelada.")
             if msg.startswith("LogicStart "):metered=" details=1 " in msg
@@ -56,7 +65,7 @@ def stream(lines,pid,handles,ready,*,prep=False):
             print(msg,flush=True)
             if msg.startswith("SplitCancel"):raise RuntimeError("O executor cancelou o ensaio.")
             if msg.startswith("SplitEnd "):return
-    raise RuntimeError("Coleta interrompida antes do último quadro.")
+    raise IncompleteLog("Coleta interrompida antes do último quadro.")
 
 
 def preparation_report(text,pid,events,details,unit=610):
@@ -78,7 +87,12 @@ def preparation_report(text,pid,events,details,unit=610):
         raise ValueError("Unexpected render resolution")
     points=[r["start"]]+colors+[r["start"]+1441]
     if any(not 0<b-a<=125 for a,b in zip(points,points[1:])):raise ValueError("Missing color samples")
-    if details:with_display(r,native,events)
+    if details:
+        display=with_display(r,native,events)["display"]
+        # Keep thermal and scheduling context without exporting metered FPS.
+        keys=("rss_kib","battery_deci_c","thermal_status","cpu_khz","first","last","seconds")
+        r["conditions"]={arm:{k:sample[k] for k in keys if k in sample}
+                         for arm,sample in display.items()}
     else:r=analyze_display(r,native,events)
     r["frequency_check"]=by_frequency(r,events)
     return r
@@ -119,34 +133,41 @@ def measure(mode,attach_pid=None):
         def ready(tid):
             nonlocal sf
             sf=pool.submit(collect,serial,pid,tid,path("sf.jsonl"),1200,stop=stop)
-        proc=subprocess.Popen([ADB,"-s",serial,"logcat",f"--pid={pid}","-v","threadtime",
-                               "-s",*[k+":I" for k in TAGS]],
-                              stdout=subprocess.PIPE,encoding="utf8",errors="replace")
-        try:
-            reader=pool.submit(stream,proc.stdout,pid,files,ready,prep=prep)
-            deadline=time.monotonic()+1200
-            while not reader.done():
-                if time.monotonic()>deadline:raise TimeoutError("Tempo de coleta esgotado.")
-                if sf and sf.done():
-                    sf.result()
-                    raise RuntimeError("O SurfaceFlinger encerrou antes do ensaio.")
-                if not sf and phone("shell",f"pidof {PACKAGE} || true")!=str(pid):
-                    raise RuntimeError("O processo do teste mudou.")
+        for attempt in range(2):
+            proc=subprocess.Popen([ADB,"-s",serial,"logcat",f"--pid={pid}","-v","threadtime",
+                                   "-s",*[k+":I" for k in TAGS]],
+                                  stdout=subprocess.PIPE,encoding="utf8",errors="replace")
+            try:
+                reader=pool.submit(stream,proc.stdout,pid,files,ready,prep=prep)
+                deadline=time.monotonic()+1200
+                while not reader.done():
+                    if time.monotonic()>deadline:raise TimeoutError("Tempo de coleta esgotado.")
+                    if sf and sf.done():
+                        sf.result()
+                        raise RuntimeError("O SurfaceFlinger encerrou antes do ensaio.")
+                    if not sf and phone("shell",f"pidof {PACKAGE} || true")!=str(pid):
+                        raise RuntimeError("O processo do teste mudou.")
+                    time.sleep(5)
+                reader.result()
+                # Allow the last Live timestamp to arrive in SurfaceFlinger.
                 time.sleep(5)
-            reader.result()
-            # Allow the last Live timestamp to arrive in SurfaceFlinger.
-            time.sleep(5)
-        finally:
-            stop.set()
-            if proc.poll() is None:proc.terminate()
-            proc.wait(timeout=8)
+                break
+            except IncompleteLog:
+                current=phone("shell",f"pidof {PACKAGE} || true")
+                if not retry_empty_log(files,attempt,current,pid):raise
+                print("Logcat vazio. Reconectando ao mesmo processo.",flush=True)
+            finally:
+                if sf:stop.set()
+                if proc.poll() is None:proc.terminate()
+                proc.wait(timeout=8)
     if not sf:raise RuntimeError("Faltou a superfície do jogo.")
     sf.result()
     events=[json.loads(s) for s in path("sf.jsonl").read_text(encoding="utf8").splitlines()]
     def text(tag):return path(tag+".log").read_text(encoding="utf8")
     if prep:
         unit={"logicpair":1426,"logicblock":1330,"logic610":610,"logicscan":323,
-              "logicduo":2462,"logictrio":2463,"logicmain":2470,"logicwide":2480}[mode.removesuffix("cost").removesuffix("play")]
+              "logicduo":2462,"logictrio":2463,"logicmain":2470,"logicwide":2480,
+              "logicrender":2490,"logiclanes":2491}[mode.removesuffix("cost").removesuffix("play")]
         r=preparation_report(text,pid,events,mode.endswith("cost"),unit)
     else:
         r=analyze(text("OriJobs"),text("OriTextures"),text("OriPerf"),text("OriNative"),pid,events)
@@ -158,6 +179,8 @@ def measure(mode,attach_pid=None):
         print("CPU da tarefa 0 poupada por quadro em ms",r["savings_ms_frame"]["logic_cpu_ms_frame"])
     elif prep and r["diagnostic"]:
         print("CPU da tarefa 11 poupada por quadro em ms",r["savings_ms_frame"]["render_cpu_ms_frame"])
+        if r["unit"]==2491:
+            print("Sobreposição mínima em ms por quadro",*(r[arm]["overlap_lower_ms_frame"] for arm in ("reference","trial")))
     elif r["diagnostic"]:
         print("Limite inferior da CPU simultânea em ms por quadro",r["concurrent_cpu_lower_ms_frame"])
     else:
@@ -167,6 +190,6 @@ def measure(mode,attach_pid=None):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode",choices=MODES)
-    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 a 0.20.48 sem reiniciar o aplicativo.")
+    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 a 0.20.49 sem reiniciar o aplicativo.")
     args=parser.parse_args()
     measure(args.mode,args.attach_pid)

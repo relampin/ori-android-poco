@@ -41,9 +41,12 @@ static inline int ori_prep_contains(uint64_t dst,uint64_t n){
 void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint64_t presenter);
 void ori_logic_reset(void);
 
+extern __attribute__((visibility("hidden"))) unsigned ori_lane_meter;
+__attribute__((visibility("hidden"))) void ori_lane_switch(unsigned slot);
 static inline void ori_logic_switch(unsigned slot){
+    if(__builtin_expect(ori_lane_meter,0))ori_lane_switch(slot);
     ori_prep_forget();
-    ori_logic_active=slot==0?(ori_logic_mask&(15u|64u|128u|256u|512u|1024u|2048u)):slot==11?(ori_logic_mask&48u):0;
+    ori_logic_active=slot==0?(ori_logic_mask&(15u|64u|128u|256u|512u|1024u|2048u)):slot==11?(ori_logic_mask&(48u|4096u)):0;
 }
 static inline __attribute__((always_inline)) int ori_logic_use(unsigned unit,uint64_t count){
     // Bits 0..1 select a loop. Bits 2..3 enable diagnostic counters.

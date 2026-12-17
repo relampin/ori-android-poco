@@ -1,4 +1,4 @@
-"""Compare the optimized compiler IR with and without RCpc, per task-0 batch.
+"""Compare the optimized compiler IR with and without RCpc, per worker batch.
 
 This isolates the target option at each variant's optimization level. It
 does not compare against inlining or optimization levels of the older APK.

@@ -1,7 +1,7 @@
-"""Recompile the whole eligible task-0 sample set, outside the baseline objects.
+"""Recompile the eligible task-0 and task-11 samples, outside the baseline objects.
 
-logic_profile.json holds (translation unit, zero-based definition ordinals)
-only. It comes from the 720-frame, lossless POCO sample of 0.20.43. No game
+logic_profile.json and render_profile.json hold (translation unit, zero-based definition ordinals)
+only. These come from the 720-frame, lossless POCO sample of 0.20.43. No game
 source or compiled code is stored in the manifest.
 """
 from collections import defaultdict
@@ -22,16 +22,31 @@ PROFILE = Path(__file__).with_name("logic_profile.json")
 WORK = mobile / "task0"
 # Pin the bodies and both sets of import declarations, independently of
 # line endings. Fail closed if a translator changes the selected functions.
-EXPECTED = "0008a3a51eedf9b7a049f76614be9adacd0bfe664c5740a73c4932b19fa0d985"
+EXPECTED = "72e96efd7dacce17c1ed110e26f388d33131d6279cda9c6f2224fbf46024a97d"
 DEF = re.compile(r"(?m)^void (F_[a-f0-9]+)\(CPU \*c\) \{")
 EXCLUDE = re.compile(r"__atomic|__sync|asm\s*\(|_Atomic|LOCK|xchg|cmpxchg|setjmp|longjmp|__builtin_trap|[Vv]olatile|static ")
 OTHER = {"F_164712800","F_1608c3ca0","F_160b0fb50","F_160b0b6b0","F_1611caa80","F_160768840"}
 FOLDERS = {"unity":source, "assembly":OUT/"managed"}
 
 
+def roles():
+    base=json.loads(PROFILE.read_text(encoding="utf8"))
+    render=json.loads(PROFILE.with_name("render_profile.json").read_text(encoding="utf8"))
+    def items(profile):
+        return {(m,int(unit),i) for m,groups in profile.items() for unit,indices in groups.items() for i in indices}
+    a,b=items(base),items({"unity":render})
+    if (len(a),len(b),len(a&b))!=(538,65,9):raise ValueError("Unexpected worker profile")
+    return {k:(2048 if k in a else 0)|(4096 if k in b else 0) for k in a|b}
+
+
 def select():
     profile=json.loads(PROFILE.read_text(encoding="utf8"))
     if set(profile)!=set(FOLDERS):raise ValueError("Unexpected module set")
+    for module,unit,pos in roles():
+        positions=profile[module].setdefault(str(unit),[])
+        if pos not in positions:
+            positions.append(pos)
+            positions.sort()
     from mobile_continuations import ENTRIES
     # The pinned inventory excludes handlers and every owner of a Win64
     # exception or termination handler. Verify again in test_mobile_wide.
@@ -54,14 +69,14 @@ def select():
                 name=match[1]
                 body=text[match.start():text.index("\n}",match.start())+2]
                 if name in seen or name in skip or EXCLUDE.search(body) or not re.search(r"\brd(?:8|16|32|64|x|f|d)\(",body):
-                    raise ValueError("Recheck task-0 eligibility for "+name)
+                    raise ValueError("Recheck CPU profile eligibility for "+name)
                 seen.add(name)
                 sha.update(body.encode())
                 opt="-O2" if module=="unity" and int(unit) in hot else "-O1"
                 names[name]=(module,int(unit),pos)
                 batches[module,opt].append((name,body))
-    if len(seen)!=538 or sha.hexdigest()!=EXPECTED:
-        raise ValueError("Check task-0 fingerprint "+sha.hexdigest())
+    if len(seen)!=594 or sha.hexdigest()!=EXPECTED:
+        raise ValueError("Check worker fingerprint "+sha.hexdigest())
     return batches,names
 
 
@@ -129,26 +144,29 @@ def compile_all():
         for obj,results in pool.map(compile_piece,args):
             objects.append(obj)
             stats.update(results)
-    if set(stats)!=set(table):raise ValueError("Invalid task-0 symbol inventory")
+    if set(stats)!=set(table):raise ValueError("Invalid worker symbol inventory")
     selected={k:table[k] for k in table if stats[k][0]}
     report=dict(fingerprint=EXPECTED,compiled=len(table),selected=len(selected),
                 loads=sum(n for n,_ in stats.values()),bytes=sum(b for n,b in stats.values() if n),
                 modules={m:sum(1 for a in selected.values() if a[0]==m) for m in FOLDERS})
-    print("Task 0:",report,flush=True)
+    print("Tasks 0/11:",report,flush=True)
     (WORK/"audit.json").write_text(json.dumps(dict(report,stats=stats,table=table),indent=2))
     return objects,selected
 
 
 def gate_source(selected):
     lines=['#include "cpu.h"', '#include "managed/logic_trial.h"']
-    for name,(module,_,_) in selected.items():
-        bit={"unity":1,"assembly":2}[module]
+    masks=roles()
+    for name,row in selected.items():
+        mask=masks[row]
+        bit={2048:"1u" if row[0]=="unity" else "2u",4096:"4u",6144:"(active & 4096u ? 4u : 1u)"}[mask]
         lines.append(f"""
 extern void __real_{name}(CPU *);
 extern void ori_wide_{name}(CPU *);
 void __wrap_{name}(CPU *c) {{
-    if (__builtin_expect((ori_logic_active & 2048u)!=0,0)) {{
-        ori_wide_seen |= {bit}u;
+    unsigned active=ori_logic_active;
+    if (__builtin_expect((active & {mask}u)!=0,0)) {{
+        ori_wide_seen |= {bit};
         ori_wide_{name}(c);
     }} else __real_{name}(c);
 }}""")
@@ -157,7 +175,7 @@ void __wrap_{name}(CPU *c) {{
 
 def build():
     objects,selected=compile_all()
-    if len(selected)!=538:raise ValueError("Expected 538 RCpc variants")
+    if len(selected)!=594:raise ValueError("Expected 594 RCpc variants")
     gate=WORK/"gates.o"
     rsp=WORK/"wrap.rsp"
     subprocess.run([*FLAGS,"-I",SRC,"-x","c","-c","-","-o",gate],

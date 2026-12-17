@@ -5,7 +5,7 @@ from unittest.mock import Mock
 from contextlib import redirect_stdout
 from test_poco_logic import fixture
 from test_poco_frames import batch
-from poco_split_run import preparation_report,stream,TAGS,resumed_pid
+from poco_split_run import preparation_report,stream,TAGS,resumed_pid,retry_empty_log
 from poco_prep_batch import dimensions,summarize
 
 
@@ -24,6 +24,14 @@ class TestPrep(unittest.TestCase):
         d=dict(OriNative=native,OriJobs=jobs,OriPerf=p,OriTextures=t)
         events=[dict(batch(7440,8880,pid=100,keys=4),tid=101)]
         return d,events
+
+    def test_retry_only_empty_same_process(self):
+        files={t:io.StringIO() for t in TAGS}
+        self.assertTrue(retry_empty_log(files,0,"100",100))
+        self.assertFalse(retry_empty_log(files,0,"101",100))
+        self.assertFalse(retry_empty_log(files,1,"100",100))
+        files["OriNative"].write("Live")
+        self.assertFalse(retry_empty_log(files,0,"100",100))
 
     def test_stream_and_report(self):
         for detail in (False,True):
@@ -95,6 +103,29 @@ class TestPrep(unittest.TestCase):
             for src,dest in (("pair=1","pair=0"),("render=1","render=0"),("main=1","main=0"),("main=0","main=1")):
                 with self.assertRaises(ValueError):
                     preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,2470)
+
+    def test_render_and_command_stream(self):
+        for unit,cost in ((2490,False),(2490,True),(2491,False),(2491,True)):
+            d,events=self.data(cost)
+            n=500 if cost else 0
+            jobs=d["OriJobs"].replace("unit=610",f"unit={unit}").replace("PrepWindow","RenderWindow")
+            clock=int(cost and unit==2491)
+            for fast in (0,1):
+                jobs=jobs.replace(f"calls={n} bytes={n*512} alias=0 eligible={n} prefix={n*256} foreignSrc=0 foreignDst=0 mapped={n} ran={fast}",
+                                  f"pair=1 render=1 main=1 modules={7 if fast or unit==2491 else 3} cs={456 if unit==2491 else 0} "
+                                  f"slices={120*clock} concurrent={30*clock} csNs={120000000*clock} overlapNs={60000000*clock}")
+            d["OriJobs"]=jobs
+            r=preparation_report(d.get,100,events,cost,unit)
+            if cost:
+                self.assertIn("first",r["conditions"]["trial"])
+                self.assertNotIn("fps",r["conditions"]["trial"])
+                self.assertNotIn("display",r)
+            if clock:self.assertEqual(r["trial"]["overlap_lower_ms_frame"],0.5)
+            if not cost:self.assertEqual(r["reference_fps"],10)
+            for src,dest in (("render=1","render=0"),("modules=7","modules=3"),
+                             ("cs=","cs=55"),("overlapNs=","overlapNs=999999999")):
+                with self.assertRaises(ValueError):
+                    preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,unit)
 
     def test_wide_comparison_checks_all_paths(self):
         for cost in (False,True):

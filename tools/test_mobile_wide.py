@@ -1,4 +1,4 @@
-"""Verify actual linked task-0 routing in the ARM64 library, without a device."""
+"""Verify actual linked task-0 and task-11 routing in the ARM64 library, without a device."""
 import json
 import mmap
 import struct
@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from unicorn import (Uc,UC_ARCH_ARM64,UC_MODE_ARM,UC_HOOK_MEM_READ,
                      UC_HOOK_MEM_FETCH_UNMAPPED,UC_HOOK_MEM_WRITE)
 from unicorn.arm64_const import UC_ARM64_REG_PC,UC_ARM64_REG_X0,UC_ARM64_REG_LR
-from mobile_wide import WORK,EXPECTED,digest
+from mobile_wide import WORK,EXPECTED,digest,roles
 from boot import GAME,MODULES
 
 
@@ -83,7 +83,8 @@ def check():
     audit=json.loads((WORK/"audit.json").read_text())
     assert audit["fingerprint"]==EXPECTED
     chosen={name:row for name,row in audit["table"].items() if audit["stats"][name][0]}
-    assert len(chosen)==538
+    masks=roles()
+    assert len(chosen)==594
     for image in ("gameassembly","unityplayer"):
         special,owners=recovery(image)
         assert (special|owners).isdisjoint(chosen),image
@@ -110,14 +111,15 @@ def check():
         u.emu_start(first,0,count=2)
         assert len(reads)==1 and reads[0][1] in (1,4)
         selector=reads[0]
-        # Clang may load only the second byte to check bit 11.
+        # Clang can use a byte load to check bits 11 and 12.
         active=selector[0]&~3
         assert selector in ((active,4),(active+1,1))
         seen=None
         gated=set()
         original=set()
         loads=0
-        for name,(module,_,_) in chosen.items():
+        for name,row in chosen.items():
+            mask_bits=masks[tuple(row)]
             gate=sym["__wrap_"+name][0]
             base=sym[name][0]
             alt,n=sym["ori_wide_"+name]
@@ -129,12 +131,12 @@ def check():
                       struct.iter_unpack("<I",data[offset:offset+n]))
             assert count==audit["stats"][name][0]>0,name
             loads+=count
-            bit=1 if module=="unity" else 2
-            for mask in (0,16,64,1088,3136,2048):
-                fast=bool(mask&2048)
+            for mask in (0,16,64,1088,3136,2048,4112,4096):
+                fast=bool(mask&mask_bits)
+                bit=4 if mask&4096 else 1 if row[0]=='unity' else 2
                 target=alt if fast else base
                 u.mem_write(active,struct.pack("<I",mask))
-                prior=3-bit if mask==2048 else 0
+                prior=7-bit if mask in (2048,4096) else 0
                 if seen is not None:u.mem_write(seen,struct.pack("<I",prior))
                 reads.clear()
                 writes.clear()
@@ -144,11 +146,12 @@ def check():
                 assert u.reg_read(UC_ARM64_REG_PC)==target,(name,mask)
                 assert u.reg_read(UC_ARM64_REG_X0)==0x123456789
                 assert u.reg_read(UC_ARM64_REG_LR)==0x234567890
+                assert reads and reads[0] in ((active,4),(active+1,1)),(name,mask,reads)
                 if fast:
                     if seen is None:seen=writes[0][0]
                     assert seen!=active and writes==[(seen,4,bit|prior)]
-                    assert reads==[selector,(seen,4)]
-                else:assert reads==[selector] and not writes
+                    assert reads[1:]==[(seen,4)]
+                else:assert len(reads)==1 and not writes,(name,mask,reads,writes)
         # The real translation tables must point to the wrappers for
         # indirect calls. This also catches a linker that ignored --wrap.
         rela=sec[b".rela.dyn"]
@@ -158,7 +161,7 @@ def check():
             _,ty,entry=struct.unpack_from("<QQq",data,i)
             if ty==1027 and entry in targets:refs.add(entry)
         assert refs==gated,(len(refs&gated),len(refs&original))
-        print(len(chosen),"linked gates,",len(chosen)*6,"ARM64 paths,",loads,
+        print(len(chosen),"linked gates,",len(chosen)*8,"ARM64 paths,",loads,
               "RCpc loads,",len(refs),"distinct wrapped table targets verified")
 
 

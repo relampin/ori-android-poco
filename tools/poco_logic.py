@@ -24,7 +24,7 @@ def analyze(jobs,graphics,perf,pid):
 
     head=take("LogicStart","frame unit details owner")
     start,unit,details,owner=head.values()
-    if (not start or start%120 or unit not in (323,330,426,610,1426,1330,2462,2463,2470,2480) or details not in (0,1)
+    if (not start or start%120 or unit not in (323,330,426,610,1426,1330,2462,2463,2470,2480,2490,2491) or details not in (0,1)
             or not owner):raise ValueError("Invalid start")
     for tid,line in rows(perf,pid,"OriPerf"):
         if ("enabled=1" in line or line.startswith(("WorkerCost ","WorkerEnd "))) and (
@@ -54,6 +54,9 @@ def analyze(jobs,graphics,perf,pid):
     if unit==2480:
         record_name="WideWindow"
         counters="pair render main modules"
+    if unit in (2490,2491):
+        record_name="RenderWindow"
+        counters="pair render main modules cs slices concurrent csNs overlapNs"
     windows=[]
     for i in range(12):
         end=start+120*(i+1)
@@ -64,6 +67,21 @@ def analyze(jobs,graphics,perf,pid):
         if unit in (2462,2463):
             if (w["pair"],w["render"],w["block"])!=(w["fast"],w["fast"],int(unit==2463)*w["fast"]):
                 raise ValueError("Unexpected combined activation")
+        elif unit in (2490,2491):
+            modules=7 if unit==2491 or w["fast"] else 3
+            if (w["pair"],w["render"],w["main"],w["modules"])!=(1,1,1,modules):
+                raise ValueError("Missing render or logic path")
+            if (bool(w["cs"])!=(unit==2491) or w["cs"]==host or
+                (i and windows[0]["cs"]!=w["cs"])):
+                raise ValueError("Unexpected command stream thread")
+            if unit==2491 and details:
+                if (not w["slices"] or w["concurrent"]>w["slices"] or w["overlapNs"]>w["csNs"]
+                    or bool(w["concurrent"])!=bool(w["overlapNs"])):
+                    raise ValueError("Inconsistent overlap samples")
+                w["overlap_lower_ms_frame"]=w["overlapNs"]/120e6
+                w["cs_during_logic_ms_frame"]=w["csNs"]/120e6
+            elif any(w[k] for k in ("slices","concurrent","csNs","overlapNs")):
+                raise ValueError("Unexpected clock sampling")
         elif unit==2480:
             if (w["pair"],w["render"],w["main"],w["modules"])!=(1,1,1,3*w["fast"]):
                 raise ValueError("Missing or unexpected task-0 variant")
@@ -119,13 +137,14 @@ def analyze(jobs,graphics,perf,pid):
         if not index:identity=logic[0]["slot_tid"]
         if identity!=logic[0]["slot_tid"]:raise ValueError("Recycled worker")
         w["logic_cpu_ms_frame"]=logic[0]["cpu_ms_frame"]
-        if unit in (610,1426,1330,323,2470,2480):w["render_cpu_ms_frame"]=next(r["cpu_ms_frame"] for r in costs["workers"] if r["presents"])
+        if unit in (610,1426,1330,323,2470,2480,2490,2491):w["render_cpu_ms_frame"]=next(r["cpu_ms_frame"] for r in costs["workers"] if r["presents"])
     if details:report["logic_worker"]=identity
     for name,group in (("first",windows[:3]),("trial",windows[3:9]),("last",windows[9:]),
                        ("reference",windows[:3]+windows[9:])):
         stats={key:round(mean(w[key] for w in group),5) for key in group[0] if key.endswith("_ms_frame")}
         if details:
-            stats.update({key:sum(w[key] for w in group) for key in counters.split()})
+            stats.update({key:sum(w[key] for w in group) for key in counters.split() if key!="cs"})
+        if unit==2491:stats["cs_tid"]=group[0]["cs"]
         report[name]=stats
     report["savings_ms_frame"]={k:round(report["reference"][k]-report["trial"][k],5)
                                  for k in report["trial"] if k.endswith("_ms_frame")}
@@ -149,7 +168,7 @@ def by_frequency(report,events):
         samples.setdefault(frame,set()).add(rates[2] if len(rates)==3 else 0)
     groups={}
     omitted=[]
-    key=("render_cpu_ms_frame" if report.get("unit")==610 else "logic_cpu_ms_frame") if report["diagnostic"] else "host_cpu_ms_frame"
+    key=("render_cpu_ms_frame" if report.get("unit") in (610,2490,2491) else "logic_cpu_ms_frame") if report["diagnostic"] else "host_cpu_ms_frame"
     for w in report["windows"]:
         clocks=[values for f,values in samples.items() if w["frame"]-120<f<=w["frame"]]
         rates=set().union(*clocks)

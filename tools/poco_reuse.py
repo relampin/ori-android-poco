@@ -6,7 +6,7 @@ from phone_test import device
 PACKAGE="com.poiopro.orinative"
 
 
-VERSIONS={f"0.20.{n}":n for n in range(33,49) if n!=36}
+VERSIONS={f"0.20.{n}":n for n in range(33,50) if n!=36}
 LOGIC_RELEASES={
     name+suffix:version
     for version,names,suffixes in (
@@ -16,6 +16,8 @@ LOGIC_RELEASES={
         (46,("logicduo","logictrio"),("","play")),
         (47,("logicmain",),("","play","cost")),
         (48,("logicwide",),("","play","cost")),
+        (49,("logicrender",),("","play","cost")),
+        (49,("logiclanes",),("","cost")),
     )
     for name in names for suffix in suffixes
 }
@@ -31,7 +33,7 @@ def start(mode,*,connected=None):
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")
     version=version.strip().removeprefix("versionName=")
     if version not in VERSIONS:
-        raise SystemExit("Use uma das versões 0.20.33 a 0.20.35 ou 0.20.37 a 0.20.48 com reuso.")
+        raise SystemExit("Use uma das versões 0.20.33 a 0.20.35 ou 0.20.37 a 0.20.49 com reuso.")
     if phone("shell",f"pidof {PACKAGE} || true"):
         raise SystemExit("O jogo já está rodando. A execução atual foi preservada.")
     args=["--ez","autocheck","true","--ez","inspectpasses","false","--ez","inspectactor","false"]
@@ -41,16 +43,16 @@ def start(mode,*,connected=None):
         args+=["--ez","reusepresent","true"]
     if mode in ("workers","textures"):
         if VERSIONS[version]<37:
-            raise SystemExit("O diagnóstico de tarefas e o teste de texturas requerem as versões 0.20.37 a 0.20.48.")
+            raise SystemExit("O diagnóstico de tarefas e o teste de texturas requerem as versões 0.20.37 a 0.20.49.")
         args+=["--ez","workercost" if mode=="workers" else "parallelbc7","true"]
     if mode in ("scheduler","pooltextures"):
-        if VERSIONS[version]<41:raise SystemExit("O escalonador requer a 0.20.41 a 0.20.48.")
+        if VERSIONS[version]<41:raise SystemExit("O escalonador requer a 0.20.41 a 0.20.49.")
         args+=["--es","nativejobs","copy" if mode=="scheduler" else "textures"]
     if mode in ("split","splitcost","splitorder"):
-        if VERSIONS[version]<44:raise SystemExit("O executor de desenho por lotes requer a 0.20.44 a 0.20.48.")
+        if VERSIONS[version]<44:raise SystemExit("O executor de desenho por lotes requer a 0.20.44 a 0.20.49.")
         args+=["--es","nativejobs",mode]
     if mode=="dual":
-        if VERSIONS[version]<42:raise SystemExit("O teste das tarefas 0 e 11 requer a 0.20.42 a 0.20.48.")
+        if VERSIONS[version]<42:raise SystemExit("O teste das tarefas 0 e 11 requer a 0.20.42 a 0.20.49.")
         args+=["--es","nativejobs","dual"]
     if mode in LOGIC_RELEASES:
         if VERSIONS[version]<LOGIC_RELEASES[mode]:
@@ -59,7 +61,7 @@ def start(mode,*,connected=None):
         if mode.endswith("cost"):args+=["--ez","workercost","true"]
     if mode=="profile":
         if VERSIONS[version]<40:
-            raise SystemExit("O perfil de funções por tarefa requer a 0.20.40 a 0.20.48.")
+            raise SystemExit("O perfil de funções por tarefa requer a 0.20.40 a 0.20.49.")
         args+=["--ez","samplecpu","true"]
     if mode=="diagnose":
         args+=["--ez","presentprobe","true"]

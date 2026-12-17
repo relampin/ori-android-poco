@@ -16,6 +16,8 @@ if managed:
     # Only this library implements the opt-in swapchain reuse and its guards.
     # The detailed counters still require the separate presentprobe intent.
     dx=dx/("probe-present" if "--mobile" in sys.argv or "--probe-present" in sys.argv else "trial")
+    if "--mobile" in sys.argv and "--profiled" in sys.argv:
+        dx=OUT/"dx-android/render-lanes"
     if "--mobile" in sys.argv and b"ORI_PRESENT_REUSE" not in (dx/"libdxandroid.so").read_bytes():
         raise SystemExit("Rebuild DXVK with dx_android.py --trial --probe-present")
 classes=B/"classes"
@@ -82,6 +84,7 @@ if managed:
                              "-DORI_SPLIT_TRIAL",source/"split.c",
                              "-DORI_LOGIC_TRIAL",source/"logic_trial.c"])
         if "--profiled" in sys.argv:
+            extra_native.append("-DORI_RENDER_LANES")
             import mobile_wide
             extra_native.extend(mobile_wide.build())
 shaders=LOCAL/"android-ndk-r27d/shader-tools/windows-x86_64"

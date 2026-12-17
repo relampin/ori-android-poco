@@ -17,7 +17,60 @@ static unsigned configured,wanted,visit,last,window,owner,play_after;
 static int combined(void){return wanted==2462 || wanted==2463;}
 #define LOGIC(...) __android_log_print(ANDROID_LOG_INFO,"OriJobs",__VA_ARGS__)
 
+#include <time.h>
+#ifdef ORI_RENDER_LANES
+extern int ori_cs_plan(unsigned);
+extern uint64_t ori_cs_time(unsigned);
+#else
+static int ori_cs_plan(unsigned mode){return 0;}
+static uint64_t ori_cs_time(unsigned tid){return 0;}
+#endif
+
+unsigned ori_lane_meter;
+static unsigned cs_id;
+static struct {
+    uint64_t wall,cpu,cs,cs_ns,overlap_ns;
+    unsigned slices,concurrent,error;
+} lane;
+static uint64_t lane_time(clockid_t clock){
+    struct timespec now;
+    if(clock_gettime(clock,&now))return 0;
+    return 1+(uint64_t)now.tv_sec*1000000000+now.tv_nsec;
+}
+// Clock samples are nested inside the wall interval. Time charged to both
+// threads beyond the interval is a lower bound on simultaneous CPU work.
+// Only the diagnostic mode takes samples. No GPU time is inferred here.
+void ori_lane_switch(unsigned slot){
+    if(lane.wall && slot!=0){
+        uint64_t cs=ori_cs_time(cs_id);
+        uint64_t cpu=lane_time(CLOCK_THREAD_CPUTIME_ID);
+        uint64_t wall=lane_time(CLOCK_MONOTONIC);
+        if(cs<lane.cs || cpu<lane.cpu || wall<lane.wall)lane.error=1;
+        else{
+            uint64_t elapsed=wall-lane.wall, busy=cpu-lane.cpu, other=cs-lane.cs;
+            lane.cs_ns+=other;
+            lane.slices++;
+            if(busy+other>elapsed && busy && other){
+                uint64_t overlap=busy+other-elapsed;
+                if(overlap>busy)overlap=busy;
+                if(overlap>other)overlap=other;
+                lane.overlap_ns+=overlap;
+                lane.concurrent++;
+            }
+        }
+        lane.wall=0;
+    }else if(!lane.wall && slot==0){
+        lane.wall=lane_time(CLOCK_MONOTONIC);
+        lane.cpu=lane_time(CLOCK_THREAD_CPUTIME_ID);
+        lane.cs=ori_cs_time(cs_id);
+        if(!lane.cpu || !lane.cs || !lane.wall)lane.error=1;
+    }
+}
+
 static void disable(void){
+    if(wanted==2491 && !ori_cs_plan(2))LOGIC("LaneRestoreFailed");
+    cs_id=ori_lane_meter=0;
+    memset(&lane,0,sizeof lane);
     ori_prep_forget();
     ori_main_ran=ori_wide_seen=0;
     if(wanted==1330 || wanted==2463)ori_copy_mode=0;
@@ -55,6 +108,11 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
             wanted=2480;
             play_after=!strcmp(kind,"logicwideplay");
         }
+        if(!strcmp(kind,"logicrender") || !strcmp(kind,"logicrenderplay")){
+            wanted=2490;
+            play_after=!strcmp(kind,"logicrenderplay");
+        }
+        if(!strcmp(kind,"logiclanes"))wanted=2491;
         const char *meter=getenv("ORI_WORKER_COST");
         ori_logic_details=meter && !strcmp(meter,"1");
         if((combined() || wanted==2471 || play_after) && ori_logic_details)disable();
@@ -82,11 +140,11 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         owner=tid;
         window=12;
     }
-    if((combined() || wanted==2470 || wanted==2471 || wanted==2480) && window>=12){
+    if((combined() || wanted==2470 || wanted==2471 || wanted==2480 || wanted==2490) && window>=12){
         if(window==12){
             window=13;
             ori_logic_fast=1;
-            ori_logic_mask=16u|64u|(wanted==2480?3072u:wanted==2470?1024u:0u);
+            ori_logic_mask=16u|64u|(wanted==2490?7168u:wanted==2480?3072u:wanted==2470?1024u:0u);
             if(wanted==2463)ori_copy_mode=5;
             ori_logic_switch(slot);
             LOGIC("PlayStart frame=%u unit=%u",frame,wanted);
@@ -94,7 +152,8 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
             if(!ori_pair_counts.ran || !ori_prep_counts.ran ||
                (wanted==2463 && !ori_block_counts.ran) ||
                (wanted==2470 && !ori_main_ran) ||
-               (wanted==2480 && (!ori_main_ran || ori_wide_seen!=3)))goto cancel;
+               (wanted==2480 && (!ori_main_ran || ori_wide_seen!=3)) ||
+               (wanted==2490 && (!ori_main_ran || ori_wide_seen!=7)))goto cancel;
             LOGIC("PlayActive frame=%u unit=%u",frame,wanted);
         }
         ori_wide_seen=ori_main_ran=ori_pair_counts.ran=ori_prep_counts.ran=ori_block_counts.ran=0;
@@ -106,7 +165,19 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         LOGIC("LogicStart frame=%u unit=%u details=%u owner=%u",frame,wanted,ori_logic_details,owner);
     }else{
         LogicCounts s=ori_logic_counts;
-        if(wanted==2480){
+        if(wanted==2490 || wanted==2491){
+            if(wanted==2491 && (ori_cs_plan(3)!=cs_id || lane.error || lane.wall ||
+                               (ori_logic_details && !lane.slices))){
+                LOGIC("LaneInvalid frame=%u index=%u cs=%u error=%u",frame,window,cs_id,lane.error);
+                goto cancel;
+            }
+            LOGIC("RenderWindow frame=%u index=%u fast=%u pair=%" PRIu64 " render=%" PRIu64
+                  " main=%u modules=%u cs=%u slices=%u concurrent=%u csNs=%" PRIu64 " overlapNs=%" PRIu64,
+                  frame,window,ori_logic_fast,ori_pair_counts.ran,ori_prep_counts.ran,ori_main_ran,
+                  ori_wide_seen,cs_id,lane.slices,lane.concurrent,lane.cs_ns,lane.overlap_ns);
+            if(!ori_pair_counts.ran || !ori_prep_counts.ran || !ori_main_ran ||
+               ori_wide_seen!=((wanted==2491 || ori_logic_fast)?7u:3u))goto cancel;
+        }else if(wanted==2480){
             LOGIC("WideWindow frame=%u index=%u fast=%u pair=%" PRIu64 " render=%" PRIu64 " main=%u modules=%u",
                   frame,window,ori_logic_fast,ori_pair_counts.ran,ori_prep_counts.ran,ori_main_ran,ori_wide_seen);
             if(!ori_pair_counts.ran || !ori_prep_counts.ran || !ori_main_ran ||
@@ -161,6 +232,22 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
     ori_scan_counts=(ScanCounts){0};
     ori_logic_fast=window>=3 && window<9;
     ori_main_ran=ori_wide_seen=0;
+    if(wanted==2490 || wanted==2491){
+        if(wanted==2491){
+            unsigned mode=window==3?1:window==0 || window==9?0:3;
+            unsigned id=ori_cs_plan(mode);
+            if(!id || (cs_id && id!=cs_id)){
+                LOGIC("LaneUnavailable frame=%u index=%u cs=%u",frame,window,id);
+                goto cancel;
+            }
+            cs_id=id;
+            memset(&lane,0,sizeof lane);
+            ori_lane_meter=ori_logic_details;
+        }
+        ori_logic_mask=16u|64u|1024u|2048u|((wanted==2491 || ori_logic_fast)?4096u:0u);
+        ori_logic_switch(slot);
+        return;
+    }
     if(wanted==2480){
         // Keep 426, 610 and 330 identical on both sides of this trial.
         ori_logic_mask=16u|64u|1024u|(ori_logic_fast?2048u:0u);
