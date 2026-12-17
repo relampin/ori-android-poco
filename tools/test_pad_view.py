@@ -23,7 +23,7 @@ public void drawText(String txt,float x,float y,Paint p){texts++;}
 "view/View":"""import android.content.Context;
 public class View {
 int w,h,l,t;
-public View(Context ctx){} public void invalidate(){} public void setContentDescription(String s){}
+public View(Context ctx){} public int redraws; public void invalidate(){redraws++;} public void setContentDescription(String s){}
 public int getLeft(){return l;} public int getRight(){return l+w;}
 public int getTop(){return t;} public int getBottom(){return t+h;}
 public int getWidth(){return w;} public int getHeight(){return h;}
@@ -70,8 +70,15 @@ class TouchSample {
         assert clicks[0]==1 && keys.length()==0 && mouse.length()==0;
         float ax=d*3.62f,ay=h-2.46f*d,bx=w-2.1f*d,by=h-1.58f*d;
         p.onTouchEvent(new MotionEvent(0,0,3,ax,ay));
+        int before=p.redraws;
+        for(int i=0;i<120;i++)p.onTouchEvent(new MotionEvent(2,0,3,ax+i%3,ay));
+        assert p.redraws==before:"Repeated movement redrew the controls";
         p.onTouchEvent(new MotionEvent(5,1,3,ax,ay,5,bx,by));
+        assert p.redraws==before+1;
+        for(int i=0;i<120;i++)p.onTouchEvent(new MotionEvent(2,0,5,bx,by,3,ax,ay));
+        assert p.redraws==before+1:"Two stationary fingers redrew the controls";
         p.onTouchEvent(new MotionEvent(2,0,5,bx,by,3,d*1.22f,ay));
+        assert p.redraws==before+2:"Missed reversal";
         p.onTouchEvent(new MotionEvent(6,0,5,bx,by,3,d*1.22f,ay));
         p.onTouchEvent(new MotionEvent(1,0,3,d*1.22f,ay));
         assert keys.toString().equals("+39+32-39+37-32-37"):keys;

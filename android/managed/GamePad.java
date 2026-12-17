@@ -132,7 +132,12 @@ final class GamePad extends View {
         int action=ev.getActionMasked(),ms=(int)ev.getEventTime();
         if(action==MotionEvent.ACTION_CANCEL){cancel(ms);return true;}
         if(action==MotionEvent.ACTION_MOVE){
+            // Forward every pointer, even if a stationary stick or mouse drag
+            // leaves the software-rendered overlay visually unchanged.
+            int before=pad.active();
             for(int i=0;i<ev.getPointerCount();i++)touch(ev,i,1,ms);
+            if(pad.active()!=before)invalidate();
+            return true;
         }else if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_POINTER_UP)touch(ev,ev.getActionIndex(),2,ms);
         else if(action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_POINTER_DOWN)touch(ev,ev.getActionIndex(),0,ms);
         invalidate();return true;
@@ -163,7 +168,9 @@ final class GamePad extends View {
         if(!ev.isFromSource(InputDevice.SOURCE_JOYSTICK) || ev.getActionMasked()!=MotionEvent.ACTION_MOVE)return false;
         float a=ev.getAxisValue(MotionEvent.AXIS_HAT_X),b=ev.getAxisValue(MotionEvent.AXIS_HAT_Y);
         if(a==0 && b==0){a=ev.getAxisValue(MotionEvent.AXIS_X);b=ev.getAxisValue(MotionEvent.AXIS_Y);}
+        int before=pad.active();
         pad.set(32,direction(a,b),(int)ev.getEventTime());
-        invalidate();return true;
+        if(pad.active()!=before)invalidate();
+        return true;
     }
 }
