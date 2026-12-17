@@ -36,6 +36,22 @@ class Tests(unittest.TestCase):
         for second in (batch(6,10,keys=3),batch(6,10,keys=6,scene=2),
                        batch(6,10,keys=6,blank=8),batch(7,10,keys=6)):
             with self.assertRaises(ValueError):parse([first,second],5,1,10,allow_input=True)
+    def test_schedstat_uses_its_own_clock(self):
+        a,b=batch(1,5),batch(5,10)
+        b["data"]=b["data"].replace("1000 80 1","1500000500 80 1")
+        # 1.5 s CPU against a stale 0.5 s Live interval must be rejected.
+        stale=parse([a,b],5,1,10)
+        self.assertNotIn("task_cpu_ms",stale)
+        self.assertEqual(stale["fps"],10)
+        a["data"]+="Clock 1.00 1.02\n"
+        self.assertNotIn("task_cpu_ms",parse([a,b],5,1,10))
+        b["data"]+="Clock 3.00 3.02\n"
+        fresh=parse([a,b],5,1,10)
+        self.assertEqual(fresh["task_elapsed_ms"],2000)
+        self.assertEqual(fresh["task_elapsed_error_ms"],30)
+        self.assertEqual(fresh["task_cpu_ms"],1500)
+        self.assertEqual(fresh["cpu_khz"],stale["cpu_khz"])
+        self.assertEqual(fresh["fps"],10)
     def test_low(self):
         t=[i*10000000 for i in range(5001)]
         t[-1]+=50000000

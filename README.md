@@ -1,12 +1,18 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**A 0.20.46 registrou 16,37 FPS em movimento em 720p no Poco X6 Pro**, com a lógica da 426 e a cópia da 610 ativas. Dois percursos de salto e deslocamento no Pântano Tinteiro somaram 133,36 segundos, com 1% low de 10,86 FPS e nenhum intervalo acima de 200 ms. A meta de 30 FPS continua aberta. As opções experimentais permanecem desligadas ao abrir pelo ícone.
+**A 0.20.47 mantém a 426 e a 610 na abertura normal em 720p no POCO X6 Pro.** A rotina 330 experimental reduziu o custo de CPU da lógica de 47,30 para 44,81 ms por quadro. Com Ori parado, a média subiu de 16,54 para 17,23 FPS. A meta de 30 FPS continua aberta.
+
+Nos percursos com a 330 experimental, a média ficou em 15,94 e 15,39 FPS. Com o jogo aberto por mais de duas horas, o modo normal registrou 13,61 FPS e uma pausa de 2,16 s. A frequência, a temperatura e a posição foram diferentes, por isso a 330 continua em teste. O [relatório de desempenho](DESEMPENHO.md) separa as comparações de CPU, a exibição em repouso, o movimento e o carregamento.
+
+### Resultados anteriores
+
+**A 0.20.46 registrou 16,37 FPS em movimento em 720p no Poco X6 Pro**, com a lógica da 426 e a cópia da 610 ativas. Dois percursos de salto e deslocamento no Pântano Tinteiro somaram 133,36 segundos, com 1% low de 10,86 FPS e nenhum intervalo acima de 200 ms. A meta de 30 FPS continua aberta. Na 0.20.46, essa combinação exigia ativação explícita.
 
 O [relatório de desempenho](DESEMPENHO.md) traz as condições dos testes e como repeti-los. Na medição isolada da rotina 426 com Ori parado, a média passou de 13,01 para 13,78 FPS. A comparação em repouso com as duas rotinas foi descartada por mudança no contador de entradas.
 
 **A 0.20.45 registrou 11,67 FPS com movimento e saltos em 720p no Pântano Tinteiro, na configuração padrão.** A meta é sustentar 30 FPS.
 
-Em duas comparações com Ori parado, a [cópia experimental de buffers](DESEMPENHO.md) elevou a média de 12,08 para 13,50 FPS. A tarefa de renderização consumiu 38,1% menos tempo de CPU no diagnóstico. O 1% low combinado caiu de 6,72 para 6,27 FPS e três intervalos passaram de 200 ms. A opção continua desligada ao abrir o aplicativo pelo ícone.
+Em duas comparações com Ori parado, a [cópia experimental de buffers](DESEMPENHO.md) elevou a média de 12,08 para 13,50 FPS. A tarefa de renderização consumiu 38,1% menos tempo de CPU no diagnóstico. O 1% low combinado caiu de 6,72 para 6,27 FPS e três intervalos passaram de 200 ms. Na 0.20.45, essa opção ficava desligada ao abrir pelo ícone.
 
 O port usa código ARM64 recompilado, uma camada de compatibilidade com Win64 e Direct3D 11 sobre Vulkan na Mali-G615. O áudio Wwise está desativado.
 

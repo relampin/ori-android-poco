@@ -27,7 +27,10 @@ logcat --pid={pid} -v monotonic -d -s OriNative:I 2>/dev/null | grep -E 'Live |S
 echo Times
 dumpsys SurfaceFlinger --latency {shlex.quote(matches[0])}
 echo Task
+read clock_start unused </proc/uptime
 cat /proc/{pid}/task/{tid}/schedstat
+read clock_end unused </proc/uptime
+echo Clock "$clock_start" "$clock_end"
 cat /proc/{pid}/status | grep -E 'VmRSS|VmHWM'
 cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq
 dumpsys battery | grep -E '^  (temperature|voltage|Charge counter):'
@@ -127,10 +130,29 @@ def parse(rows,pid,first,last,*,allow_input=False,intervals_ns=None):
     sched=[(f,*map(int,m.groups())) for f,text in logs if (m:=re.match(r"(\d+) (\d+) (\d+)",text))]
     if len(sched)>1:
         a,b=sched[0],sched[-1]
+        # Live is a periodic game log. It can be several seconds old by the
+        # time schedstat is read. Bracket the latter on the device itself.
+        cpu=(b[1]-a[1])/1e6
+        queue=(b[2]-a[2])/1e6
+        endpoints=[metrics[item[0]] for item in (a,b)]
+        if any("Clock " in text for text in endpoints):
+            clocks=[re.search(r"(?m)^Clock (\d+\.\d+) (\d+\.\d+)$",text) for text in endpoints]
+            if not all(clocks):return result
+            (a0,a1),(b0,b1)=[tuple(float(v)*1000 for v in m.groups()) for m in clocks]
+            if not a0<=a1<b0<=b1:return result
+            elapsed=(b0+b1-a0-a1)/2
+            # /proc/uptime reports hundredths of a second.
+            error=((a1-a0)+(b1-b0))/2+10
+        else:
+            # Historical captures only have the coarse Live time.
+            elapsed=(live[b[0]][0]-live[a[0]][0])/1e6
+            error=0
+        if min(cpu,queue)<0 or elapsed<=0 or cpu>elapsed+error:return result
         result["task_samples"]=len(sched)
-        result["task_elapsed_ms"]=round((live[b[0]][0]-live[a[0]][0])/1e6,3)
-        result["task_cpu_ms"]=round((b[1]-a[1])/1e6,3)
-        result["task_runqueue_ms"]=round((b[2]-a[2])/1e6,3)
+        result["task_elapsed_ms"]=round(elapsed,3)
+        if error:result["task_elapsed_error_ms"]=round(error,3)
+        result["task_cpu_ms"]=round(cpu,3)
+        result["task_runqueue_ms"]=round(queue,3)
     return result
 
 

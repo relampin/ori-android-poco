@@ -28,7 +28,7 @@ def guard(status,pid):
         raise ValueError("Temperature is high or unknown")
 
 
-def state(log,pid,tid,unit,first,initial_keys,count):
+def state(log,pid,tid,unit,first,initial_keys,count,*,resumed=False):
     # Read-only checks before every action. Stop on user input, another
     # scene, inactive variant, a black sample or a change of presenter.
     played=[]
@@ -37,7 +37,12 @@ def state(log,pid,tid,unit,first,initial_keys,count):
         if msg.startswith("LogicCancel "):raise ValueError("Variant cancelled")
         m=re.fullmatch(r"Play(Start|Active) frame=(\d+) unit=(\d+)",msg)
         if m:
-            if (not played and m[1]!="Start"):raise ValueError("Play start not observed")
+            if resumed:
+                if unit!=2471 or worker!=tid or int(m[3])!=unit or m[1]!="Active":
+                    raise ValueError("Unexpected resumed session")
+                if int(m[2])<first:continue
+            elif not played and m[1]!="Start":
+                raise ValueError("Play start not observed")
             if (worker!=tid or int(m[3])!=unit or
                 (played and (m[1]!="Active" or int(m[2])!=played[-1]+120))):
                 raise ValueError("Incomplete play log")
@@ -67,7 +72,7 @@ def idle_keys(display):
     return baseline
 
 
-def play_keys(log,pid,tid,unit,first):
+def play_keys(log,pid,tid,unit,first,*,resumed=False):
     samples=[]
     for _,msg in rows(log,pid,"OriNative"):
         m=re.fullmatch(r"Live (\d+) \d+ \d+ (-?\d+) (\d+) (\d+) (\d+)",msg)
@@ -77,7 +82,7 @@ def play_keys(log,pid,tid,unit,first):
             or len({s[2:4] for s in tail})!=1 or not tail[0][0]<tail[1][0]<tail[2][0]):
         raise ValueError("Wait for three stable live samples after PlayStart")
     keys=tail[-1][3]
-    _,played=state(log,pid,tid,unit,first,keys,0)
+    _,played=state(log,pid,tid,unit,first,keys,0,resumed=resumed)
     if len(played)<2:raise ValueError("Wait for PlayActive")
     return keys
 
@@ -117,17 +122,42 @@ def steady_start(log,pid):
     return tid,first
 
 
-def steady_measure(prefix,pid):
+def resumed_steady_start(saved,log,pid):
+    """Validate the original start separately from a new, continuous measurement."""
+    tid,origin=steady_start(saved,pid)
+    frames=[]
+    for t,line in rows(log,pid,"OriJobs"):
+        if line.startswith(("Logic","MainWindow","PlayStart")):
+            raise ValueError("Unexpected benchmark or session restart")
+        m=re.fullmatch(r"PlayActive frame=(\d+) unit=2471",line)
+        if m:
+            if t!=tid:raise ValueError("Presenter changed")
+            frames.append(int(m[1]))
+    if len(frames)<4 or frames[-4]<=origin or (frames[-4]-origin)%120:
+        raise ValueError("Missing steady play confirmations")
+    if any(rows(log,pid,"OriPerf")) or any(m.startswith(("GuestSurface ","CopyTrial exit"))
+                                           for _,m in rows(log,pid,"OriNative")):
+        raise ValueError("Unexpected restart or profiling")
+    if any(m.startswith(("PresentProbe ","ActorMesh ")) or "inspect=1" in m
+           for _,m in rows(log,pid,"OriTextures")):
+        raise ValueError("Profiling active")
+    first=frames[-4]
+    play_keys(log,pid,tid,2471,first,resumed=True)
+    return tid,first
+
+
+def steady_measure(prefix,pid,launch_log=None):
     if pid<=0:raise ValueError("Invalid PID")
     phone,info=device()
     if (info["model"]!="2311DRK48I" or phone("shell",f"pidof {PACKAGE} || true")!=str(pid)
             or phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()!="versionName=0.20.47"):
         raise ValueError("Expected the current POCO 0.20.47 process")
     log=phone("shell",f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I OriPerf:I OriTextures:I")
-    tid,first=steady_start(log,pid)
-    data,_=next_record(prefix)
-    with data.with_suffix(".log").open("x",encoding="utf8") as f:f.write(log)
-    return run_route(prefix,phone,info,pid,tid,2471,first,None)
+    if launch_log is None:
+        tid,first=steady_start(log,pid)
+    else:
+        tid,first=resumed_steady_start(Path(launch_log).read_text(encoding="utf8"),log,pid)
+    return run_route(prefix,phone,info,pid,tid,2471,first,None,log,resumed=launch_log is not None)
 
 
 def measure(prefix,play_pid=None):
@@ -152,7 +182,7 @@ def measure(prefix,play_pid=None):
     return run_route(prefix,phone,info,pid,tid,unit,first,None if play_pid is not None else keys)
 
 
-def run_route(prefix,phone,info,pid,tid,unit,first,keys):
+def run_route(prefix,phone,info,pid,tid,unit,first,keys,launch=None,*,resumed=False):
     standalone=keys is None
     if info["model"]!="2311DRK48I" or phone("shell","wm size")!="Physical size: 1220x2712":
         raise ValueError("Unexpected screen")
@@ -166,15 +196,17 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
     def history():
         return phone("shell",f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I | "
                    "grep -E 'PlayStart |PlayActive |LogicCancel |Live |Surface 0 nonblack=0 '")
-    if standalone:keys=play_keys(history(),pid,tid,unit,first)
+    if standalone:keys=play_keys(history(),pid,tid,unit,first,resumed=resumed)
     def check(n):
         log=history()
-        event=state(log,pid,tid,unit,first,keys,n)
+        event=state(log,pid,tid,unit,first,keys,n,resumed=resumed)
         status()
         return event
     check(0)
     stop=Event()
     data,summary=next_record(prefix)
+    if launch is not None:
+        with data.with_suffix(".log").open("x",encoding="utf8") as f:f.write(launch)
     with ThreadPoolExecutor(max_workers=1) as pool:
         running=pool.submit(collect,serial,pid,tid,data,105,stop=stop)
         try:
@@ -217,7 +249,7 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
     for gap in gaps:
         gap["elapsed_ms"]=round((gap["end_ns"]-pairs[0][0])/1e6,3)
     result.update(unit=unit,activation=activation,above_200_ms=len(gaps),
-                  display_gaps=gaps,standalone=standalone)
+                  display_gaps=gaps,standalone=standalone,resumed=resumed)
     with summary.open("x",encoding="utf8") as f:json.dump(result,f,indent=2)
     print(summary)
     print(json.dumps(result))
@@ -229,6 +261,8 @@ if __name__=="__main__":
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--play-pid",type=int,help="Validate the active play phase independently of idle FPS")
     modes.add_argument("--steady-pid",type=int,help="Measure an existing 0.20.47 launcher session (426 and 610)")
+    parser.add_argument("--launch-log",type=Path,help="Original verified launcher log for the same PID after logcat rotation")
     args=parser.parse_args()
-    if args.steady_pid is not None:steady_measure(args.prefix,args.steady_pid)
+    if args.launch_log and args.steady_pid is None:parser.error("--launch-log requires --steady-pid")
+    if args.steady_pid is not None:steady_measure(args.prefix,args.steady_pid,args.launch_log)
     else:measure(args.prefix,args.play_pid)

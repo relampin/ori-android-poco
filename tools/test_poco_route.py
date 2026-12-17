@@ -64,6 +64,27 @@ class RouteChecks(unittest.TestCase):
                       "OriTextures : PresentTiming frame=7320 inspect=1","OriJobs : PlayStart frame=7200 unit=2471"):
             with self.assertRaises(ValueError):steady_start(text+"\n"+host+extra,100)
 
+    def test_steady_log_rotation(self):
+        from poco_route import resumed_steady_start,state
+        base="12-17 10:30:00.000 25796 6538 I "
+        def lines(items):return "\n".join(base+s for s in items)
+        def live(frame):return f"OriNative: Live {frame} 1 1 299 100 5 576"
+        saved=lines(["OriNative: GuestSurface request=1280x720","OriNative: CopyTrial supported=1 run=2",
+                     "OriJobs : PlayStart frame=7080 unit=2471","OriJobs : PlayActive frame=7200 unit=2471",
+                     live(7110),live(7180),live(7230)])
+        recent=[f"OriJobs : PlayActive frame={f} unit=2471" for f in range(117600,118081,120)]
+        recent.extend(live(f) for f in (118030,118070,118100))
+        log=lines(recent)
+        self.assertEqual(resumed_steady_start(saved,log,25796),(6538,117720))
+        with self.assertRaises(ValueError):state(log,25796,6538,2471,117720,5,0)
+        for bad in (log.replace("117960","117840"),log.replace("2471","2470"),log.replace("6538","6537"),
+                    log.replace("118070 1 1 299","118070 1 1 8"),lines(recent[2:]),
+                    lines(recent+["OriJobs : LogicCancel frame=118101 unit=2471"]),
+                    lines(recent+["OriPerf : WorkerTimer enabled=1"]),
+                    lines(recent+["OriNative: GuestSurface request=1280x720"])):
+            with self.assertRaises(ValueError):resumed_steady_start(saved,bad,25796)
+        with self.assertRaises(ValueError):resumed_steady_start(saved.replace("1280","1920"),log,25796)
+
     def test_synthetic_route(self):
         for keys in (4,8):
             with self.subTest(keys=keys):self.simulate(keys)

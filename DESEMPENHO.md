@@ -2,6 +2,75 @@
 
 ## Prioridade atual em 720p
 
+**A 0.20.47 reduziu o custo de CPU da lógica de 47,30 para 44,81 ms por quadro no Pântano Tinteiro.** Com Ori parado, a média limpa passou de 16,54 para 17,23 FPS. Nos dois percursos com a rotina 330 experimental, o Poco registrou 15,94 e 15,39 FPS. Após mais de duas horas com o jogo aberto, a configuração normal marcou 13,61 FPS. A meta de 30 FPS exige 33,33 ms por quadro. A tarefa principal sozinha ainda ultrapassa esse orçamento em 11,48 ms.
+
+### 0.20.47 · Rotina 330 com a 426 e a 610 ativas
+
+Código [9721af1](https://github.com/relampin/ori-android-poco/commit/9721af17fc8b83abed1c6392f7e652a3985356af), APK ARM64 110, SHA-256 `3a698b29404790bbd967901c2fd70b0d9d97ace318d504716083e9c7bfd16a2a`. A instalação por atualização preservou a partida. A assinatura e a biblioteca DXVK coincidem com a 0.20.46, incluindo a correção de `geometryStreams`.
+
+Ao abrir pelo ícone no POCO X6 Pro em 720p, o modo `logicsteady` ativa a 426 com seu chamador na tarefa 0 e a preparação da 610 na tarefa 11. A ativação exige suporte a RCpc, aquecimento na cena 299, uma amostra de imagem com cor e continuidade na apresentação. A troca de cena ou a perda dessas condições interrompe as otimizações. A nova 330 fica restrita aos ensaios explícitos.
+
+A [variante da 330](tools/mobile_main.py) abrange a função inteira. O gerador restaura a ordem de quatro pares de instruções e confere as 2.230 instruções e as referências externas. A única diferença permitida são 151 leituras de aquisição com LDAPR em lugar de LDAR. Os testes locais verificaram a cópia da 330 em 1.152 casos e a 426 em 1.920. A emulação desses trechos não cobre todas as chamadas nem a sincronização entre tarefas no jogo.
+
+#### Comparação em repouso sem temporizadores por tarefa
+
+A primeira coleta parou no aquecimento, no quadro 6.207. O processo continuou vivo. O coletor retomou a leitura antes da comparação, com superfície de 1280 × 720 e RCpc ativo desde o quadro 7.001. As 12 janelas de 120 quadros, de 7.200 a 8.640, tiveram contador de entradas fixo em 9. A 426 e a 610 ficaram ligadas em todas. Apenas as seis janelas centrais ativaram a nova 330.
+
+| Cena 299 | Intervalos | Duração | FPS | Quadro médio | P95 | 1% low | Máximo |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 426 + 610, controles reunidos | 600 | 36,29 s | 16,536 | 60,476 ms | 66,455 ms | 12,237 | 107,892 ms |
+| 426 + 610 + 330 | 628 | 36,44 s | 17,232 | 58,031 ms | 66,416 ms | 14,502 | 83,032 ms |
+
+Os controles antes e depois marcaram 16,458 e 16,633 FPS. A média da variante superou a referência em 4,21%. O tempo médio caiu 2,445 ms e o P95 mudou menos de 0,04 ms. A bateria ficou entre 39,8 e 39,9 °C e o estado térmico em 0. Nas janelas com amostras constantes de 2,10 GHz na política 7, a CPU do executor caiu 2,36 ms. A frequência amostrada não identifica em qual núcleo o executor rodou durante todo o quadro.
+
+#### Movimento no mesmo APK
+
+| Configuração | Intervalos | Duração | FPS | Quadro médio | P95 | 1% low | Máximo | Acima de 200 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 426 + 610 + 330, primeira posição | 1.032 | 64,76 s | 15,936 | 62,751 ms | 66,650 ms | 7,893 | 248,969 ms | 1 |
+| 426 + 610 + 330, segunda posição | 997 | 64,78 s | 15,392 | 64,971 ms | 74,717 ms | 9,715 | 116,173 ms | 0 |
+| 426 + 610, pelo ícone, sessão longa | 880 | 64,68 s | 13,606 | 73,496 ms | 74,795 ms | 1,801 | 2.158,360 ms | 4 |
+
+Cada rodada incluiu 16 comandos em quatro ciclos de salto, direita, salto e esquerda. Nas duas com a 330 experimental, o contador passou de 9 a 25 na primeira e de 47 a 63 na segunda. As entradas manuais entre as rodadas deslocaram Ori. Os 2.029 intervalos das duas posições somaram 129,535 s, com 15,664 FPS e 63,842 ms em média. Nenhum coube em 33,33 ms. A mediana da política 7 foi de 1,90 GHz nas duas rodadas, com bateria de 39,9 a 40,4 °C e estado térmico 0. A referência histórica de 16,369 FPS e 61,091 ms na 0.20.46 tinha mediana de 2,10 GHz. Essa comparação entre sessões não isola o efeito da 330.
+
+No primeiro percurso, o pico apareceu 9,145 s após o início. O intervalo entre quadros prontos chegou a 251,299 ms, com 10,137 ms do segundo até a exibição. A espera já existia antes da apresentação final. Esses sinais não separam CPU e GPU. O 0,1% low exige pelo menos 5.000 intervalos pelo critério do coletor.
+
+#### Abertura normal e sessão prolongada
+
+A primeira abertura pelo ícone alcançou o quadro 4.416 do menu antes do desligamento do PC. Na nova abertura, a unidade 2471 entrou no quadro 7.080 e confirmou 426 e 610 na cena 299 no 7.200. A coleta do primeiro percurso foi interrompida depois de um comando. O jogo permaneceu aberto no Poco durante outra reinicialização do PC. O log original confirmou a resolução e a identidade do apresentador. A retomada verificou quatro confirmações consecutivas, três leituras estáveis e o mesmo processo. Não há registro contínuo das duas horas de intervalo.
+
+O percurso novo começou no quadro 119.786 e terminou no 120.667. O contador passou de 5 a 21 e a ativação foi confirmada até o quadro 120.720. A bateria marcou 43,5 a 43,6 °C, o estado térmico foi 0 e todas as leituras da política 7 indicaram 1,80 GHz. O RSS máximo observado foi 2.394 MiB. A temperatura, a frequência e a posição no cenário diferiram das outras rodadas. **A diferença entre 13,61 e 15,94 FPS não mede o ganho da 330.** O teste controlado disponível é o de repouso.
+
+Das quatro pausas acima de 200 ms, as maiores duraram 2,158 e 1,594 s. Os intervalos entre sinais de quadro pronto foram 2,164 e 1,601 s. Nos 120 quadros encerrados no 120.480, o tempo de CPU do executor fora de `Present` passou de 8,026 s na janela anterior para 11,302 s, aumento de 3,276 s. O tempo total em `Present` foi de 200 ms nessa janela. A próxima investigação deve localizar as funções que consumiram CPU nesses quadros, separando lógica, preparação do desenho e demais tarefas. O diagnóstico em repouso não reproduziu essas pausas.
+
+As leituras de `schedstat` desta rodada apontaram mais CPU que o tempo estimado pelas linhas periódicas `Live`. A coleta usou relógios desalinhados. Descartamos essa estimativa auxiliar. O [coletor](tools/poco_frames.py) agora registra o relógio do aparelho antes e depois da leitura e rejeita dados incompatíveis. O cálculo independente pelos intervalos de apresentação confirmou os mesmos 13,606 FPS.
+
+#### Diagnóstico de CPU na mesma versão
+
+Na execução separada de `logicmaincost`, os quadros 6.840 a 8.280 tiveram quatro entradas constantes, temperatura de bateria de 41,1 a 41,3 °C e estado térmico 0. A posição de Ori mudou entre as sessões. A comparação abaixo usa apenas os tempos de CPU da execução instrumentada.
+
+| Tarefa | 426 + 610 | 426 + 610 + 330 | Economia por quadro |
+|---|---:|---:|---:|
+| Lógica principal, tarefa 0 | 47,304 ms | 44,814 ms | 2,490 ms |
+| Preparação do desenho, tarefa 11 | 17,277 ms | 17,306 ms | −0,030 ms |
+| Total da thread do executor | 64,883 ms | 62,430 ms | 2,453 ms |
+
+A lógica consumiu 47,310 ms antes e 47,298 ms depois do trecho de teste. A economia média de 5,26% na tarefa 0 foi de 5,40% ao restringir a comparação às janelas com leituras constantes de 1,90 GHz na política 7. Não houve quadros do executor de 130 ms ou mais nas 12 janelas. A preparação do desenho continua dividindo a thread do executor com a lógica.
+
+#### Pausa ao entrar na cena 299
+
+Antes do ensaio, nos quadros 5.487 a 6.687, o executor registrou 12 pausas acima de 200 ms. Todas coincidiram com faltas maiores de página. O quadro 5.636 demorou 2,369 s, com 1,978 s de CPU e 8.413 faltas maiores. O quadro 5.637 demorou 11,659 s, com 122 ms de CPU e 131 faltas maiores. O contador permaneceu em 5.636 durante três leituras.
+
+Na janela de 120 quadros encerrada no 5.640, [Present](android/dx_guest.cpp) acumulou cerca de 11,544 s e consumiu 13,92 ms de CPU do executor. A janela com mais tempo acumulado na chamada durante a entrada na cena também chegou a 10,425 s na execução limpa da 0.20.47 e a 10,713 s na 0.20.46. Na abertura pelo ícone da 0.20.47, a janela encerrada no quadro 5.760 acumulou 11,604 s. As médias por janela não identificam a chamada individual, o recurso ou a duração da GPU. A 330 experimental ainda estava desligada nessa fase. Convém medir as esperas de apresentação por quadro durante a transição antes de alterar o DXVK.
+
+#### Como repetir na 0.20.47
+
+1. Com o jogo fechado, executar `python tools/poco_split_run.py logicmainplay`. Abrir o save Normal a 0% no Pântano Tinteiro e deixar os controles livres. Conferir `conditions.json` e o registro `PlayActive` da unidade 2470 depois das 12 janelas.
+2. Conferir a posição de Ori e aguardar três leituras estáveis. Executar `python tools/poco_route.py PREFIXO --play-pid PID` com o prefixo e o processo exibidos na primeira etapa. Os toques dependem da tela original de 2712 × 1220 e dos controles na posição padrão.
+3. Em sessão separada, executar `python tools/poco_split_run.py logicmaincost` e repetir a abertura do save para medir CPU por tarefa. Excluir os FPS desta sessão da comparação limpa.
+4. Para o controle em movimento, abrir pelo ícone, carregar a mesma partida e confirmar `PlayActive` com unidade 2471. Usar `python tools/poco_route.py PREFIXO --steady-pid PID` com um prefixo de saída próprio. O [coletor](tools/poco_route.py) verifica resolução, processo, atividade das rotinas e ausência de temporizadores antes do percurso.
+5. Se o registro inicial já saiu do log do Android, a opção `--launch-log ARQUIVO.log` aceita uma captura da abertura original do mesmo processo. A nova rodada só começa após verificar a identidade e as confirmações recentes. Não juntar uma captura incompleta com outra rodada.
+
 **A 0.20.46 registrou 16,37 FPS em movimento com as rotinas 426 e 610 ativas.** O tempo médio entre exibições ficou em 61,09 ms. Para sustentar 30 FPS, cada quadro precisa caber em 33,33 ms. Todos os intervalos medidos excederam esse limite.
 
 ### 0.20.46 · Dois percursos no Pântano Tinteiro em 17/12
