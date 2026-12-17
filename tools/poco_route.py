@@ -98,7 +98,7 @@ def next_record(prefix):
 
 
 def steady_start(log,pid):
-    """Verify an uninstrumented 0.20.47/48/49 launcher session with 426 and 610 only."""
+    """Verify an uninstrumented 0.20.47/48/49/50 launcher session with 426 and 610 only."""
     jobs=list(rows(log,pid,"OriJobs"))
     starts=[(t,m) for t,m in jobs if m.startswith("PlayStart ")]
     if len(starts)!=1 or any(m.startswith(("Logic","MainWindow")) for _,m in jobs):
@@ -150,8 +150,8 @@ def steady_measure(prefix,pid,launch_log=None):
     if pid<=0:raise ValueError("Invalid PID")
     phone,info=device()
     if (info["model"]!="2311DRK48I" or phone("shell",f"pidof {PACKAGE} || true")!=str(pid)
-            or phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip() not in ("versionName=0.20.47","versionName=0.20.48","versionName=0.20.49")):
-        raise ValueError("Expected the current POCO 0.20.47/48/49 process")
+            or phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip() not in ("versionName=0.20.47","versionName=0.20.48","versionName=0.20.49","versionName=0.20.50")):
+        raise ValueError("Expected the current POCO 0.20.47/48/49/50 process")
     log=phone("shell",f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I OriPerf:I OriTextures:I")
     if launch_log is None:
         tid,first=steady_start(log,pid)
@@ -260,7 +260,7 @@ if __name__=="__main__":
     parser.add_argument("prefix",help="Evidence prefix for a combined experiment or launcher session")
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--play-pid",type=int,help="Validate the active play phase independently of idle FPS")
-    modes.add_argument("--steady-pid",type=int,help="Measure an existing 0.20.47/48/49 launcher session (426 and 610)")
+    modes.add_argument("--steady-pid",type=int,help="Measure an existing 0.20.47/48/49/50 launcher session (426 and 610)")
     parser.add_argument("--launch-log",type=Path,help="Original verified launcher log for the same PID after logcat rotation")
     args=parser.parse_args()
     if args.launch_log and args.steady_pid is None:parser.error("--launch-log requires --steady-pid")

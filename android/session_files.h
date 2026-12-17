@@ -78,14 +78,14 @@ static void session_open(CPU *c,const char *path){
     unsigned how=AN(4),share=A2&7,write=!!(A1&0x50000006u),read=!!(A1&0x90000001u);
     SessionFile *entry=session_find(path);
     unsigned existing=entry!=NULL;
-    if(how<1 || how>5 || (AN(5)&0x44000000u)){state.last_error=87;RET(UINT64_MAX);return;}
-    if(!existing && (how==3 || how==5)){state.last_error=2;RET(UINT64_MAX);return;}
-    if(existing && how==1){state.last_error=80;RET(UINT64_MAX);return;}
+    if(how<1 || how>5 || (AN(5)&0x44000000u)){guest_local.last_error=87;RET(UINT64_MAX);return;}
+    if(!existing && (how==3 || how==5)){guest_local.last_error=2;RET(UINT64_MAX);return;}
+    if(existing && how==1){guest_local.last_error=80;RET(UINT64_MAX);return;}
     if((!write && (!existing || how==2 || how==5)) || (existing && write && (entry->attributes&1))){
-        state.last_error=5;RET(UINT64_MAX);return;
+        guest_local.last_error=5;RET(UINT64_MAX);return;
     }
     if(!entry)entry=session_free();
-    if(!entry){state.last_error=112;RET(UINT64_MAX);return;}
+    if(!entry){guest_local.last_error=112;RET(UINT64_MAX);return;}
     ConfigFile *slot=NULL;
     for(unsigned i=0;i<FILE_LIMIT;i++){
         ConfigFile *f=handles+i;
@@ -93,10 +93,10 @@ static void session_open(CPU *c,const char *path){
         if(f->session!=entry)continue;
         if((write && !(f->sharing&2)) || (read && !(f->sharing&1)) ||
            (f->writable && !(share&2)) || (f->reading && !(share&1))){
-            state.last_error=32; RET(UINT64_MAX);return;
+            guest_local.last_error=32; RET(UINT64_MAX);return;
         }
     }
-    if(!slot){state.last_error=4;RET(UINT64_MAX);return;}
+    if(!slot){guest_local.last_error=4;RET(UINT64_MAX);return;}
     if(!existing || how==2 || how==5)session_edit(entry);
     if(!existing){
         memcpy(entry->name,path,260);
@@ -104,38 +104,38 @@ static void session_open(CPU *c,const char *path){
     }
     if(!existing || how==2 || how==5)entry->size=0;
     *slot=(ConfigFile){0,0,entry->data,entry->size,NULL,write,read,share,entry};
-    state.last_error=existing && (how==2 || how==4)?183:0;
+    guest_local.last_error=existing && (how==2 || how==4)?183:0;
     RET(bind_file(slot));
 }
 static ConfigFile *opened(uint64_t h);
 K(SetEndOfFile){
     ConfigFile *f=opened(A0);
-    if(!f || !f->writable || !f->session){state.last_error=f?5:6;RET(0);return;}
-    if(f->pos>TEMP_BYTES){session_reject_replace(f->session);state.last_error=112;RET(0);return;}
+    if(!f || !f->writable || !f->session){guest_local.last_error=f?5:6;RET(0);return;}
+    if(f->pos>TEMP_BYTES){session_reject_replace(f->session);guest_local.last_error=112;RET(0);return;}
     session_edit(f->session);
     if(f->pos>f->size)memset(f->session->data+f->size,0,f->pos-f->size);
     f->session->size=f->size=f->pos;RET(1);
 }
 K(SetFileAttributesW){
     SessionFile *f=session_lookup(A0,1);
-    if(!f){state.last_error=2;RET(0);return;}
+    if(!f){guest_local.last_error=2;RET(0);return;}
     f->attributes=0x20|(A1&7);profile_changed(c);
 }
 static void transfer_session(CPU *c,int move){
     char name[260]={0};
     SessionFile *from=session_lookup(A0,1);
-    if(!from){state.last_error=2;RET(0);return;}
-    if(!session_path(A1,1,name) || (move && (A2&~11u))){state.last_error=5;RET(0);return;}
+    if(!from){guest_local.last_error=2;RET(0);return;}
+    if(!session_path(A1,1,name) || (move && (A2&~11u))){guest_local.last_error=5;RET(0);return;}
     SessionFile *to=session_find(name);
-    if(to && (move?!(A2&1):!!A2)){state.last_error=move?183:80;RET(0);return;}
-    if(to==from || (to && (to->attributes&1))){state.last_error=5;RET(0);return;}
-    if((to && session_busy(to)) || session_busy(from)){state.last_error=32;RET(0);return;}
+    if(to && (move?!(A2&1):!!A2)){guest_local.last_error=move?183:80;RET(0);return;}
+    if(to==from || (to && (to->attributes&1))){guest_local.last_error=5;RET(0);return;}
+    if((to && session_busy(to)) || session_busy(from)){guest_local.last_error=32;RET(0);return;}
     if(move){
         if(to)to->name[0]=0;
         memcpy(from->name,name,260);
     }else{
         if(!to)to=session_free();
-        if(!to){state.last_error=112;RET(0);return;}
+        if(!to){guest_local.last_error=112;RET(0);return;}
         memcpy(to->name,name,260);
         to->size=from->size;
         to->attributes=from->attributes;

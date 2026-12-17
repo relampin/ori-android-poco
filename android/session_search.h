@@ -60,15 +60,15 @@ static int search_one(SessionSearch *s,uint64_t output){
     return 0;
 }
 static void first_file(CPU *c,uint64_t name,uint64_t output){
-    if(!name || !output){state.last_error=87;RET(UINT64_MAX);return;}
+    if(!name || !output){guest_local.last_error=87;RET(UINT64_MAX);return;}
     unsigned index=0;
     while(index<SEARCH_SLOTS && searches[index].active)index++;
-    if(index==SEARCH_SLOTS){state.last_error=4;RET(UINT64_MAX);return;}
+    if(index==SEARCH_SLOTS){guest_local.last_error=4;RET(UINT64_MAX);return;}
     SessionSearch *s=searches+index;
     s->split=s->index=0;
     for(unsigned i=0;;i++){
         unsigned ch=rd16(name+2*i);
-        if(i>=260 || ch>126 || (ch && ch<32)){state.last_error=123;RET(UINT64_MAX);return;}
+        if(i>=260 || ch>126 || (ch && ch<32)){guest_local.last_error=123;RET(UINT64_MAX);return;}
         if(ch=='/')ch='\\';
         if(ch=='\\')s->split=i+1;
         if(ch>='A' && ch<='Z')ch+=32;
@@ -76,22 +76,22 @@ static void first_file(CPU *c,uint64_t name,uint64_t output){
         if(!ch)break;
     }
     if(!s->split || !search_one(s,output)){
-        state.last_error=match_path(name,"c:\\games\\oriwotw_data\\unitysubsystems\\*",1)?3:2;
+        guest_local.last_error=match_path(name,"c:\\games\\oriwotw_data\\unitysubsystems\\*",1)?3:2;
         RET(UINT64_MAX);return;
     }
     s->active=1;RET(SEARCH_BASE+index);
 }
 K(FindFirstFileExW){
-    if(A1>1 || A3){state.last_error=87;RET(UINT64_MAX);return;}
+    if(A1>1 || A3){guest_local.last_error=87;RET(UINT64_MAX);return;}
     first_file(c,A0,A2);
 }
 K(FindFirstFileW){first_file(c,A0,A1);}
 K(FindNextFileW){
-    if(!A1 || A0-SEARCH_BASE>=SEARCH_SLOTS || !searches[A0-SEARCH_BASE].active){state.last_error=6;RET(0);return;}
-    if(!search_one(searches+(A0-SEARCH_BASE),A1)){state.last_error=18;RET(0);return;}
+    if(!A1 || A0-SEARCH_BASE>=SEARCH_SLOTS || !searches[A0-SEARCH_BASE].active){guest_local.last_error=6;RET(0);return;}
+    if(!search_one(searches+(A0-SEARCH_BASE),A1)){guest_local.last_error=18;RET(0);return;}
     RET(1);
 }
 K(FindClose){
-    if(A0-SEARCH_BASE>=SEARCH_SLOTS || !searches[A0-SEARCH_BASE].active){state.last_error=6;RET(0);return;}
+    if(A0-SEARCH_BASE>=SEARCH_SLOTS || !searches[A0-SEARCH_BASE].active){guest_local.last_error=6;RET(0);return;}
     searches[A0-SEARCH_BASE].active=0;RET(1);
 }

@@ -29,6 +29,22 @@ class LaunchTests(unittest.TestCase):
                     self.assertEqual("presentbench" in args,mode=="compare")
                     self.assertEqual("reusepresent" in args,mode!="compare")
 
+    def test_stream_hints_require_v50(self):
+        from poco_split_run import check_context
+        for release,mode in ((49,"logicrenderplay"),(50,"logicwideplay"),(50,"logicrenderplay")):
+            phone=Mock(side_effect=["showing=false",f"versionName=0.20.{release}","","Status: ok","2345"])
+            def launch():poco_reuse.start(mode,connected=(phone,{"model":"2311DRK48I"}),stream_hints=True)
+            if release==49 or "wide" in mode:
+                with self.assertRaises(SystemExit):launch()
+                self.assertEqual(phone.call_count,3)
+            else:
+                launch()
+                self.assertIn("streamhints",phone.call_args_list[3].args)
+        log="12-17 15:00:01.100 111 222 I OriNative: GuestLocal direct=1 stream=1 ready=1 timing=0\n"
+        check_context(log,111,222,False,True)
+        for bad in ("",log+log,log.replace("ready=1","ready=0"),log.replace("222","333")):
+            with self.assertRaises(ValueError):check_context(bad,111,222,False,True)
+
     def test_049_render_modes(self):
         for mode in ("logicrender","logicrenderplay","logicrendercost","logiclanes","logiclanescost"):
             with self.assertRaises(SystemExit):

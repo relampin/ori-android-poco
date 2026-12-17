@@ -210,6 +210,65 @@ static uint64_t diagnostic_ns(clockid_t clock){
     if(clock_gettime(clock,&t))return 0;
     return (uint64_t)t.tv_sec*1000000000u+t.tv_nsec;
 }
+#ifdef ORI_LOGIC_TRIAL
+#include "stream_hints.h"
+unsigned ori_track_io;
+static unsigned stream_started;
+static struct {
+    uint64_t bytes,read_ns,present_ns;
+    unsigned calls,invalid;
+} io;
+uint64_t ori_stage_start(void){return diagnostic_ns(CLOCK_MONOTONIC);}
+static uint64_t stage_elapsed(uint64_t start){
+    uint64_t now=ori_stage_start();
+    if(!start || now<start){io.invalid=1;return 0;}
+    return now-start;
+}
+void ori_read_end(uint64_t start,uintptr_t next,unsigned left,unsigned copied){
+    if(ori_track_io){
+        io.read_ns+=stage_elapsed(start);
+        io.bytes+=copied;
+        io.calls++;
+    }
+    if(hint_page && copied>=16384 && left>=65536)offer_hint(next,left);
+}
+void ori_present_end(uint64_t start){io.present_ns+=stage_elapsed(start);}
+static void stream_report(unsigned frame,int level,int meter){
+    static int scene=-2;
+    static unsigned sent;
+    static uint64_t last;
+    if(!stream_started){
+        stream_started=1;
+        ori_track_io=meter;
+        const char *enable=getenv("ORI_STREAM_HINTS");
+        int request=enable && !strcmp(enable,"1");
+        int ok=request && start_hints();
+        __android_log_print(ANDROID_LOG_INFO,"OriNative",
+            "GuestLocal direct=1 stream=%d ready=%d timing=%d",request,ok,meter);
+        scene=-2;
+        sent=last=0;
+    }
+    int change=level!=scene;
+    if(meter){
+        uint64_t now=ori_stage_start();
+        if(change || (last && now>=last && now-last>=100000000u) || io.bytes>=1048576 || io.invalid)
+            __android_log_print(ANDROID_LOG_INFO,"OriNative",
+                "FrameIO frame=%u level=%d changed=%d wallUs=%" PRIu64 " reads=%u bytes=%" PRIu64
+                " readUs=%" PRIu64 " presentUs=%" PRIu64 " invalid=%u",frame,level,change,
+                last && now>=last?(now-last)/1000:0,io.calls,io.bytes,io.read_ns/1000,
+                io.present_ns/1000,io.invalid);
+        last=now;
+        memset(&io,0,sizeof io);
+    }
+    if(hint_page && (change || (frame%120==0 && sent!=enqueued))){
+        __android_log_print(ANDROID_LOG_INFO,"OriNative",
+            "StreamHints frame=%u level=%d queued=%u ok=%u failed=%u dropped=%u",frame,level,
+            enqueued,atomic_load(&hints.success),atomic_load(&hints.failed),dropped);
+        sent=enqueued;
+    }
+    scene=level;
+}
+#endif
 // Diagnostic only. Sample after presentation and before the reporting
 // callbacks. CPU time belongs to the cooperative thread, not to the GPU.
 static void check_slow_frame(unsigned frame,int level){
@@ -217,7 +276,7 @@ static void check_slow_frame(unsigned frame,int level){
     static unsigned previous_frame;
     static struct rusage prev;
     static int prev_ok;
-    if(level!=299){previous_frame=0;prev_ok=0;return;}
+    if(level<0){previous_frame=0;prev_ok=0;return;}
     struct rusage usage;
     int ok=getrusage(RUSAGE_THREAD,&usage)==0;
     uint64_t wall=diagnostic_ns(CLOCK_MONOTONIC);
@@ -276,6 +335,9 @@ void inspect_frame(unsigned number){
         worker_cost_enabled=option && !strcmp(option,"1");
         if(worker_cost_enabled)__android_log_print(ANDROID_LOG_INFO,"OriPerf","WorkerTimer enabled=1");
     }
+#ifdef ORI_LOGIC_TRIAL
+    stream_report(number,level,worker_cost_enabled);
+#endif
     if(worker_cost_enabled){
         check_slow_frame(number,level);
         ori_worker_frame(number,level,color,report_worker_cost);
@@ -348,6 +410,9 @@ JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_closeDisplay(JNIE
 #ifdef ORI_NATIVE_JOBS
     ori_schedule_stop();
 #ifdef ORI_LOGIC_TRIAL
+    stop_hints();
+    ori_track_io=stream_started=0;
+    memset(&io,0,sizeof io);
     ori_logic_reset();
 #endif
 #endif

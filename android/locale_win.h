@@ -17,19 +17,19 @@ K(IsValidLocale) {
 K(GetLocaleInfoW) {
     unsigned locale=normalize_locale(A0), kind=(unsigned)A1&0x3fffffffu;
     int capacity=(int)A3;
-    if(capacity<0 || (!A2 && capacity)) { state.last_error=87; RET(0); return; }
+    if(capacity<0 || (!A2 && capacity)) { guest_local.last_error=87; RET(0); return; }
     for(unsigned i=0;i<sizeof locale_fields/sizeof locale_fields[0];i++) {
         if(locale_fields[i].locale!=locale || locale_fields[i].kind!=kind) continue;
         unsigned n=locale_fields[i].count;
-        if(capacity && (unsigned)capacity<n) { state.last_error=122; RET(0); return; }
+        if(capacity && (unsigned)capacity<n) { guest_local.last_error=122; RET(0); return; }
         if(capacity) memcpy(PTR(A2),locale_text+locale_fields[i].offset,2*n);
         locale_requests++; RET(n); return;
     }
-    state.last_error=1004; RET(0);
+    guest_local.last_error=1004; RET(0);
 }
 K(EnumSystemLocalesW) {
     static const uint16_t names[][9]={u"00000416",u"00000409"};
-    if(!A0 || A1>2) { state.last_error=87; RET(0); return; }
+    if(!A0 || A1>2) { guest_local.last_error=87; RET(0); return; }
     for(unsigned i=0;i<2;i++) {
         CPU nested=*c;
         nested.rsp=(nested.rsp-0x80)&~15ull;

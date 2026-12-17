@@ -311,7 +311,7 @@ static void path_output(CPU *c,const char *path,int wide,uint64_t dest,unsigned 
     unsigned n=0;
     while(path[n]) n++;
     if(count<=n) { RET(n+1); return; }
-    if(!dest) { state.last_error=87; RET(0); return; }
+    if(!dest) { guest_local.last_error=87; RET(0); return; }
     if(wide) for(unsigned i=0;i<=n;i++) wr16(dest+2*i,path[i]);
     else memcpy(PTR(dest),path,n+1);
     RET(n);
@@ -341,18 +341,18 @@ K(SetDllDirectoryW) {
     unsigned n=0;
     for(;n<sizeof temp;n++){
         unsigned ch=rd16(A0+2*n);
-        if(ch<32 && ch){state.last_error=87;RET(0);return;}
-        if(ch>126){state.last_error=3;RET(0);return;}
+        if(ch<32 && ch){guest_local.last_error=87;RET(0);return;}
+        if(ch>126){guest_local.last_error=3;RET(0);return;}
         temp[n]=ch=='/'?'\\':ch;
         if(!ch)break;
     }
-    if(n==sizeof temp){state.last_error=206;RET(0);return;}
+    if(n==sizeof temp){guest_local.last_error=206;RET(0);return;}
     while(n && temp[n-1]=='\\')temp[--n]=0;
     if(!match_path(G(temp),"c:\\games",0) &&
        !match_path(G(temp),"c:\\games\\oriwotw_data",0) &&
        !match_path(G(temp),"c:\\games\\oriwotw_data\\plugins",0) &&
        !match_path(G(temp),"c:\\games\\oriwotw_data\\plugins\\x86_64",0)){
-        state.last_error=3;RET(0);return;
+        guest_local.last_error=3;RET(0);return;
     }
     memcpy(dll_directory,temp,n+1);
     dll_search_mode=2;
@@ -446,20 +446,20 @@ static int directory_exists(uint64_t name,int wide){
 static int session_exists(uint64_t name);
 static void profile_changed(CPU *c){
     profile_dirty=1;
-    if(!profile_commit()){state.last_error=112;RET(0);return;}
+    if(!profile_commit()){guest_local.last_error=112;RET(0);return;}
     RET(1);
 }
 K(CreateDirectoryW) {
     char path[260]={0},clean[260];
-    if(directory_exists(A0,1) || session_exists(A0)) { state.last_error=183; RET(0); return; }
+    if(directory_exists(A0,1) || session_exists(A0)) { guest_local.last_error=183; RET(0); return; }
     int begin=directory_path(A0,1,clean)?profile_path(G(clean),0,path):0;
     if(!begin) {
         if(host_lookup)host_lookup("denied-dir",A0,1);
-        state.last_error=5; RET(0); return;
+        guest_local.last_error=5; RET(0); return;
     }
     path[begin-1]=0;
-    if(!root_path(G(path),0)) { state.last_error=3; RET(0); return; }
-    if(dir_count==24) { state.last_error=8; RET(0); return; }
+    if(!root_path(G(path),0)) { guest_local.last_error=3; RET(0); return; }
+    if(dir_count==24) { guest_local.last_error=8; RET(0); return; }
     path[begin-1]='\\';
     memcpy(dirs[dir_count++],path,sizeof path);
     profile_changed(c);
@@ -509,19 +509,19 @@ static int profile_child(const char *name,const char *parent){
 // Virtual folders only. Never recurse, unlink files or touch host paths.
 K(RemoveDirectoryW){
     char path[260];
-    if(!directory_path(A0,1,path)){state.last_error=3;RET(0);return;}
+    if(!directory_path(A0,1,path)){guest_local.last_error=3;RET(0);return;}
     unsigned index=0;
     while(index<dir_count && !match_path(G(path),dirs[index],0))index++;
     if(index==dir_count){
-        state.last_error=directory_exists(A0,1)?5:session_exists(A0)?267:3;
+        guest_local.last_error=directory_exists(A0,1)?5:session_exists(A0)?267:3;
         RET(0);return;
     }
     for(unsigned i=0;i<dir_count;i++)if(profile_child(dirs[i],path)){
-        state.last_error=145;RET(0);return;
+        guest_local.last_error=145;RET(0);return;
     }
     for(unsigned i=0;i<TEMP_COUNT;i++)
         if(profile_child(temporary[i].name,path) || (editing[i] && profile_child(prior[i].name,path))){
-            state.last_error=145;RET(0);return;
+            guest_local.last_error=145;RET(0);return;
         }
     unsigned dirty=profile_dirty;
     char saved[260];
@@ -539,12 +539,12 @@ K(RemoveDirectoryW){
 K(DeleteFileW) {
     if(!log_path(A0,1)) {
         SessionFile *entry=session_lookup(A0,1);
-        if(!entry){state.last_error=2;RET(0);return;}
-        if(entry->attributes&1){state.last_error=5;RET(0);return;}
-        if(session_busy(entry)){state.last_error=32;RET(0);return;}
+        if(!entry){guest_local.last_error=2;RET(0);return;}
+        if(entry->attributes&1){guest_local.last_error=5;RET(0);return;}
+        if(session_busy(entry)){guest_local.last_error=32;RET(0);return;}
         entry->name[0]=0;profile_changed(c);return;
     }
-    if(!log_live || log_handles) { state.last_error=log_handles?32:2; RET(0); return; }
+    if(!log_live || log_handles) { guest_local.last_error=log_handles?32:2; RET(0); return; }
     log_live=0; log_size=0; RET(1);
 }
 extern void host_lookup(const char*,uint64_t,int) __attribute__((weak));
@@ -603,7 +603,7 @@ static unsigned attributes(CPU *c,uint64_t name,int wide,uint64_t out) {
     } else if(match_path(name,"c:\\games\\unityplayer.dll",wide)) {
         flags=0x21; size=UNITY_FILE_SIZE;
     } else {
-        state.last_error=name?2:87;
+        guest_local.last_error=name?2:87;
         return 0xffffffffu;
     }
     if(out) {
@@ -615,16 +615,16 @@ static unsigned attributes(CPU *c,uint64_t name,int wide,uint64_t out) {
     return flags;
 }
 K(GetFileAttributesExW) {
-    if(A1 || !A2) { state.last_error=87; RET(0); return; }
+    if(A1 || !A2) { guest_local.last_error=87; RET(0); return; }
     RET(attributes(c,A0,1,A2)!=0xffffffffu);
 }
 // This namespace has no generated 8.3 aliases. Existing names are already long.
 K(GetLongPathNameW){
-    if(!A0 || (!A1 && (uint32_t)A2)){state.last_error=87;RET(0);return;}
+    if(!A0 || (!A1 && (uint32_t)A2)){guest_local.last_error=87;RET(0);return;}
     if(attributes(c,A0,1,0)==0xffffffffu){RET(0);return;}
     unsigned n=0;
     while(n<260 && rd16(A0+2*n))n++;
-    if(n==260){state.last_error=206;RET(0);return;}
+    if(n==260){guest_local.last_error=206;RET(0);return;}
     if((uint32_t)A2<=n){RET(n+1);return;}
     memmove(PTR(A1),PTR(A0),2*(n+1));
     RET(n);
@@ -637,12 +637,12 @@ static void open_input(CPU *c,int wide) {
     if(host_lookup) host_lookup("open",A0,wide);
     unsigned free_id=0;
     while(free_id<FILE_LIMIT && file_index[free_id]) free_id++;
-    if(free_id==FILE_LIMIT) {state.last_error=4; RET(UINT64_MAX); return;}
+    if(free_id==FILE_LIMIT) {guest_local.last_error=4; RET(UINT64_MAX); return;}
     if(log_path(A0,wide)) {
         unsigned how=AN(4), existing=log_live;
-        if(how<1 || how>5 || (AN(5)&0x04000000u)) { state.last_error=87; RET(UINT64_MAX); return; }
-        if(!existing && (how==3 || how==5)) { state.last_error=2; RET(UINT64_MAX); return; }
-        if(existing && how==1) { state.last_error=80; RET(UINT64_MAX); return; }
+        if(how<1 || how>5 || (AN(5)&0x04000000u)) { guest_local.last_error=87; RET(UINT64_MAX); return; }
+        if(!existing && (how==3 || how==5)) { guest_local.last_error=2; RET(UINT64_MAX); return; }
+        if(existing && how==1) { guest_local.last_error=80; RET(UINT64_MAX); return; }
         unsigned writing=!!(A1&0x50000006u),reading=!!(A1&0x90000001u);
         unsigned share=(unsigned)A2&7;
         // stdout and stderr open the same log with separate file pointers.
@@ -652,23 +652,23 @@ static void open_input(CPU *c,int wide) {
             if(!other->live || other->data!=engine_log) continue;
             if((writing && !(other->sharing&2)) || (reading && !(other->sharing&1)) ||
                (other->writable && !(share&2)) || (other->reading && !(share&1))) {
-                state.last_error=32; RET(UINT64_MAX);return;
+                guest_local.last_error=32; RET(UINT64_MAX);return;
             }
         }
-        if(how==5 && !writing) { state.last_error=5; RET(UINT64_MAX); return; }
+        if(how==5 && !writing) { guest_local.last_error=5; RET(UINT64_MAX); return; }
         for(unsigned i=0;i<FILE_LIMIT;i++) if(!handles[i].live) {
             if(!existing || how==2 || how==5) log_size=0;
             log_live=1; log_handles++;
             handles[i]=(ConfigFile){0,0,engine_log,log_size,NULL,writing,reading,share};
-            state.last_error=existing && (how==2 || how==4)?183:0;
+            guest_local.last_error=existing && (how==2 || how==4)?183:0;
             RET(bind_file(&handles[i])); return;
         }
-        state.last_error=4; RET(UINT64_MAX); return;
+        guest_local.last_error=4; RET(UINT64_MAX); return;
     }
     char pending[260]={0};
     if(session_path(A0,wide,pending)){
         session_open(c,pending);
-        if(host_lookup && c->rax==UINT64_MAX && state.last_error==5)host_lookup("denied-file",A0,wide);
+        if(host_lookup && c->rax==UINT64_MAX && guest_local.last_error==5)host_lookup("denied-file",A0,wide);
         return;
     }
     int settings=settings_path(A0,wide);
@@ -676,14 +676,14 @@ static void open_input(CPU *c,int wide) {
         boot_stop(BAD_STATE,"globalgamemanagers input required",c->fn,SETTINGS_SIZE);
     ScenePart part={0};
     int idx=engine_index(A0,wide),scene=scene_index(A0,wide,&part);
-    if(scene>=0 && !scene_ready(scene,part)){state.last_error=2;RET(UINT64_MAX);return;}
-    if(idx>=0 && !engine_inputs[idx]) {state.last_error=2;RET(UINT64_MAX);return;}
+    if(scene>=0 && !scene_ready(scene,part)){guest_local.last_error=2;RET(UINT64_MAX);return;}
+    if(idx>=0 && !engine_inputs[idx]) {guest_local.last_error=2;RET(UINT64_MAX);return;}
     int app=info_path(A0,wide);
     int meta=metadata_path(A0,wide);
-    if(idx<0 && scene<0 && !app && !meta && !settings && !config_path(A0,wide)) { state.last_error=2; RET(UINT64_MAX); return; }
+    if(idx<0 && scene<0 && !app && !meta && !settings && !config_path(A0,wide)) { guest_local.last_error=2; RET(UINT64_MAX); return; }
     if((A1&0x500d0116u) || (uint32_t)AN(4)!=3 || (AN(5)&0x04000000u)) {
         if(host_lookup)host_lookup("readonly",A0,wide);
-        state.last_error=5; RET(UINT64_MAX); return;
+        guest_local.last_error=5; RET(UINT64_MAX); return;
     }
     for(unsigned i=0;i<FILE_LIMIT;i++) if(!handles[i].live) {
         if(scene>=0) handles[i]=(ConfigFile){0,0,scene_inputs[scene]+part.offset,part.size,&scene_read[scene]};
@@ -697,28 +697,28 @@ static void open_input(CPU *c,int wide) {
         }
         RET(bind_file(&handles[i])); return;
     }
-    state.last_error=4; RET(UINT64_MAX);
+    guest_local.last_error=4; RET(UINT64_MAX);
 }
 K(CreateFileW) { open_input(c,1); }
 K(CreateFileA) { open_input(c,0); }
 K(GetFileType) {
     if(pipe_type(A0)) {RET(3);return;}
     if(opened(A0)) { RET(1); return; }
-    state.last_error=6; RET(0);
+    guest_local.last_error=6; RET(0);
 }
 K(GetFileSize) {
-    if(!opened(A0)) { state.last_error=6; RET(0xffffffffu); return; }
+    if(!opened(A0)) { guest_local.last_error=6; RET(0xffffffffu); return; }
     if(A1) wr32(A1,0);
     RET(opened(A0)->size);
 }
 K(GetFileSizeEx) {
     ConfigFile *f=opened(A0);
-    if(!f || !A1) { state.last_error=f?87:6; RET(0); return; }
+    if(!f || !A1) { guest_local.last_error=f?87:6; RET(0); return; }
     wr64(A1,f->size); RET(1);
 }
 K(GetFileInformationByHandleEx) {
     ConfigFile *f=opened(A0);
-    if(!f || A1!=1 || !A2 || (unsigned)A3<24) { state.last_error=f?87:6; RET(0); return; }
+    if(!f || A1!=1 || !A2 || (unsigned)A3<24) { guest_local.last_error=f?87:6; RET(0); return; }
     memset(PTR(A2),0,24);
     wr64(A2,(f->size+4095ull)&~4095ull);
     wr64(A2+8,f->size); wr32(A2+16,1);
@@ -727,15 +727,15 @@ K(GetFileInformationByHandleEx) {
 K(CreateFileMappingW) {
     ConfigFile *f=opened(A0);
     uint64_t n=((uint64_t)(uint32_t)A3<<32)|(uint32_t)AN(4);
-    if(!f || f->data!=PTR(METADATA_BASE)) { state.last_error=6; RET(0); return; }
+    if(!f || f->data!=PTR(METADATA_BASE)) { guest_local.last_error=6; RET(0); return; }
     if((uint32_t)A2!=2 || AN(5) || n>f->size || mapping_size) {
         boot_stop(BAD_STATE,"metadata mapping mode",c->fn,A2);
     }
     mapping_size=n?n:f->size;
-    state.last_error=0; RET(MAPPING_HANDLE);
+    guest_local.last_error=0; RET(MAPPING_HANDLE);
 }
 K(MapViewOfFile) {
-    if(A0!=MAPPING_HANDLE || !mapping_size) { state.last_error=6; RET(0); return; }
+    if(A0!=MAPPING_HANDLE || !mapping_size) { guest_local.last_error=6; RET(0); return; }
     if((uint32_t)A1!=4 || (uint32_t)A2 || (uint32_t)A3 || AN(4)>mapping_size || live_view)
         boot_stop(BAD_STATE,"metadata view mode",c->fn,A1);
     live_view=AN(4)?AN(4):mapping_size;
@@ -743,7 +743,7 @@ K(MapViewOfFile) {
     RET(METADATA_BASE);
 }
 K(UnmapViewOfFile) {
-    if(A0!=METADATA_BASE || !live_view) { state.last_error=487; RET(0); return; }
+    if(A0!=METADATA_BASE || !live_view) { guest_local.last_error=487; RET(0); return; }
     live_view=0; RET(1);
 }
 extern void scene_consumed(unsigned,const unsigned char *,unsigned) __attribute__((weak));
@@ -751,14 +751,20 @@ K(ReadFile) {
     if(pipe_type(A0)==PIPE_INPUT && A3 && !AN(4)) {wr32(A3,0); RET(1); return;}
     ConfigFile *f=opened(A0);
     if(A3) wr32(A3,0);
-    if(!f) { state.last_error=6; RET(0); return; }
-    if(!A3 || AN(4) || (!A1 && (unsigned)A2)) { state.last_error=87; RET(0); return; }
-    if((f->data==engine_log || f->session) && !f->reading) {state.last_error=5;RET(0);return;}
+    if(!f) { guest_local.last_error=6; RET(0); return; }
+    if(!A3 || AN(4) || (!A1 && (unsigned)A2)) { guest_local.last_error=87; RET(0); return; }
+    if((f->data==engine_log || f->session) && !f->reading) {guest_local.last_error=5;RET(0);return;}
     unsigned n=f->pos<f->size?f->size-f->pos:0;
     if(n>(unsigned)A2) n=(unsigned)A2;
     if(n){
         const unsigned char *start=f->data+f->pos;
+#ifdef ORI_LOGIC_TRIAL
+        uint64_t begin=f->read_bytes && ori_track_io?ori_stage_start():0;
+#endif
         memcpy(PTR(A1),start,n);
+#ifdef ORI_LOGIC_TRIAL
+        if(f->read_bytes)ori_read_end(begin,(uintptr_t)(start+n),f->size-f->pos-n,n);
+#endif
         // Packed ranges have their own logical sizes. Only the mapping knows
         // whether it is large enough for page eviction.
         if(scene_consumed && f->read_bytes){
@@ -782,12 +788,12 @@ K(WriteFile) {
     }
     ConfigFile *f=opened(A0);
     if(A3) wr32(A3,0);
-    if(!f || !f->writable || (!f->session && f->data!=engine_log)) { state.last_error=f?5:6; RET(0); return; }
+    if(!f || !f->writable || (!f->session && f->data!=engine_log)) { guest_local.last_error=f?5:6; RET(0); return; }
     unsigned n=A2;
-    if(AN(4) || !A3 || (!A1 && n)) { state.last_error=87; RET(0); return; }
+    if(AN(4) || !A3 || (!A1 && n)) { guest_local.last_error=87; RET(0); return; }
     if(!n) { RET(1); return; }
     if(f->session){
-        if(f->pos>TEMP_BYTES || n>TEMP_BYTES-f->pos){session_reject_replace(f->session);state.last_error=112;RET(0);return;}
+        if(f->pos>TEMP_BYTES || n>TEMP_BYTES-f->pos){session_reject_replace(f->session);guest_local.last_error=112;RET(0);return;}
         session_edit(f->session);
         if(f->pos>f->size)memset(f->session->data+f->size,0,f->pos-f->size);
         memmove(f->session->data+f->pos,PTR(A1),n);
@@ -795,7 +801,7 @@ K(WriteFile) {
         if(f->pos>f->size)f->session->size=f->size=f->pos;
         wr32(A3,n);RET(1);return;
     }
-    if(f->pos>sizeof engine_log || n>sizeof engine_log-f->pos) { state.last_error=112; RET(0); return; }
+    if(f->pos>sizeof engine_log || n>sizeof engine_log-f->pos) { guest_local.last_error=112; RET(0); return; }
     if(f->pos>log_size) memset(engine_log+log_size,0,f->pos-log_size);
     memmove(engine_log+f->pos,PTR(A1),n);
     extern void engine_categories(const uint8_t*,unsigned) __attribute__((weak));
@@ -807,25 +813,25 @@ K(WriteFile) {
 K(FlushFileBuffers) {
     if(pipe_type(A0)==PIPE_OUTPUT || pipe_type(A0)==PIPE_ERROR) {RET(1);return;}
     ConfigFile *f=opened(A0);
-    if(!f || !f->writable) { state.last_error=f?5:6; RET(0); return; }
-    if(f->session && !session_flush(f->session,0)){state.last_error=112;RET(0);return;}
+    if(!f || !f->writable) { guest_local.last_error=f?5:6; RET(0); return; }
+    if(f->session && !session_flush(f->session,0)){guest_local.last_error=112;RET(0);return;}
     RET(1);
 }
 static void seek_input(CPU *c,int extended) {
     ConfigFile *f=opened(A0);
     uint32_t failed=extended?0:0xffffffffu;
-    if(!f || (unsigned)A3>2) { state.last_error=f?87:6; RET(failed); return; }
+    if(!f || (unsigned)A3>2) { guest_local.last_error=f?87:6; RET(failed); return; }
     int64_t delta=extended?(int64_t)A1:A2?(int64_t)(((uint64_t)rd32(A2)<<32)|(uint32_t)A1):(int32_t)A1;
     int64_t base=A3==0?0:A3==1?f->pos:f->size;
     if(delta < -base || delta>INT64_MAX-base || (!extended && !A2 && base+delta>UINT32_MAX)) {
-        state.last_error=delta<0?131:87; RET(failed); return;
+        guest_local.last_error=delta<0?131:87; RET(failed); return;
     }
     f->pos=base+delta;
     if(A2) {
         if(extended) wr64(A2,f->pos);
         else wr32(A2,f->pos>>32);
     }
-    state.last_error=0;
+    guest_local.last_error=0;
     RET(extended?1:(uint32_t)f->pos);
 }
 K(SetFilePointer) { seek_input(c,0); }

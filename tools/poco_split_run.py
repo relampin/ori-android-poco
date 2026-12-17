@@ -111,10 +111,17 @@ def resumed_pid(phone,info,pid,mode):
     return pid
 
 
-def measure(mode,attach_pid=None):
+def check_context(native,pid,tid,details,hints):
+    from poco_workers import rows
+    tag=f"GuestLocal direct=1 stream={int(hints)} ready={int(hints)} timing={int(details)}"
+    records=[(owner,line) for owner,line in rows(native,pid,"OriNative") if line.startswith("GuestLocal ")]
+    if records!=[(tid,tag)]:raise ValueError("Wrong execution context or streaming mode")
+
+
+def measure(mode,attach_pid=None,stream_hints=False):
     phone,info=device()
     serial=phone("get-serialno")
-    pid=(start(mode,connected=(phone,info)) if attach_pid is None else
+    pid=(start(mode,connected=(phone,info),stream_hints=stream_hints) if attach_pid is None else
          resumed_pid(phone,info,attach_pid,mode))
     folder=Path(__file__).resolve().parents[1]/"build/managed/device-runs"
     folder.mkdir(parents=True,exist_ok=True)
@@ -173,6 +180,10 @@ def measure(mode,attach_pid=None):
         r=analyze(text("OriJobs"),text("OriTextures"),text("OriPerf"),text("OriNative"),pid,events)
         if (r["diagnostic"],r["order_only"])!=(mode=="splitcost",mode=="splitorder"):
             raise RuntimeError("O modo executado diverge do solicitado.")
+    if release>=250 and prep:
+        check_context(text("OriNative"),pid,r["host_tid"],r["diagnostic"],stream_hints)
+        r.update(direct_context=True,stream_hints=stream_hints)
+    elif stream_hints:raise ValueError("Wrong release")
     path("conditions.json").write_text(json.dumps(r,indent=2),encoding="utf8")
     print(path("conditions.json"))
     if prep and r["diagnostic"] and r["unit"] in (1426,1330,323,2470,2480):
@@ -190,6 +201,7 @@ def measure(mode,attach_pid=None):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode",choices=MODES)
-    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 a 0.20.49 sem reiniciar o aplicativo.")
+    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 a 0.20.50 sem reiniciar o aplicativo.")
+    parser.add_argument("--stream-hints",action="store_true")
     args=parser.parse_args()
-    measure(args.mode,args.attach_pid)
+    measure(args.mode,args.attach_pid,args.stream_hints)

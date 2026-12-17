@@ -24,16 +24,16 @@ static GuestGdi *gdi_new(CPU *c,unsigned kind,unsigned len) {
         *item=(GuestGdi){.handle=handle,.pixels=bits,.kind=kind,.length=len};
         return item;
     }
-    state.last_error=8;
+    guest_local.last_error=8;
     return NULL;
 }
 static void gdi_delete(CPU *c, unsigned kind) {
     GuestGdi *item=gdi_find(A0);
     if(!item || (item->kind!=kind && !(kind==GDI_BITMAP && item->kind==GDI_DIB))){
-        state.last_error=6;RET(0);return;
+        guest_local.last_error=6;RET(0);return;
     }
     Block *b=block(item->pixels);
-    if(!b || b->size!=item->length){state.last_error=6;RET(0);return;}
+    if(!b || b->size!=item->length){guest_local.last_error=6;RET(0);return;}
     if(cursor==item->handle)cursor=0;
     release_block(b);
     *item=(GuestGdi){0};
@@ -62,12 +62,12 @@ void I_gdi32_dll_CreateDIBSection(CPU *c){
     wr64(A3,item->pixels);
     RET(item->handle);return;
 invalid:
-    state.last_error=87;RET(0);
+    guest_local.last_error=87;RET(0);
 }
 void I_gdi32_dll_CreateBitmap(CPU *c){
     unsigned w=A0,h=A1,bpp=A3;
     if(!w || w>1024 || !h || h>1024 || (unsigned)A2!=1 ||
-        (bpp!=1 && bpp!=32)){state.last_error=87;RET(0);return;}
+        (bpp!=1 && bpp!=32)){guest_local.last_error=87;RET(0);return;}
     unsigned stride=((w*bpp+15)/16)*2;
     GuestGdi *item=gdi_new(c,GDI_BITMAP,stride*h);
     if(!item){RET(0);return;}
@@ -77,10 +77,10 @@ void I_gdi32_dll_CreateBitmap(CPU *c){
 }
 void I_gdi32_dll_GetObjectA(CPU *c){
     GuestGdi *item=gdi_find(A0);
-    if(!item || item->kind>GDI_DIB){state.last_error=6;RET(0);return;}
+    if(!item || item->kind>GDI_DIB){guest_local.last_error=6;RET(0);return;}
     unsigned dib=item->kind==GDI_DIB;
     if(!A2){RET(dib?104:32);return;}
-    if((int32_t)A1<32){state.last_error=122;RET(0);return;}
+    if((int32_t)A1<32){guest_local.last_error=122;RET(0);return;}
     unsigned bytes=dib && (unsigned)A1>=104?104:32;
     uint64_t p=A2;
     memset(PTR(p),0,bytes);
@@ -96,12 +96,12 @@ void I_gdi32_dll_GetObjectA(CPU *c){
     RET(bytes);
 }
 USER(CreateIconIndirect){
-    if(!A0){state.last_error=87;RET(0);return;}
+    if(!A0){guest_local.last_error=87;RET(0);return;}
     GuestGdi *mask=gdi_find(rd64(A0+16)),*color=gdi_find(rd64(A0+24));
     if(!mask || mask->kind!=GDI_BITMAP || mask->bpp!=1 ||
        !color || color->kind>GDI_DIB || color->bpp!=32 ||
        mask->width!=color->width || mask->height!=color->height){
-        state.last_error=87;RET(0);return;
+        guest_local.last_error=87;RET(0);return;
     }
     // Unity deletes both original bitmaps immediately after this call.
     GuestGdi *item=gdi_new(c,rd32(A0)?GDI_ICON:GDI_CURSOR,color->length+mask->length);

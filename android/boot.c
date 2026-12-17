@@ -5,13 +5,16 @@
 #include "dispatch_cache.h"
 #include "cp1252.h"
 
+enum { MAX_WORKERS=40 };
+#include "guest_local.h"
+
 gfn *rt_fast_tab;
 uint64_t rt_fast_lo, rt_fast_n;
 static struct {
     CPU cpu;
     Platform host;
     uint8_t teb[8192], peb[4096];
-    uint64_t tls[128], next_tls, last_error, used;
+    uint64_t next_tls, used;
     _Alignas(4096) uint8_t stack[1024*1024];
 #ifdef LOAD_UNITY
     _Alignas(4096) uint8_t heap[1280*1024*1024];
@@ -273,8 +276,8 @@ void call_ind_slow(CPU *c, uint64_t target) {
                 else {A0=A1;zone_info(c,1);RET(0);}
                 break;
             case 4:
-                if(!A2){state.last_error=87;RET(0);}
-                else if(A0 && A0<2020){state.last_error=2;RET(0);}
+                if(!A2){guest_local.last_error=87;RET(0);}
+                else if(A0 && A0<2020){guest_local.last_error=2;RET(0);}
                 else {A0=A2;zone_info(c,0);RET(1);}
                 break;
         }
@@ -298,7 +301,7 @@ void call_ind_slow(CPU *c, uint64_t target) {
     if(target-GUEST_EVENT_BASE<sizeof(guest_events)/sizeof(*guest_events)*16 && !(target&15)){
         unsigned index=(target-GUEST_EVENT_BASE)/16;
         c->rax=index<3?50:index==3?UINT64_MAX:0;
-        state.last_error=50;
+        guest_local.last_error=50;
         c->rsp+=8;return;
     }
     if(target==RO_CALL || target==RO_CALL+16) {
@@ -409,7 +412,7 @@ K(GetSystemTimeAsFileTime) {
     wr64(A0,now);
 }
 K(GetCurrentProcessId) { RET(state.host.pid); }
-K(GetCurrentThreadId) { RET(state.host.tid); }
+K(GetCurrentThreadId) { RET(guest_local.tid); }
 #ifdef LOAD_UNITY
 K(QueryPerformanceFrequency) { wr64(A0,1000000000ull); RET(1); }
 K(IsProcessorFeaturePresent) {
@@ -422,7 +425,7 @@ K(IsProcessorFeaturePresent) {
 }
 K(GetLocalTime) { calendar_time(PTR(A0),1); }
 static void zone_info(CPU *c,int dynamic){
-    if(!A0){state.last_error=87;RET(0xffffffffu);return;}
+    if(!A0){guest_local.last_error=87;RET(0xffffffffu);return;}
     static const uint16_t key[]=u"E. South America Standard Time";
     static const uint16_t daylight[]=u"E. South America Daylight Time";
     extern int local_bias(void) __attribute__((weak));
@@ -444,35 +447,35 @@ K(GetDynamicTimeZoneInformation){zone_info(c,1);}
 enum { RNG_SLOTS=64 };
 static uint64_t rng_handles[RNG_SLOTS],rng_serial;
 static void acquire_random_provider(CPU *c){
-    if(!A0){state.last_error=87;RET(0);return;}
+    if(!A0){guest_local.last_error=87;RET(0);return;}
     wr64(A0,0);
     unsigned flags=(uint32_t)AN(4),type=(uint32_t)A3;
-    if((flags&~0x40u)!=0xf0000000u){state.last_error=0x80090009u;RET(0);return;}
+    if((flags&~0x40u)!=0xf0000000u){guest_local.last_error=0x80090009u;RET(0);return;}
     if(A1 || A2 || (type!=22 && type!=1 && type!=24)){
-        state.last_error=0x80090014u;RET(0);return;
+        guest_local.last_error=0x80090014u;RET(0);return;
     }
     for(unsigned i=0;i<RNG_SLOTS;i++)if(!rng_handles[i]){
         uint64_t h=0x4352000000000000ull|((++rng_serial&0x3ffffffffffull)<<6)|i;
         rng_handles[i]=h;wr64(A0,h);RET(1);return;
     }
-    state.last_error=8;RET(0);
+    guest_local.last_error=8;RET(0);
 }
 void I_advapi32_dll_CryptAcquireContextW(CPU *c){acquire_random_provider(c);}
 void I_advapi32_dll_CryptAcquireContextA(CPU *c){acquire_random_provider(c);}
 void I_advapi32_dll_CryptGenRandom(CPU *c){
     unsigned length=(uint32_t)A1;
-    if(!A0 || rng_handles[A0&(RNG_SLOTS-1)]!=A0){state.last_error=6;RET(0);return;}
-    if(!A2 || length>1048576){state.last_error=87;RET(0);return;}
+    if(!A0 || rng_handles[A0&(RNG_SLOTS-1)]!=A0){guest_local.last_error=6;RET(0);return;}
+    if(!A2 || length>1048576){guest_local.last_error=87;RET(0);return;}
     if(length)host_random(PTR(A2),length);
     RET(1);
 }
 #include "legacy_hash.h"
 void I_advapi32_dll_CryptReleaseContext(CPU *c){
     unsigned index=A0&(RNG_SLOTS-1);
-    if(!A0 || rng_handles[index]!=A0){state.last_error=6;RET(0);return;}
+    if(!A0 || rng_handles[index]!=A0){guest_local.last_error=6;RET(0);return;}
     gh_release(A0);
     rng_handles[index]=0;
-    if((uint32_t)A1){state.last_error=0x80090009u;RET(0);return;}
+    if((uint32_t)A1){guest_local.last_error=0x80090009u;RET(0);return;}
     RET(1);
 }
 void I_bcrypt_dll_BCryptGenRandom(CPU *c) {
@@ -491,8 +494,8 @@ K(QueryPerformanceCounter) { wr64(A0,host_ticks()); RET(1); }
 #else
 K(QueryPerformanceCounter) { wr64(A0,state.host.ticks); RET(1); }
 #endif
-K(GetLastError) { RET(state.last_error); }
-K(SetLastError) { state.last_error=(uint32_t)A0; }
+K(GetLastError) { RET(guest_local.last_error); }
+K(SetLastError) { guest_local.last_error=(uint32_t)A0; }
 K(GetCommandLineA) { RET(G(cmd)); }
 K(GetCommandLineW) { RET(G(wcmd)); }
 #ifdef LOAD_UNITY
@@ -505,7 +508,7 @@ K(GetStartupInfoW) { memset(PTR(A0),0,104); wr32(A0,104); }
 K(GetStartupInfoA) { I_kernel32_dll_GetStartupInfoW(c); }
 #ifdef LOAD_UNITY
 K(GlobalMemoryStatusEx) {
-    if(!A0 || rd32(A0)!=64) { state.last_error=87; RET(0); return; }
+    if(!A0 || rd32(A0)!=64) { guest_local.last_error=87; RET(0); return; }
     // Reproducible POCO memory profile. Cap available RAM by the loader's
     // remaining data budget. No Windows swap file is provided.
     uint64_t total=7495244ull*1024;
@@ -603,24 +606,24 @@ static uint64_t allocate_with_prefix(CPU *c,size_t n,size_t prefix) {
 static uint64_t allocate(CPU *c,size_t n) { return allocate_with_prefix(c,n,0); }
 K(HeapAlloc) { RET(A0==G(heap_base)?allocate(c,A2):0); }
 K(LocalAlloc) {
-    if(A0&~0x40ull) { state.last_error=87; RET(0); return; }
+    if(A0&~0x40ull) { guest_local.last_error=87; RET(0); return; }
     RET(allocate(c,A1));
 }
 K(LocalFree) {
     Block *b=block(A0);
     if(!A0) { RET(0); return; }
-    if(!b) { state.last_error=6; RET(A0); return; }
+    if(!b) { guest_local.last_error=6; RET(A0); return; }
     release_block(b);
     RET(0);
 }
 void I_shell32_dll_CommandLineToArgvW(CPU *c) {
     static const uint16_t fallback[]=u"C:\\Games\\oriwotw.exe";
-    if(!A0 || !A1) { state.last_error=87; RET(0); return; }
+    if(!A0 || !A1) { guest_local.last_error=87; RET(0); return; }
     const uint16_t *s=PTR(A0);
     if(!*s) s=fallback;
     unsigned len=0;
     while(len<32768 && s[len]) len++;
-    if(len==32768) { state.last_error=87; RET(0); return; }
+    if(len==32768) { guest_local.last_error=87; RET(0); return; }
     uint64_t *argv=PTR(allocate(c,(len+2)*8+(len+1)*2));
     uint16_t *out=(uint16_t *)(argv+len+2);
     unsigned argc=0;
@@ -697,8 +700,8 @@ K(InitializeCriticalSectionAndSpinCount) { memset(PTR(A0),0,40); wr32(A0+8,~0u);
 K(InitializeCriticalSection) { I_kernel32_dll_InitializeCriticalSectionAndSpinCount(c); }
 K(TryEnterCriticalSection) {
     unsigned depth=rd32(A0+12);
-    if(depth && rd64(A0+16)!=state.host.tid) { RET(0); return; }
-    wr64(A0+16,state.host.tid);
+    if(depth && rd64(A0+16)!=guest_local.tid) { RET(0); return; }
+    wr64(A0+16,guest_local.tid);
     wr32(A0+12,depth+1);
     RET(1);
 }
@@ -715,7 +718,7 @@ K(EnterCriticalSection) {
 }
 K(LeaveCriticalSection) {
     unsigned depth=rd32(A0+12);
-    if(!depth || rd64(A0+16)!=state.host.tid)
+    if(!depth || rd64(A0+16)!=guest_local.tid)
         boot_stop(BAD_STATE,"unowned critical section",c->fn,A0);
     wr32(A0+12,depth-1);
     if(depth==1) wr64(A0+16,0);
@@ -746,8 +749,8 @@ K(InterlockedPopEntrySList) {
     RET(head);
 }
 K(TlsAlloc) { RET(state.next_tls<128 ? state.next_tls++ : 0xffffffffu); }
-K(TlsGetValue) { state.last_error=A0<state.next_tls?0:87; RET(A0<state.next_tls?state.tls[A0]:0); }
-K(TlsSetValue) { if(A0<state.next_tls) state.tls[A0]=A1; RET(A0<state.next_tls); }
+K(TlsGetValue) { guest_local.last_error=A0<state.next_tls?0:87; RET(A0<state.next_tls?guest_local.tls[A0]:0); }
+K(TlsSetValue) { if(A0<state.next_tls) guest_local.tls[A0]=A1; RET(A0<state.next_tls); }
 #ifdef LOAD_UNITY
 // Guest pipes have no connection to the host's shell or user files.
 enum { PIPE_INPUT=0x4c00, PIPE_OUTPUT, PIPE_ERROR };
@@ -760,12 +763,12 @@ unsigned char console_tail[2048];
 unsigned console_length;
 K(GetStdHandle) {
     unsigned i=(unsigned)A0+10;
-    if(i>0 && i<0xfffffffeu) {state.last_error=87; RET(UINT64_MAX);return;}
+    if(i>0 && i<0xfffffffeu) {guest_local.last_error=87; RET(UINT64_MAX);return;}
     RET(stdio_handles[0u-i]);
 }
 K(SetStdHandle) {
     unsigned i=0u-((unsigned)A0+10);
-    if(i>=3) {state.last_error=87;RET(0);return;}
+    if(i>=3) {guest_local.last_error=87;RET(0);return;}
     stdio_handles[i]=A1;RET(1);
 }
 #else
@@ -802,7 +805,7 @@ K(GetModuleHandleA) {
             return;
         }
     }
-    state.last_error=206;RET(0);
+    guest_local.last_error=206;RET(0);
 }
 K(GetModuleHandleW) {
     if(!A0) { RET(gimage_base); return; }
@@ -819,7 +822,7 @@ K(GetModuleHandleW) {
     if(is_module(A0,"shell32.dll") || is_module(A0,"shell32")) { RET(shell_handle); return; }
     if(module && is_module(A0,"unityplayer.dll")) { RET(module->base); return; }
     if(assembly_entered && assembly_name(A0)) { RET(gmod_gameassembly.base); return; }
-    state.last_error=126; RET(0);
+    guest_local.last_error=126; RET(0);
 }
 // These translated images stay mapped for the lifetime of the process.
 static uint64_t loaded_image(uint64_t pc){
@@ -839,7 +842,7 @@ K(GetModuleHandleExW){
     uint32_t flags=(uint32_t)A0;
     uint64_t address=A1,out=A2,h=0;
     if(!out || (flags&~7u) || (flags&3)==3 || ((flags&4) && !address)){
-        state.last_error=87;RET(0);return;
+        guest_local.last_error=87;RET(0);return;
     }
     if(flags&4)h=loaded_image(address);
     else{
@@ -849,7 +852,7 @@ K(GetModuleHandleExW){
         h=tmp.rax;
     }
     wr64(out,h);
-    if(!h){state.last_error=126;RET(0);return;}
+    if(!h){guest_local.last_error=126;RET(0);return;}
     if(!(flags&2)){
         unsigned *count=image_ref(h);
         if(count && *count!=UINT32_MAX)(*count)++;
@@ -875,11 +878,11 @@ K(LoadLibraryW) {
     if(grdk_name(A0,1)){RET(GRDK_HANDLE);return;}
     if(assembly_name(A0)) { attach_assembly(c); return; }
     // Only expose existing ARM64 imports. Never load host code from guest paths.
-    if(!A0) { state.last_error=87; RET(0); return; }
+    if(!A0) { guest_local.last_error=87; RET(0); return; }
     I_kernel32_dll_GetModuleHandleW(c);
     if(c->rax==ADV_HANDLE || c->rax==DX_D3D || c->rax==DX_GI) return;
     if(c->rax==shell_handle) shell_refs++;
-    else if(c->rax!=kernel_handle && c->rax!=user_handle) { state.last_error=126; RET(0); }
+    else if(c->rax!=kernel_handle && c->rax!=user_handle) { guest_local.last_error=126; RET(0); }
 }
 K(LoadLibraryA) {
     if(host_lookup && A0)host_lookup("library",A0,0);
@@ -892,7 +895,7 @@ K(LoadLibraryA) {
     if(A0 && dx_equal(A0,"user32.dll",0)) {RET(user_handle);return;}
     if(A0 && dx_equal(A0,"api-ms-win-core-timezone-l1-1-0.dll",0)){RET(kernel_handle);return;}
     if(A0 && dx_equal(A0,"kernel32.dll",0)) {RET(kernel_handle);return;}
-    state.last_error=126; RET(0);
+    guest_local.last_error=126; RET(0);
 }
 K(FreeLibrary) {
     unsigned *count=image_ref(A0);
@@ -903,7 +906,7 @@ K(FreeLibrary) {
     if(A0==INPUT_HANDLE || A0==GRDK_HANDLE || A0==ADV_HANDLE || A0==COMBASE_HANDLE || A0==DX_D3D || A0==DX_GI) {RET(1);return;}
     if(A0==shell_handle && shell_refs) { shell_refs--; RET(1); return; }
     if(A0==kernel_handle || A0==user_handle) { RET(1); return; }
-    state.last_error=6; RET(0);
+    guest_local.last_error=6; RET(0);
 }
 static int import_match(const char *prefix,const char *import,const char *query) {
     while(*prefix) if(*import++!=*prefix++) return 0;
@@ -920,13 +923,13 @@ K(GetProcAddress) {
             }
             if(host_lookup)host_lookup("ak-missing",A1,0);
         }
-        state.last_error=127;RET(0);return;
+        guest_local.last_error=127;RET(0);return;
     }
 #endif
     if(A0==INPUT_HANDLE){
         if(A1>65535)for(unsigned i=0;i<sizeof controller_calls/sizeof *controller_calls;i++)
             if(import_match("",controller_calls[i],PTR(A1))){RET(INPUT_CALL+16*i);return;}
-        state.last_error=127;RET(0);return;
+        guest_local.last_error=127;RET(0);return;
     }
     if(host_lookup && A0==ADV_HANDLE && A1>65535)host_lookup("advapi",A1,0);
     if(A0==GRDK_HANDLE && A1>65535 && import_match("","IsGRDKCompatible",PTR(A1))){
@@ -952,7 +955,7 @@ K(GetProcAddress) {
             if(dx_calls[i].module==A0 && import_match("",dx_calls[i].name,PTR(A1))) {
                 RET(DX_CALL_BASE+16*i);return;
             }
-        state.last_error=127;RET(0);return;
+        guest_local.last_error=127;RET(0);return;
     }
     if(assembly_entered && A0==gmod_gameassembly.base && A1>65535) {
         for(unsigned i=0;i<sizeof managed_exports/sizeof managed_exports[0];i++) {
@@ -972,7 +975,7 @@ K(GetProcAddress) {
             RET(api_base+16ull*(ngimports+i)); return;
         }
     }
-    state.last_error=127; RET(0);
+    guest_local.last_error=127; RET(0);
 }
 #else
 K(GetModuleHandleW) { RET(A0 ? 0 : gimage_base); }
@@ -988,7 +991,7 @@ K(LoadLibraryExW) {
     if(!A1 && A0 && is_module(A0,"combase.dll")){RET(COMBASE_HANDLE);return;}
     if(!A1 && assembly_name(A0)) { attach_assembly(c); return; }
 #endif
-    state.last_error=126; RET(0);
+    guest_local.last_error=126; RET(0);
 }
 K(IsDebuggerPresent) {RET(0);} // No Win32 debug port in the guest.
 char guest_debug[1024];
@@ -1069,6 +1072,8 @@ _Noreturn void boot_start(const unsigned char *raw,size_t size,const Platform *p
         rd64(pe+48)!=gimage_base || rd32(pe+80)!=gimage_size || gimage_base+rd32(pe+40)!=gentry)
         boot_stop(BAD_IMAGE,"PE header",size,0);
     state.host=*platform;
+    guest_init_slot(0,platform->tid);
+    guest_switch_to(0);
 #ifdef LOAD_UNITY
     if(host_heap)host_arena=(uint8_t *)host_heap(4ull<<30);
 #endif
@@ -1106,9 +1111,9 @@ static void convert(CPU *c, int wide) {
         uint64_t dst=AN(4);
         int n=(int)A3,cap=(int)AN(5);
         if(n==-1) { n=1; while(wide?rd16(A2+2ull*(n-1)):rd8(A2+n-1)) n++; }
-        if(n<1 || cap<0) { state.last_error=87; RET(0); return; }
+        if(n<1 || cap<0) { guest_local.last_error=87; RET(0); return; }
         int count=utf_convert(PTR(A2),n,PTR(dst),cap,wide,!!(A1&(wide?128:8)));
-        if(count<0) { state.last_error=count==-1?122:1113; count=0; }
+        if(count<0) { guest_local.last_error=count==-1?122:1113; count=0; }
         RET(count);
         return;
     }
@@ -1117,7 +1122,7 @@ static void convert(CPU *c, int wide) {
     int n=(int)A3,cap=(int)AN(5);
     uint64_t dst=AN(4);
     if(n==-1) { n=1; while(wide?rd16(A2+2ull*(n-1)):rd8(A2+n-1)) n++; }
-    if(n<1 || cap<0 || (cap && cap<n)) { state.last_error=122; RET(0); return; }
+    if(n<1 || cap<0 || (cap && cap<n)) { guest_local.last_error=122; RET(0); return; }
     int replaced=0;
     if(cap) for(int i=0;i<n;i++) {
         if(wide) {
@@ -1142,7 +1147,7 @@ K(GetStringTypeW) {
 K(LCMapStringW) {
     int n=(int)A3,cap=(int)AN(5);
     if(!(A1&0x300) || n<0) boot_stop(BAD_STATE,"LCMap",A1,A3);
-    if(cap && cap<n) { state.last_error=122; RET(0); return; }
+    if(cap && cap<n) { guest_local.last_error=122; RET(0); return; }
     if(cap) for(int i=0;i<n;i++) {
         uint16_t w=rd16(A2+2*i);
         int b=to_byte(w);
@@ -1157,12 +1162,12 @@ K(GetModuleFileNameW) {
     else if(module && A0==module->base) path=u"C:\\Games\\UnityPlayer.dll";
     else if(assembly_entered && A0==gmod_gameassembly.base) path=u"C:\\Games\\GameAssembly.dll";
 #endif
-    if(!path || !(uint32_t)A2 || !A1) { state.last_error=path?87:126; RET(0); return; }
+    if(!path || !(uint32_t)A2 || !A1) { guest_local.last_error=path?87:126; RET(0); return; }
     unsigned len=0, capacity=A2;
     while(path[len]) len++;
     unsigned n=len<capacity?len:capacity-1;
     memcpy(PTR(A1),path,n*2); wr16(A1+2*n,0);
-    if(len>=capacity) { state.last_error=122; RET(capacity); }
+    if(len>=capacity) { guest_local.last_error=122; RET(capacity); }
     else RET(len);
 }
 #ifdef LOAD_UNITY
@@ -1173,8 +1178,6 @@ static int profile_commit(void);
 #include "files.h"
 // COM apartment state per guest thread. The context identity is
 // opaque. No COM server, interface marshaling or host credentials are exposed.
-enum { MAX_WORKERS=40 };
-static unsigned active_worker;
 unsigned current_guest_worker(void){return active_worker;}
 static struct { unsigned refs,model; uint64_t token; } apartments[MAX_WORKERS+1];
 #define apartment apartments[active_worker]
@@ -1236,13 +1239,13 @@ unsigned message_count;
 void I_user32_dll_RegisterWindowMessageA(CPU *c) {
     unsigned len=0;
     if(A0) while(len<256 && rd8(A0+len)) len++;
-    if(!len || len==256) { state.last_error=87; RET(0); return; }
+    if(!len || len==256) { guest_local.last_error=87; RET(0); return; }
     for(unsigned i=0;i<message_count;i++) {
         unsigned j=0;
         while(j<len && message_names[i][j]==rd8(A0+j)) j++;
         if(j==len && !message_names[i][j]) { RET(0xc000+i); return; }
     }
-    if(message_count==64) { state.last_error=8; RET(0); return; }
+    if(message_count==64) { guest_local.last_error=8; RET(0); return; }
     memcpy(message_names[message_count],PTR(A0),len+1);
     RET(0xc000+message_count++);
 }
@@ -1284,23 +1287,23 @@ K(CreateEventW) {
     unsigned n=0;
     if(A3) {
         while(n<260 && rd16(A3+2*n)) n++;
-        if(n>=260) { state.last_error=123; RET(0); return; }
+        if(n>=260) { guest_local.last_error=123; RET(0); return; }
         if(n) for(unsigned i=0;i<EVENT_LIMIT;i++) if(events[i].live) {
             unsigned k=0;
             while(k<n && events[i].name[k]==rd16(A3+2*k)) k++;
             if(k==n && !events[i].name[k]) {
-                if(events[i].mutex) { state.last_error=6; RET(0); return; }
-                events[i].live++; state.last_error=183; RET(i+1); return;
+                if(events[i].mutex) { guest_local.last_error=6; RET(0); return; }
+                events[i].live++; guest_local.last_error=183; RET(i+1); return;
             }
         }
     }
     for(unsigned i=0;i<EVENT_LIMIT;i++) if(!events[i].live) {
         events[i]=(BootEvent){1,!!A1,!!A2};
         if(n) memcpy(events[i].name,PTR(A3),2*n);
-        state.last_error=0;
+        guest_local.last_error=0;
         RET(i+1); return;
     }
-    state.last_error=8; RET(0);
+    guest_local.last_error=8; RET(0);
 }
 K(CreateEventA) {
     uint16_t name[260];
@@ -1312,7 +1315,7 @@ K(CreateEventA) {
             name[i]=western[ch].ch;
             if(!ch) break;
         }
-        if(i==260) { state.last_error=123; RET(0); return; }
+        if(i==260) { guest_local.last_error=123; RET(0); return; }
         args.r9=G(name);
     }
     I_kernel32_dll_CreateEventW(&args);
@@ -1329,34 +1332,34 @@ static void create_mutex(CPU *c,int wide) {
             if(!ch) break;
             name[n++]=ch;
         }
-        if(n==260) { state.last_error=123; RET(0); return; }
+        if(n==260) { guest_local.last_error=123; RET(0); return; }
     }
     if(n) for(unsigned i=0;i<EVENT_LIMIT;i++) if(events[i].live) {
         unsigned j=0;
         while(j<n && events[i].name[j]==name[j]) j++;
         if(j==n && !events[i].name[n]) {
-            if(!events[i].mutex) { state.last_error=6; RET(0); return; }
-            events[i].live++; state.last_error=183; RET(i+1); return;
+            if(!events[i].mutex) { guest_local.last_error=6; RET(0); return; }
+            events[i].live++; guest_local.last_error=183; RET(i+1); return;
         }
     }
     for(unsigned i=0;i<EVENT_LIMIT;i++) if(!events[i].live) {
         events[i]=(BootEvent){.live=1,.mutex=1,.depth=!!A1,.owner=active_worker};
         if(n) memcpy(events[i].name,name,2*n);
-        state.last_error=0; RET(i+1); return;
+        guest_local.last_error=0; RET(i+1); return;
     }
-    state.last_error=8; RET(0);
+    guest_local.last_error=8; RET(0);
 }
 K(CreateMutexA) { create_mutex(c,0); }
 K(CreateMutexW) { create_mutex(c,1); }
 K(ReleaseMutex) {
     BootEvent *e=event_slot(c);
-    if(!e->mutex || !e->depth || e->owner!=active_worker) { state.last_error=e->mutex?288:6; RET(0); return; }
+    if(!e->mutex || !e->depth || e->owner!=active_worker) { guest_local.last_error=e->mutex?288:6; RET(0); return; }
     e->depth--; RET(1);
 }
 #include "workers.h"
 // A bounded snapshot of the current translated function, no guest heap access.
 uint64_t guest_progress_fn(unsigned *counters){
-    unsigned id=__atomic_load_n(&active_worker,__ATOMIC_RELAXED);
+    unsigned id=__atomic_load_n(&observed_worker,__ATOMIC_RELAXED);
     counters[0]=id;
     counters[1]=__atomic_load_n(&worker_count,__ATOMIC_RELAXED);
     counters[2]=__atomic_load_n(&worker_switches,__ATOMIC_RELAXED);
@@ -1375,7 +1378,7 @@ K(DuplicateHandle) {
             pipe_table[i]=pipe_type(A1);
             wr64(A3,PIPE_INPUT+i);RET(1);return;
         }
-        state.last_error=4;RET(0);return;
+        guest_local.last_error=4;RET(0);return;
     }
     if(A0==UINT64_MAX && A2==UINT64_MAX && A3 && opened(A1) && (unsigned)AN(6)==2) {
         ConfigFile *src=opened(A1);
@@ -1384,29 +1387,29 @@ K(DuplicateHandle) {
             if(src->data==engine_log) log_handles++;
             wr64(A3,alias); RET(1); return;
         }
-        state.last_error=4;RET(0);return;
+        guest_local.last_error=4;RET(0);return;
     }
     if(A0!=UINT64_MAX || A2!=UINT64_MAX || thread_index(A1)<0) {
-        state.last_error=6; RET(0); return;
+        guest_local.last_error=6; RET(0); return;
     }
     unsigned options=AN(6);
-    if(!A3 || (options&~3u) || !(options&2u)) { state.last_error=87; RET(0); return; }
+    if(!A3 || (options&~3u) || !(options&2u)) { guest_local.last_error=87; RET(0); return; }
     for(unsigned i=0;i<THREAD_LIMIT;i++) if(!thread_handles[i]) {
         thread_handles[i]=thread_index(A1)+1;
         if((options&1) && A1-THREAD_BASE<THREAD_LIMIT) thread_handles[A1-THREAD_BASE]=0;
         wr64(A3,THREAD_BASE+i);
         RET(1); return;
     }
-    state.last_error=4; RET(0);
+    guest_local.last_error=4; RET(0);
 }
 K(GetThreadPriority) {
     int id=thread_index(A0);
-    if(id<0) { state.last_error=6; RET(0x7fffffffu); return; }
+    if(id<0) { guest_local.last_error=6; RET(0x7fffffffu); return; }
     RET((uint32_t)workers[id].priority);
 }
 K(GetExitCodeThread) {
     int id=thread_index(A0);
-    if(id<0 || !A1) { state.last_error=A1?6:87; RET(0); return; }
+    if(id<0 || !A1) { guest_local.last_error=A1?6:87; RET(0); return; }
     wr32(A1,workers[id].finished?workers[id].code:259); RET(1);
 }
 K(CloseHandle) {
@@ -1416,11 +1419,11 @@ K(CloseHandle) {
         RET(1);return;
     }
     if(A0==MAPPING_HANDLE) {
-        if(!mapping_size) { state.last_error=6; RET(0); return; }
+        if(!mapping_size) { guest_local.last_error=6; RET(0); return; }
         mapping_size=0; RET(1); return;
     }
     if(A0-THREAD_BASE<THREAD_LIMIT) {
-        if(thread_index(A0)<0) { state.last_error=6; RET(0); return; }
+        if(thread_index(A0)<0) { guest_local.last_error=6; RET(0); return; }
         thread_handles[A0-THREAD_BASE]=0;
         RET(1); return;
     }
@@ -1430,26 +1433,26 @@ K(CloseHandle) {
         file_index[A0-CONFIG_BASE]=NULL;
         file->live--;
         if(!file->live && file->session && file->writable && !session_flush(file->session,1)){
-            state.last_error=112;RET(0);return;
+            guest_local.last_error=112;RET(0);return;
         }
     }
-    else if(A0-CONFIG_BASE<FILE_LIMIT) { state.last_error=6; RET(0); return; }
-    else if(A0-1>=EVENT_LIMIT || !events[A0-1].live) {state.last_error=6;RET(0);return;}
+    else if(A0-CONFIG_BASE<FILE_LIMIT) { guest_local.last_error=6; RET(0); return; }
+    else if(A0-1>=EVENT_LIMIT || !events[A0-1].live) {guest_local.last_error=6;RET(0);return;}
     else event_slot(c)->live--;
     RET(1);
 }
 K(CreateSemaphoreW) {
     if(A3) boot_stop(BAD_STATE,"named semaphore",c->fn,A3);
-    if((int)A2<=0 || (unsigned)A1>(unsigned)A2) {state.last_error=87; RET(0); return;}
+    if((int)A2<=0 || (unsigned)A1>(unsigned)A2) {guest_local.last_error=87; RET(0); return;}
     for(unsigned i=0;i<EVENT_LIMIT;i++) if(!events[i].live) {
         events[i]=(BootEvent){1,0,(unsigned)A1,(unsigned)A2};
         RET(i+1); return;
     }
-    state.last_error=8; RET(0);
+    guest_local.last_error=8; RET(0);
 }
 K(ReleaseSemaphore) {
     BootEvent *e=event_slot(c);
-    if(!e->limit || (int)A1<=0 || A1>e->limit-e->signaled) {state.last_error=298; RET(0); return;}
+    if(!e->limit || (int)A1<=0 || A1>e->limit-e->signaled) {guest_local.last_error=298; RET(0); return;}
     if(A2) wr32(A2,e->signaled);
     e->signaled+=A1;
 #ifdef ORI_DUAL_TRIAL
@@ -1481,12 +1484,12 @@ K(WaitForSingleObjectEx) { wait_one(c); }
 // desktop or Android windows are enumerated.
 enum { GUEST_DESKTOP=0x4001, GUEST_STATION=0x4002 };
 void I_user32_dll_GetThreadDesktop(CPU *c) {
-    if((uint32_t)A0!=state.host.tid) { state.last_error=1444; RET(0); return; }
+    if((uint32_t)A0!=guest_local.tid) { guest_local.last_error=1444; RET(0); return; }
     RET(GUEST_DESKTOP);
 }
 void I_user32_dll_GetProcessWindowStation(CPU *c) { RET(GUEST_STATION); }
 static void object_info(CPU *c,int wide) {
-    if(A0!=GUEST_DESKTOP && A0!=GUEST_STATION) { state.last_error=6; RET(0); return; }
+    if(A0!=GUEST_DESKTOP && A0!=GUEST_STATION) { guest_local.last_error=6; RET(0); return; }
     int station=A0==GUEST_STATION;
     uint64_t required=AN(4);
     const char *name=NULL;
@@ -1497,7 +1500,7 @@ static void object_info(CPU *c,int wide) {
     if(name) while(name[len]) len++;
     unsigned size=name?(len+1)*(wide?2:1):12;
     if(required) wr32(required,size);
-    if(!A2 || (uint32_t)A3<size) { state.last_error=122; RET(0); return; }
+    if(!A2 || (uint32_t)A3<size) { guest_local.last_error=122; RET(0); return; }
     if(!name) {
         memset(PTR(A2),0,size);
         if(station) wr32(A2+8,1);
@@ -1524,7 +1527,7 @@ K(GetSystemTimes) {
     // One host thread runs all four virtual processors cooperatively.
     // Kernel time in the Win32 API includes idle ticks.
     uint64_t user=0,system=0;
-    if(!host_usage_100ns(&user,&system)){state.last_error=31;RET(0);return;}
+    if(!host_usage_100ns(&user,&system)){guest_local.last_error=31;RET(0);return;}
     const uint64_t now=(host_ticks()/100)*GUEST_CPUS;
     static uint64_t last_idle;
     uint64_t idle=now>user+system?now-user-system:0;
@@ -1536,15 +1539,15 @@ K(GetSystemTimes) {
     RET(1);
 }
 K(GetThreadTimes) {
-    if(!current_thread(A0)) {state.last_error=6; RET(0); return;}
+    if(!current_thread(A0)) {guest_local.last_error=6; RET(0); return;}
     // The guest thread starts at our loader epoch. The freestanding test has no clock.
     uint64_t ticks=thread_clock_100ns();
     wr64(A1,state.host.filetime); wr64(A2,0); wr64(A3,0); wr64(AN(4),ticks);
     RET(1);
 }
 K(TlsFree) {
-    if(A0>=state.next_tls) {state.last_error=87; RET(0); return;}
-    state.tls[A0]=0; RET(1);
+    if(A0>=state.next_tls) {guest_local.last_error=87; RET(0); return;}
+    guest_local.tls[A0]=0; RET(1);
 }
 // Only data pages owned by this loader. There is no executable memory or JIT.
 #define PAGE_POOL_LIMIT (2048ull*1024*1024)
@@ -1599,14 +1602,14 @@ K(VirtualAlloc) {
 K(VirtualProtect) {
     size_t off=A0-G(pages);
     Allocation *a=allocation_at(off);
-    if(!a || !A1 || A1>a->end-off || !A3) { state.last_error=487; RET(0); return; }
+    if(!a || !A1 || A1>a->end-off || !A3) { guest_local.last_error=487; RET(0); return; }
     unsigned old=modes[off/4096];
     if(!old || set_pages(off&~4095ull,A1+(off&4095),A2)) boot_stop(BAD_STATE,"page mode",c->fn,A2);
     wr32(A3,old);
     RET(1);
 }
 K(VirtualQuery) {
-    if(A2<48 || !A1) { state.last_error=87; RET(0); return; }
+    if(A2<48 || !A1) { guest_local.last_error=87; RET(0); return; }
     uint64_t page=A0&~4095ull;
     uint64_t base=0, size=0;
     unsigned protection=4, type=0x20000;
@@ -1637,7 +1640,7 @@ K(VirtualQuery) {
         // The GC walks backward one page at a time until it reaches a gap.
         // Describe only the guest address space, never the host process.
         uint64_t end=0x7fffffff0000ull;
-        if(page>=end) { state.last_error=87; RET(0); return; }
+        if(page>=end) { guest_local.last_error=87; RET(0); return; }
         const struct { uint64_t start,length; } areas[]={
             {gimage_base,gimage_size},
             {gmod_unityplayer.base,gmod_unityplayer.size},
@@ -1685,17 +1688,17 @@ K(VirtualQuery) {
 #ifdef LOAD_UNITY
 // This host has no Windows child process environment. Let the caller handle
 // ERROR_NOT_SUPPORTED rather than inventing a functioning pipe or child.
-K(CreatePipe) { state.last_error=50; RET(0); }
+K(CreatePipe) { guest_local.last_error=50; RET(0); }
 // The guest profile is C:\Users\Player. Never query the Android or host account.
 static void profile_identity(CPU *c,const char *value,int wide,int computer){
-    if(!A1){state.last_error=87;RET(0);return;}
+    if(!A1){guest_local.last_error=87;RET(0);return;}
     unsigned needed=(unsigned)strlen(value)+1;
     if(rd32(A1)<needed){
         wr32(A1,needed);
-        state.last_error=computer?111:122;
+        guest_local.last_error=computer?111:122;
         RET(0);return;
     }
-    if(!A0){state.last_error=87;RET(0);return;}
+    if(!A0){guest_local.last_error=87;RET(0);return;}
     if(wide){
         for(unsigned i=0;i<needed;i++)wr16(A0+2*i,(unsigned char)value[i]);
     }else memcpy(PTR(A0),value,needed);
@@ -1709,16 +1712,16 @@ K(GetComputerNameW){profile_identity(c,"ANDROID",1,1);}
 // No Windows security provider exists in this Android process. Do not
 // manufacture a token, an integrity level or any host permissions.
 void I_advapi32_dll_OpenProcessToken(CPU *c) {
-    state.last_error=50;
+    guest_local.last_error=50;
     RET(0);
 }
-K(CreateProcessW) { state.last_error=50; RET(0); }
+K(CreateProcessW) { guest_local.last_error=50; RET(0); }
 // There is no Internet Explorer profile on this offline device.
 // No proxy discovery, host settings or Android networking are used.
 void I_winhttp_dll_WinHttpGetIEProxyConfigForCurrentUser(CPU *c){
-    if(!A0){state.last_error=87;RET(0);return;}
+    if(!A0){guest_local.last_error=87;RET(0);return;}
     memset(PTR(A0),0,32);
-    state.last_error=2; // ERROR_FILE_NOT_FOUND
+    guest_local.last_error=2; // ERROR_FILE_NOT_FOUND
     RET(0);
 }
 // Win64 WSADATA. Track startup references only. No sockets or network access.
@@ -1739,23 +1742,23 @@ void I_ws2_32_dll__115(CPU *c) {
     RET(0);
 }
 void I_ws2_32_dll__116(CPU *c) {
-    if(!winsock_refs) { state.last_error=10093; RET(0xffffffffu); return; }
+    if(!winsock_refs) { guest_local.last_error=10093; RET(0xffffffffu); return; }
     winsock_refs--;
     RET(0);
 }
 // The app requests no network access. Return INVALID_SOCKET and the
 // corresponding Winsock status rather than handing out a fictitious socket.
 void I_ws2_32_dll__23(CPU *c) {
-    state.last_error=winsock_refs?10050:10093;
+    guest_local.last_error=winsock_refs?10050:10093;
     RET(UINT64_MAX);
 }
 void I_ws2_32_dll_WSASocketA(CPU *c){I_ws2_32_dll__23(c);}
 void I_ws2_32_dll_getaddrinfo(CPU *c){
     if(A3)wr64(A3,0);
-    state.last_error=!winsock_refs?10093:!A3?10014:(!A0 && !A1)?11001:11002;
-    RET(state.last_error);
+    guest_local.last_error=!winsock_refs?10093:!A3?10014:(!A0 && !A1)?11001:11002;
+    RET(guest_local.last_error);
 }
-void I_ws2_32_dll__111(CPU *c) { RET(state.last_error); }
+void I_ws2_32_dll__111(CPU *c) { RET(guest_local.last_error); }
 K(SetErrorMode) { static uint32_t mode; uint32_t prev=mode; mode=A0; RET(prev); }
 #endif
 #ifdef LOAD_UNITY
@@ -1766,7 +1769,7 @@ K(SystemTimeToFileTime) {
     unsigned h=rd16(A0+8),min=rd16(A0+10),s=rd16(A0+12),ms=rd16(A0+14);
     unsigned leap=leap_count(y)-leap_count(y-1);
     if(y<1601 || y>30827 || !m || m>12 || !d || d>month_days[m-1]+(m==2?leap:0)
-       || h>=24 || min>=60 || s>=60 || ms>=1000) { state.last_error=87; RET(0); return; }
+       || h>=24 || min>=60 || s>=60 || ms>=1000) { guest_local.last_error=87; RET(0); return; }
     uint64_t days=(y-1601)*365ull+leap_count(y-1)-leap_count(1600)+d-1;
     for(unsigned i=1;i<m;i++) days+=month_days[i-1]+(i==2?leap:0);
     wr64(A1,((((days*24+h)*60+min)*60+s)*1000+ms)*10000);
@@ -1845,9 +1848,9 @@ K(RaiseException) {
         unsigned tid=rd32(A3+16);
         // A notification with no assigned ID cannot name a Win32 thread.
         if(!tid)return;
-        if(tid==0xffffffffu) tid=state.host.tid;
+        if(tid==0xffffffffu) tid=guest_local.tid;
         for(unsigned i=0;i<=worker_count;i++) if(tid==workers[i].tid ||
-                                               (i==active_worker && tid==state.host.tid)) {
+                                               (i==active_worker && tid==guest_local.tid)) {
             char *dst=workers[i].name;
             unsigned j=0;
             while(j+1<sizeof workers[i].name && (dst[j]=rd8(rd64(A3+8)+j))) j++;

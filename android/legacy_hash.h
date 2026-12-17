@@ -86,7 +86,7 @@ static void gh_release(uint64_t provider){
     for(unsigned i=0;i<GH_CAP;i++)if(guest_hashes[i].provider==provider)
         memset(&guest_hashes[i],0,sizeof(GuestDigest));
 }
-#define GH_FAIL(code) do{state.last_error=(code);RET(0);return;}while(0)
+#define GH_FAIL(code) do{guest_local.last_error=(code);RET(0);return;}while(0)
 void I_advapi32_dll_CryptCreateHash(CPU *c){
     uint64_t dest=AN(4);
     uint32_t alg=A1;

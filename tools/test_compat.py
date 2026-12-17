@@ -9,7 +9,8 @@ import sys
 if "--next" in sys.argv: B=OUT/"next"
 if "--coverage" in sys.argv: B=OUT/"coverage"
 if "--managed" in sys.argv:
-    # Run the Android build's exact compatibility object in a separate ELF.
+    # This freestanding ELF has no Bionic, render queue or timings.
+    # Compile the same guest entry points without Android-only host hooks.
     # Use the small verified fixture for game imports; no scene files needed.
     import subprocess
     from boot import FLAGS,SRC
@@ -17,6 +18,10 @@ if "--managed" in sys.argv:
     B=OUT/"check-live"
     B.mkdir(exist_ok=True)
     module=OUT/"managed/unity-mobile/textures.o" if "--mobile" in sys.argv else (OUT/"managed/unity-opt/code.o" if "--optimized" in sys.argv else src/"unity/code.o")
+    offline_module=B/"guest-compat.o"
+    subprocess.run([*FLAGS,"-DLOAD_UNITY","-DPOCO_SCENE","-DAK_OFFLINE",
+                    "-I",OUT/"dx-android/gen","-I",src/"unity","-c",SRC/"boot.c",
+                    "-o",offline_module],check=True)
     builtins=subprocess.check_output([*FLAGS[:2],"-print-libgcc-file-name"],text=True).strip()
     # Keep the real file reader and LRU, substituting only the OS page-release request.
     probe=r"""
@@ -79,7 +84,7 @@ int madvise(void *addr,size_t length,int action){
 """
     subprocess.run([*FLAGS,"-I",SRC,"-x","c","-","-c","-o",B/"window-probe.o"],input=probe,text=True,check=True)
     subprocess.run([*FLAGS,"-static","-nostdlib","-Wl,-e,boot_start",f"-Wl,--image-base={NATIVE_BASE:#x}",
-                    src/"module-managed.o",src/"launcher.o",module,src/"unity/tables.o",
+                    offline_module,src/"launcher.o",module,src/"unity/tables.o",
                     src/"assembly/assembly.o",B/"window-probe.o",SRC/"offline.c",builtins,"-o",B/"offline-unity"],check=True)
 
 elf=lief.parse(str(B/"offline-unity"))

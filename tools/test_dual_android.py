@@ -21,10 +21,11 @@ FIXTURE=r"""
 #define BAD_STATE 1
 #define boot_stop(...) abort()
 typedef struct {uint64_t fn;} CPU;
-static struct {struct {unsigned tid;} host;uint64_t tls[128],last_error;} state;
+
 typedef struct {unsigned live,mutex,depth,owner,signaled;} BootEvent;
 static BootEvent events[4];
-static unsigned active_worker,graphics_presents,graphics_shaders,scene_total_read;
+#include "guest_local.h"
+static unsigned graphics_presents,graphics_shaders,scene_total_read;
 static struct {unsigned count;} wave;
 static unsigned sound_notifying;
 static unsigned rd32(uint64_t a){abort();}
@@ -51,8 +52,8 @@ static uint32_t native_dx(unsigned k,unsigned s,void *ctx,const uint64_t *a,void
 static _Alignas(16) unsigned char alternate[1<<18];
 static unsigned total,overlap;
 static void render(void){
-    assert(active_worker==11 && state.host.tid==111 && !state.last_error && !state.tls[9]);
-    state.last_error=912;state.tls[9]=71;
+    assert(active_worker==11 && guest_local.tid==111 && !guest_local.last_error && !guest_local.tls[9]);
+    guest_local.last_error=912;guest_local.tls[9]=71;
     unsigned n=0;
     for(unsigned f=1;f<=600;f++){
         graphics_presents=f;
@@ -77,7 +78,7 @@ static void render(void){
         }else{
             assert(hr==42 && schedule_worker(c,0));
         }
-        assert(active_worker==11 && state.host.tid==111 && state.last_error==912 && state.tls[9]==71);
+        assert(active_worker==11 && guest_local.tid==111 && guest_local.last_error==912 && guest_local.tls[9]==71);
         assert(!events[0].signaled);
     }
     assert(n==240 && !dual_mode);
@@ -95,18 +96,20 @@ int main(void){
     assert(dual_scalar(7,20) && dual_scalar(5,21) && dual_scalar(5,13));
     worker_count=11;
     for(unsigned k=1;k<11;k++)workers[k].suspended=1;
+    guest_init_slot(11,111);
     workers[11].tid=111;
     workers[11].saved[11]=(uintptr_t)render;
     workers[11].saved[20]=(uintptr_t)alternate+sizeof alternate;
     events[0].live=1;
-    state.host.tid=100;
-    state.last_error=713;state.tls[9]=33;
+    workers[0].tid=100;
+    guest_init_slot(0,100);
+    guest_local.last_error=713;guest_local.tls[9]=33;
     unsigned n=0,runs=0;
     while(!workers[11].finished){
         workers[0].wait=1;workers[0].wait_until=UINT64_MAX;
         assert(schedule_worker(&workers[0].cpu,0));
         workers[0].wait=0;
-        assert(active_worker==0 && state.host.tid==100 && state.last_error==713 && state.tls[9]==33);
+        assert(active_worker==0 && guest_local.tid==100 && guest_local.last_error==713 && guest_local.tls[9]==33);
         assert(events[0].signaled);
         events[0].signaled=0;
         if(dual_mode==2){

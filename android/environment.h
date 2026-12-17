@@ -28,10 +28,10 @@ static unsigned env_index(uint64_t key,unsigned n,unsigned *end) {
 }
 K(SetEnvironmentVariableW) {
     unsigned n=env_span(A0,1),v=env_span(A1,0),end;
-    if(!n || n>=ENV_MAX) { state.last_error=87; RET(0); return; }
+    if(!n || n>=ENV_MAX) { guest_local.last_error=87; RET(0); return; }
     unsigned pos=env_index(A0,n,&end),count=A1?n+v+2:0;
     unsigned total=used_chars-(end-pos)+count;
-    if(total>=ENV_MAX) { state.last_error=8; RET(0); return; }
+    if(total>=ENV_MAX) { guest_local.last_error=8; RET(0); return; }
     memmove(variables+pos+count,variables+end,2*(used_chars-end+1));
     if(A1) {
         memcpy(variables+pos,PTR(A0),2*n);
@@ -44,14 +44,14 @@ K(SetEnvironmentVariableW) {
 }
 K(GetEnvironmentVariableW) {
     unsigned n=env_span(A0,1),end;
-    if(!n || n>=ENV_MAX) { state.last_error=87; RET(0); return; }
+    if(!n || n>=ENV_MAX) { guest_local.last_error=87; RET(0); return; }
     unsigned pos=env_index(A0,n,&end);
-    if(pos==used_chars) { state.last_error=203; RET(0); return; }
+    if(pos==used_chars) { guest_local.last_error=203; RET(0); return; }
     unsigned size=end-pos-n-1;
     if((unsigned)A2<size) { RET(size); return; }
-    if(!A1) { state.last_error=87; RET(0); return; }
+    if(!A1) { guest_local.last_error=87; RET(0); return; }
     memcpy(PTR(A1),variables+pos+n+1,size*2);
-    if(size==1) state.last_error=0;
+    if(size==1) guest_local.last_error=0;
     RET(size-1);
 }
 K(GetEnvironmentStringsW) {
@@ -60,11 +60,11 @@ K(GetEnvironmentStringsW) {
         memcpy(snapshots[i],variables,2*(used_chars?used_chars+1:2));
         RET(G(snapshots[i])); return;
     }
-    state.last_error=8; RET(0);
+    guest_local.last_error=8; RET(0);
 }
 K(FreeEnvironmentStringsW) {
     for(unsigned i=0;i<ENV_COPIES;i++) if(taken[i] && A0==G(snapshots[i])) {
         taken[i]=0; RET(1); return;
     }
-    state.last_error=87; RET(0);
+    guest_local.last_error=87; RET(0);
 }

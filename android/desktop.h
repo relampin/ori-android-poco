@@ -25,9 +25,9 @@ USER(MonitorFromPoint) {
 USER(MonitorFromRect) { RET((A1 || (A0 && display_intersects(A0)))?DISP_ID:0); }
 USER(MonitorFromWindow) { RET(A0 || A1 ? DISP_ID:0); }
 static void display_info(CPU *c,int wide) {
-    if(A0!=DISP_ID || !A1) { state.last_error=1461; RET(0); return; }
+    if(A0!=DISP_ID || !A1) { guest_local.last_error=1461; RET(0); return; }
     unsigned size=rd32(A1);
-    if(size!=40 && size!=(wide?104:72)) {state.last_error=87; RET(0); return;}
+    if(size!=40 && size!=(wide?104:72)) {guest_local.last_error=87; RET(0); return;}
     display_rect(A1+4); display_rect(A1+20); wr32(A1+36,1);
     if(size>40) {
         memset(PTR(A1+40),0,size-40);
@@ -127,11 +127,11 @@ static WindowClass *find_class(uint64_t p) {
 }
 static void register_class(CPU *c,int ex) {
     uint64_t p=A0;
-    if(!p || (ex && rd32(p)!=80)) {state.last_error=87; RET(0); return;}
+    if(!p || (ex && rd32(p)!=80)) {guest_local.last_error=87; RET(0); return;}
     uint64_t name=rd64(p+64),proc=rd64(p+8);
     unsigned extra=rd32(p+20);
-    if(!proc || name<=65535 || !rd16(name) || extra>256) {state.last_error=87; RET(0); return;}
-    if(find_class(name)) {state.last_error=1410; RET(0); return;}
+    if(!proc || name<=65535 || !rd16(name) || extra>256) {guest_local.last_error=87; RET(0); return;}
+    if(find_class(name)) {guest_local.last_error=1410; RET(0); return;}
     for(unsigned i=0;i<16;i++) if(!classes[i].proc) {
         WindowClass *k=&classes[i];
         for(unsigned j=0;j<256;j++) {
@@ -141,21 +141,21 @@ static void register_class(CPU *c,int ex) {
                 RET(CLASS_BASE+i); return;
             }
         }
-        state.last_error=87; RET(0); return;
+        guest_local.last_error=87; RET(0); return;
     }
-    state.last_error=8; RET(0);
+    guest_local.last_error=8; RET(0);
 }
 USER(RegisterClassW) {register_class(c,0);}
 USER(RegisterClassExW) {register_class(c,1);}
 USER(UnregisterClassW) {
     WindowClass *k=find_class(A0);
-    if(!k || k->instance!=A1) {state.last_error=1411; RET(0); return;}
-    for(int i=0;i<16;i++) if(windows[i].cls==k) {state.last_error=1412; RET(0); return;}
+    if(!k || k->instance!=A1) {guest_local.last_error=1411; RET(0); return;}
+    for(int i=0;i<16;i++) if(windows[i].cls==k) {guest_local.last_error=1412; RET(0); return;}
     memset(k,0,sizeof *k); RET(1);
 }
 static uint64_t notify_window(CPU *c,uint64_t h,unsigned msg,uint64_t a,uint64_t b) {
     Window *w=window_at(h);
-    if(!w) {state.last_error=1400; return 0;}
+    if(!w) {guest_local.last_error=1400; return 0;}
     CPU saved=*c;
     c->rsp=(c->rsp-64)&~15ull;
     c->rcx=h; c->rdx=msg; c->r8=a; c->r9=b;
@@ -164,10 +164,10 @@ static uint64_t notify_window(CPU *c,uint64_t h,unsigned msg,uint64_t a,uint64_t
 }
 USER(CreateWindowExW) {
     WindowClass *k=find_class(A1);
-    if(!k) {state.last_error=1407; RET(0); return;}
+    if(!k) {guest_local.last_error=1407; RET(0); return;}
     unsigned i=0;
     while(i<16 && windows[i].cls) i++;
-    if(i==16) {state.last_error=8; RET(0); return;}
+    if(i==16) {guest_local.last_error=8; RET(0); return;}
     Window *w=&windows[i];
     uint64_t h=WINDOW_BASE+i;
     *w=(Window){.cls=k,.proc=k->proc,.instance=AN(10),.id=AN(9),.parent=AN(8),
@@ -209,11 +209,11 @@ static void activate_window(CPU *c,uint64_t h){
     focus_window(c,h);
 }
 USER(SetFocus) {
-    if(A0 && !window_at(A0)){state.last_error=1400;RET(0);return;}
+    if(A0 && !window_at(A0)){guest_local.last_error=1400;RET(0);return;}
     uint64_t old=focus;focus_window(c,A0);RET(old);
 }
 USER(SetForegroundWindow) {
-    if(!window_at(A0)){state.last_error=1400;RET(0);return;}
+    if(!window_at(A0)){guest_local.last_error=1400;RET(0);return;}
     activate_window(c,A0); RET(1);
 }
 static void show_window(CPU *c,Window *w,uint64_t h,unsigned mode){
@@ -228,13 +228,13 @@ static void show_window(CPU *c,Window *w,uint64_t h,unsigned mode){
 }
 USER(ShowWindow) {
     Window *w=window_at(A0);
-    if(!w){state.last_error=1400;RET(0);return;}
+    if(!w){guest_local.last_error=1400;RET(0);return;}
     int was=!!(w->style&0x10000000u);
     show_window(c,w,A0,A1);RET(was);
 }
 USER(SetWindowPos) {
     Window *w=window_at(A0);
-    if(!w){state.last_error=1400;RET(0);return;}
+    if(!w){guest_local.last_error=1400;RET(0);return;}
     unsigned flags=AN(6);
     unsigned move=!(flags&2) && ((int)A2!=w->x || (int)A3!=w->y);
     unsigned size=!(flags&1) && ((int)AN(4)!=w->w || (int)AN(5)!=w->h);
@@ -260,7 +260,7 @@ USER(GetParent) {Window *w=window_at(A0); RET(w?w->parent:0);}
 static struct { uint64_t hwnd; unsigned flags,delay,since,leave; } tracking;
 USER(DestroyWindow) {
     Window *w=window_at(A0);
-    if(!w) {state.last_error=1400; RET(0); return;}
+    if(!w) {guest_local.last_error=1400; RET(0); return;}
     notify_window(c,A0,2,0,0); notify_window(c,A0,0x82,0,0);
     if(tracking.hwnd==A0)memset(&tracking,0,sizeof tracking);
     if(foreground==A0) foreground=0;
@@ -268,10 +268,10 @@ USER(DestroyWindow) {
     memset(w,0,sizeof *w); RET(1);
 }
 static void window_rect(CPU *c,int client) {
-    if(!A1) {state.last_error=87; RET(0); return;}
+    if(!A1) {guest_local.last_error=87; RET(0); return;}
     if(A0==DESKTOP_ID) {display_rect(A1); RET(1); return;}
     Window *w=window_at(A0);
-    if(!w) {state.last_error=1400; RET(0); return;}
+    if(!w) {guest_local.last_error=1400; RET(0); return;}
     uint32_t x=client?0:w->x,y=client?0:w->y;
     wr32(A1,x); wr32(A1+4,y); wr32(A1+8,x+w->w); wr32(A1+12,y+w->h);
     RET(1);
@@ -281,10 +281,10 @@ USER(GetWindowRect) {window_rect(c,0);}
 USER(AdjustWindowRectEx) {RET(A0 && !A2);}
 
 // Cursor and icon resources are not loaded from the host desktop.
-USER(LoadIconA) {state.last_error=1813;RET(0);}
-USER(LoadIconW) {state.last_error=1813;RET(0);}
-USER(LoadCursorA) {state.last_error=1813;RET(0);}
-USER(LoadCursorW) {state.last_error=1813;RET(0);}
+USER(LoadIconA) {guest_local.last_error=1813;RET(0);}
+USER(LoadIconW) {guest_local.last_error=1813;RET(0);}
+USER(LoadCursorA) {guest_local.last_error=1813;RET(0);}
+USER(LoadCursorW) {guest_local.last_error=1813;RET(0);}
 static uint64_t cursor, capture;
 static int cursor_visibility;
 USER(ShowCursor) {cursor_visibility+=A0?1:-1; RET((uint32_t)cursor_visibility);}
@@ -307,42 +307,42 @@ static void move_pointer(int32_t x,int32_t y){
     pointer_y=y<clip_bounds[1]?clip_bounds[1]:y>=clip_bounds[3]?clip_bounds[3]-1:y;
 }
 USER(GetRawInputDeviceList) {
-    if(!A1 || (unsigned)A2!=16) {state.last_error=87;RET(0xffffffffu);return;}
+    if(!A1 || (unsigned)A2!=16) {guest_local.last_error=87;RET(0xffffffffu);return;}
     wr32(A1,0);RET(0);
 }
 typedef struct {uint16_t page,usage; uint32_t flags; uint64_t hwnd;} RawSubscription;
 static RawSubscription subscriptions[32];
 USER(RegisterRawInputDevices) {
-    if(!A0 || !A1 || (unsigned)A2!=16) {state.last_error=87;RET(0);return;}
-    if(A1>32) {state.last_error=87;RET(0);return;}
+    if(!A0 || !A1 || (unsigned)A2!=16) {guest_local.last_error=87;RET(0);return;}
+    if(A1>32) {guest_local.last_error=87;RET(0);return;}
     RawSubscription pending[32];
     memcpy(pending,subscriptions,sizeof pending);
     for(unsigned i=0;i<A1;i++) {
         RawSubscription item;
         memcpy(&item,PTR(A0+i*16),16);
         if(!item.page || (item.hwnd && ((item.flags&1) || !window_at(item.hwnd)))) {
-            state.last_error=87;RET(0);return;
+            guest_local.last_error=87;RET(0);return;
         }
         RawSubscription *slot=NULL;
         for(unsigned j=0;j<32;j++){
             if(!slot && !pending[j].page) slot=pending+j;
             if(pending[j].page==item.page && pending[j].usage==item.usage){slot=pending+j;break;}
         }
-        if(!slot){state.last_error=8;RET(0);return;}
+        if(!slot){guest_local.last_error=8;RET(0);return;}
         *slot=(item.flags&1)?(RawSubscription){0}:item;
     }
     memcpy(subscriptions,pending,sizeof pending);
     RET(1);
 }
 USER(GetCursorPos) {
-    if(!A0) {state.last_error=87;RET(0);return;}
+    if(!A0) {guest_local.last_error=87;RET(0);return;}
     wr32(A0,pointer_x);wr32(A0+4,pointer_y);RET(1);
 }
 USER(SetCursorPos) { move_pointer(A0,A1);RET(1); }
 USER(ClipCursor) {
     int32_t b[4]={0,0,DISP_W,DISP_H};
     if(A0) memcpy(b,PTR(A0),16);
-    if(b[0]>=b[2] || b[1]>=b[3]) {state.last_error=87;RET(0);return;}
+    if(b[0]>=b[2] || b[1]>=b[3]) {guest_local.last_error=87;RET(0);return;}
     memcpy(clip_bounds,b,16);
     move_pointer(pointer_x,pointer_y);RET(1);
 }
@@ -351,7 +351,7 @@ static unsigned mouse_trails,access_flags[3];
 USER(SystemParametersInfoW) {
     unsigned op=A0;
     if(op==0x5d){mouse_trails=(unsigned)A1;RET(1);return;}
-    if(!A2) {state.last_error=87;RET(0);return;}
+    if(!A2) {guest_local.last_error=87;RET(0);return;}
     if(op==0x5e){wr32(A2,mouse_trails);RET(1);return;}
     if(op==0x30){display_rect(A2);RET(1);return;}
     if(op==0x70){wr32(A2,10);RET(1);return;}
@@ -359,7 +359,7 @@ USER(SystemParametersInfoW) {
     if(op==0x10 || op==0x46){wr32(A2,0);RET(1);return;}
     if(op>=0x32 && op<=0x35 || op==0x3a || op==0x3b){
         unsigned index=op<0x34?0:op<0x36?1:2, size=index?8:24;
-        if(rd32(A2)!=size){state.last_error=87;RET(0);return;}
+        if(rd32(A2)!=size){guest_local.last_error=87;RET(0);return;}
         if(op&1) access_flags[index]=rd32(A2+4);
         else {
             memset(PTR(A2+4),0,size-4);
@@ -367,16 +367,16 @@ USER(SystemParametersInfoW) {
         }
         RET(1);return;
     }
-    state.last_error=87;RET(0);
+    guest_local.last_error=87;RET(0);
 }
 USER(GetKeyboardLayoutNameW) {
-    if(!A0){state.last_error=87;RET(0);return;}
+    if(!A0){guest_local.last_error=87;RET(0);return;}
     memcpy(PTR(A0),u"00000416",18);RET(1);
 }
 USER(GetForegroundWindow) {RET(foreground);}
 static void convert_client_point(CPU *c,int direction){
     Window *w=window_at(A0);
-    if(!A1 || (!w && A0!=DESKTOP_ID)){state.last_error=1400;RET(0);return;}
+    if(!A1 || (!w && A0!=DESKTOP_ID)){guest_local.last_error=1400;RET(0);return;}
     if(w){
         wr32(A1,rd32(A1)+direction*(uint32_t)w->x);
         wr32(A1+4,rd32(A1+4)+direction*(uint32_t)w->y);
@@ -387,14 +387,14 @@ USER(ScreenToClient) {convert_client_point(c,-1);}
 USER(ClientToScreen) {convert_client_point(c,1);}
 static uint32_t device_notifications;
 USER(RegisterDeviceNotificationW) {
-    if(!window_at(A0) || !A1 || rd32(A1)<12 || (A2&1)) {state.last_error=87;RET(0);return;}
+    if(!window_at(A0) || !A1 || rd32(A1)<12 || (A2&1)) {guest_local.last_error=87;RET(0);return;}
     for(unsigned i=0;i<32;i++) if(!(device_notifications&(1u<<i))){
         device_notifications|=1u<<i; RET(0x5100+i);return;
     }
-    state.last_error=8;RET(0);
+    guest_local.last_error=8;RET(0);
 }
 USER(UnregisterDeviceNotification) {
-    if(A0-0x5100>=32 || !(device_notifications&(1u<<(A0-0x5100)))){state.last_error=6;RET(0);return;}
+    if(A0-0x5100>=32 || !(device_notifications&(1u<<(A0-0x5100)))){guest_local.last_error=6;RET(0);return;}
     device_notifications&=~(1u<<(A0-0x5100)); RET(1);
 }
 void I_hid_dll_HidD_GetHidGuid(CPU *c){
@@ -471,15 +471,15 @@ K(FormatMessageW) {
         static uint16_t scratch[32768];
         uint64_t dst=AN(4);
         unsigned cap=(unsigned)AN(5);
-        if(!dst){state.last_error=87;RET(0);return;}
+        if(!dst){guest_local.last_error=87;RET(0);return;}
         int n=format_wide_inserts(scratch,A1,AN(6),(unsigned)A0);
-        if(n<0){state.last_error=(unsigned)-n;RET(0);return;}
+        if(n<0){guest_local.last_error=(unsigned)-n;RET(0);return;}
         unsigned need=(unsigned)n+1;
         if(A0&0x100){
-            if(cap>32768){state.last_error=8;RET(0);return;}
+            if(cap>32768){guest_local.last_error=8;RET(0);return;}
             uint64_t p=allocate(c,2*(cap>need?cap:need));
             wr64(dst,p);dst=p;
-        }else if(cap<need){state.last_error=122;RET(0);return;}
+        }else if(cap<need){guest_local.last_error=122;RET(0);return;}
         memcpy(PTR(dst),scratch,need*2);
         RET(n);return;
     }
@@ -494,15 +494,15 @@ K(FormatMessageW) {
         case 126:msg="Module not found.";break;
         case 127:msg="Procedure not found.";break;
     }
-    if(!msg || !AN(4)){state.last_error=317;RET(0);return;}
+    if(!msg || !AN(4)){guest_local.last_error=317;RET(0);return;}
     unsigned n=0,cap=(unsigned)AN(5);
     while(msg[n]) n++;
     uint64_t dst=AN(4);
     if(A0&0x100){
-        if(cap>32768){state.last_error=8;RET(0);return;}
+        if(cap>32768){guest_local.last_error=8;RET(0);return;}
         uint64_t p=allocate(c,2*(cap>n?cap:n+1));
         wr64(dst,p);dst=p;
-    } else if(cap<=n){state.last_error=122;RET(0);return;}
+    } else if(cap<=n){guest_local.last_error=122;RET(0);return;}
     for(unsigned i=0;i<=n;i++) wr16(dst+i*2,msg[i]);
     RET(n);
 }
@@ -530,7 +530,7 @@ static unsigned pointer_pending(void){
 static unsigned last_input_ms;
 USER(TrackMouseEvent) {
     // Win64 TRACKMOUSEEVENT uses a pointer-sized HWND at offset 8.
-    if(!A0 || rd32(A0)!=24){state.last_error=87;RET(0);return;}
+    if(!A0 || rd32(A0)!=24){guest_local.last_error=87;RET(0);return;}
     unsigned flags=rd32(A0+4);
     if(flags&0x40000000u){
         wr32(A0+4,tracking.flags);
@@ -539,8 +539,8 @@ USER(TrackMouseEvent) {
         RET(1);return;
     }
     uint64_t h=rd64(A0+8);
-    if(!h || (h!=guest_window && !window_at(h))){state.last_error=1400;RET(0);return;}
-    if((flags&~0x80000003u) || !(flags&3)){state.last_error=87;RET(0);return;}
+    if(!h || (h!=guest_window && !window_at(h))){guest_local.last_error=1400;RET(0);return;}
+    if((flags&~0x80000003u) || !(flags&3)){guest_local.last_error=87;RET(0);return;}
     if(flags&0x80000000u){
         if(h==tracking.hwnd){
             tracking.flags&=~(flags&3);
@@ -647,7 +647,7 @@ void I_imm32_dll_ImmReleaseContext(CPU *c) {RET(0);}
 static void window_long(CPU *c,int write,int bytes) {
     Window *w=window_at(A0);
     int index=(int)A1;
-    if(!w) {state.last_error=1400; RET(0); return;}
+    if(!w) {guest_local.last_error=1400; RET(0); return;}
     uint64_t v=bytes==4?(uint32_t)A2:A2,old;
     switch(index) {
 #define WINDOW_SLOT(i,member) case i: old=w->member; if(write) w->member=v;break
@@ -660,7 +660,7 @@ static void window_long(CPU *c,int write,int bytes) {
         WINDOW_SLOT(-21,userdata);
 #undef WINDOW_SLOT
         default:
-            if(index<0 || (unsigned)index+bytes>w->cls->extra) {state.last_error=1413;RET(0);return;}
+            if(index<0 || (unsigned)index+bytes>w->cls->extra) {guest_local.last_error=1413;RET(0);return;}
             old=0; memcpy(&old,w->extra+index,bytes);
             if(write) memcpy(w->extra+index,&v,bytes);
     }
@@ -677,7 +677,7 @@ USER(IsIconic) {Window *w=window_at(A0);RET(w && (w->style&0x20000000));}
 
 static uint16_t titles[16][512];
 USER(SetWindowTextW) {
-    if(!window_at(A0)) {state.last_error=1400;RET(0);return;}
+    if(!window_at(A0)) {guest_local.last_error=1400;RET(0);return;}
     uint16_t *t=titles[A0-WINDOW_BASE];
     unsigned i=0;
     if(A1) while(i<511 && (t[i]=rd16(A1+2*i))) i++;
@@ -713,7 +713,7 @@ K(VerSetConditionMask) {
     RET(A0|((A2&7)<<(3*k)));
 }
 K(GetVersionExW) {
-    if(!A0 || (rd32(A0)!=276 && rd32(A0)!=284)){state.last_error=87;RET(0);return;}
+    if(!A0 || (rd32(A0)!=276 && rd32(A0)!=284)){guest_local.last_error=87;RET(0);return;}
     unsigned len=rd32(A0);
     memset(PTR(A0+4),0,len-4);wr32(A0+4,10);wr32(A0+12,19045);wr32(A0+16,2);
     if(len==284) wr8(A0+282,1);
@@ -728,7 +728,7 @@ static int version_predicate(unsigned actual,unsigned want,unsigned op){
     }
 }
 static void verify_version(CPU *c,unsigned ext) {
-    if(!A0 || !A1 || !A2 || rd32(A0)!=ext+8){state.last_error=87;RET(0);return;}
+    if(!A0 || !A1 || !A2 || rd32(A0)!=ext+8){guest_local.last_error=87;RET(0);return;}
     unsigned want[]={rd32(A0+8),rd32(A0+4),rd32(A0+12),rd32(A0+16),rd16(A0+ext+2),rd16(A0+ext),rd16(A0+ext+4),rd8(A0+ext+6)};
     static const unsigned actual[]={0,10,19045,2,0,0,0,1},order[]={1,0,5,4,2,3,6,7};
     int decided=0,ok=1;
@@ -743,7 +743,7 @@ static void verify_version(CPU *c,unsigned ext) {
         if(!version_predicate(actual[k],want[k],op)){ok=0;break;}
         if(j<4) ok=1;
     }
-    if(!ok) state.last_error=1150;
+    if(!ok) guest_local.last_error=1150;
     RET(ok);
 }
 K(VerifyVersionInfoA) {verify_version(c,148);}
@@ -761,7 +761,7 @@ USER(PeekMessageW) {
 USER(PeekMessageA) {I_user32_dll_PeekMessageW(c);}
 USER(MsgWaitForMultipleObjects) {
     unsigned n=(unsigned)A0;
-    if(n>63 || (n && !A1)) {state.last_error=87;RET(0xffffffffu);return;}
+    if(n>63 || (n && !A1)) {guest_local.last_error=87;RET(0xffffffffu);return;}
     if(!A2 && (quit_pending || ((AN(4)&6) && (pointer_pending() || tracking.leave)) || ((AN(4)&1) && key_pending()))) {RET(n);return;}
     if(n==1 && !A2) {
         CPU old=*c;

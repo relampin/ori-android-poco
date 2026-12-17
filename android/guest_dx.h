@@ -3,6 +3,10 @@
 #include "scene.h"
 #ifdef ORI_LOGIC_TRIAL
 #include "managed/logic_trial.h"
+extern unsigned ori_track_io;
+extern uint64_t ori_stage_start(void);
+extern void ori_present_end(uint64_t);
+extern void ori_read_end(uint64_t,uintptr_t,unsigned,unsigned);
 #endif
 #ifdef ORI_DUAL_TRIAL
 #include "managed/dual.h"
@@ -281,7 +285,14 @@ static void guest_graphics(CPU *c,uint64_t addr) {
     unsigned wrapped=kind==1 && (slot==7 || slot==12)?2:kind==2 && slot==7?3:0;
     if(wrapped && !A2) {RET(0x80070057);return;}
     if(wrapped) wr64(A2,0);
+#ifdef ORI_LOGIC_TRIAL
+    int track=ori_track_io && (kind==10 || kind==13) && slot==8 && !(A2&1);
+    uint64_t begin=track?ori_stage_start():0;
+#endif
     unsigned hr=native_dx(kind,slot,obj->object,a,&out);
+#ifdef ORI_LOGIC_TRIAL
+    if(track)ori_present_end(begin);
+#endif
     if(hr==0x80004001u) boot_stop(BAD_STATE,"DXGI method",c->fn,kind*256+slot);
     if((kind==10 || kind==13) && slot==8 && !hr && !(A2&1)) {
         extern const unsigned char *scene_inputs[];

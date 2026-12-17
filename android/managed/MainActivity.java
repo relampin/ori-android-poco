@@ -148,7 +148,7 @@ public final class MainActivity extends Activity {
         File dir=getExternalFilesDir(null);
         if(dir==null)return;
         long start=SystemClock.elapsedRealtime();
-        String name="ori-progress-0.20.49-"+System.currentTimeMillis()+"-"+android.os.Process.myPid()+".csv";
+        String name="ori-progress-0.20.50-"+System.currentTimeMillis()+"-"+android.os.Process.myPid()+".csv";
         File file=new File(dir,name);
         try{
             if(!file.createNewFile())return;
@@ -254,7 +254,7 @@ public final class MainActivity extends Activity {
         scroll=new ScrollView(this);scroll.setBackgroundColor(0xff08181f);
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(22),dp(34),dp(22),dp(26));scroll.addView(panel);
-        line("ANDROID ARM64   /   0.20.49",12,0xff79d7c6,10).setTypeface(Typeface.MONOSPACE);
+        line("ANDROID ARM64   /   0.20.50",12,0xff79d7c6,10).setTypeface(Typeface.MONOSPACE);
         line("Ori and the Will of the Wisps",23,Color.WHITE,10).setTypeface(Typeface.DEFAULT_BOLD);
         line("Saída do Unity   ·   Direct3D 11 → Vulkan",14,0xffbacfd4,16);
         video=new SurfaceView(this);
@@ -418,6 +418,10 @@ public final class MainActivity extends Activity {
                     else if(testedPoco && getIntent().getBooleanExtra("rcpcplay",true))
                         android.system.Os.setenv("ORI_RCPC_PLAY","1",true);
                     String nativeJobs=steady?"logicsteady":getIntent().getStringExtra("nativejobs");
+                    android.system.Os.unsetenv("ORI_STREAM_HINTS");
+                    if(testedPoco && !fullHD && getIntent().getBooleanExtra("streamhints",false)
+                            && ("logicrenderplay".equals(nativeJobs) || "logicrender".equals(nativeJobs)))
+                        android.system.Os.setenv("ORI_STREAM_HINTS","1",true);
                     android.system.Os.unsetenv("ORI_LOGIC");
                     android.system.Os.unsetenv("ORI_SPLIT");
                     if(testedPoco && !fullHD && ("split".equals(nativeJobs)

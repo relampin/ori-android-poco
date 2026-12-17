@@ -6,7 +6,7 @@ static uint8_t thread_handles[THREAD_LIMIT];
 typedef struct {
     uint64_t saved[24];  // x19..x30, d8..d15, sp, fpcr, fpsr, padding
     CPU cpu;
-    uint64_t entry,arg,wait,tls[128],last_error,frames[64];
+    uint64_t entry,arg,wait,frames[64];
     unsigned tid,finished,code,frame_count,started,suspended;
     int priority;
     unsigned affinity;
@@ -33,7 +33,7 @@ WorkerSlice ori_worker_slice(unsigned frame,uint64_t now){
     return worker_slice(&worker_meter,&prev,frame,active_worker,now);
 }
 void ori_worker_frame(unsigned frame,int level,unsigned color,WorkerCostSink emit){
-    worker_cost_frame(&worker_meter,frame,level,color,active_worker,state.host.tid,thread_clock_100ns,emit);
+    worker_cost_frame(&worker_meter,frame,level,color,active_worker,guest_local.tid,thread_clock_100ns,emit);
 }
 #endif
 static int thread_index(uint64_t id) {
@@ -106,7 +106,7 @@ static void dual_charge(unsigned id,Worker *old,int switched){
 }
 void ori_dual_frame(unsigned frame,int scene,unsigned color,unsigned rcpc){
     if(dual_mode)dual_charge(active_worker,workers+active_worker,0);
-    dual_frame(frame,scene,color,rcpc,active_worker,state.host.tid);
+    dual_frame(frame,scene,color,rcpc,active_worker,guest_local.tid);
     if(dual_mode){
         dual_once=0;
         dual_main_tid=workers[0].tid;
@@ -177,9 +177,6 @@ again:
 #ifdef ORI_SPLIT_TRIAL
         if(__builtin_expect(split_mode==2,0))split_switched(active_worker,id);
 #endif
-        old->tid=state.host.tid;
-        old->last_error=state.last_error;
-        memcpy(old->tls,state.tls,sizeof state.tls);
 #if defined(POCO_SCENE) && defined(AK_OFFLINE)
         // Only a real handoff ends an interval. swap_worker returns much
         // later on a resumed stack, so do not charge anything on return.
@@ -190,10 +187,7 @@ again:
 #ifdef ORI_LOGIC_TRIAL
         ori_logic_switch(id);
 #endif
-        active_worker=id;
-        state.host.tid=next->tid;
-        state.last_error=next->last_error;
-        memcpy(state.tls,next->tls,sizeof state.tls);
+        guest_switch_to(id);
         swap_worker(old->saved,next->saved);
         return 1;
     }
@@ -215,15 +209,15 @@ static int schedule_worker(CPU *c,int may_wait){
 }
 #ifdef ORI_SPLIT_TRIAL
 void ori_split_frame(unsigned frame,int scene,unsigned color,unsigned rcpc){
-    split_frame(frame,scene,color,rcpc,active_worker,state.host.tid,workers[0].tid);
+    split_frame(frame,scene,color,rcpc,active_worker,guest_local.tid,workers[0].tid);
 }
 static int split_rendering(CPU *c){
-    return active_worker==11 && c==&workers[11].cpu && state.host.tid==split_owner;
+    return active_worker==11 && c==&workers[11].cpu && guest_local.tid==split_owner;
 }
 // Yield from the producer only after the event was published, with the
 // correct return value saved. wait_one remains the sole consumer of the token.
 static void split_signal(CPU *c,uint64_t handle){
-    if(active_worker || c!=&state.cpu || state.host.tid!=split_main ||
+    if(active_worker || c!=&state.cpu || guest_local.tid!=split_main ||
        worker_count<11 || sound_notifying || wave.count ||
        handle-1>=EVENT_LIMIT || events[handle-1].mutex)return;
     Worker *r=workers+11;
@@ -273,12 +267,12 @@ static int schedule(CPU *c){return schedule_worker(c,1);}
 // publish a host address through the guest's zero-initialized condition word.
 static void lock_section(CPU *c,uint64_t section){
     Worker *w=workers+active_worker;
-    while(rd32(section+12) && rd64(section+16)!=state.host.tid){
+    while(rd32(section+12) && rd64(section+16)!=guest_local.tid){
         w->blocked_cs=section;
         if(!schedule(c) && rd32(section+12))boot_stop(BAD_STATE,"critical section deadlock",c->fn,section);
         w->blocked_cs=0;
     }
-    wr64(section+16,state.host.tid);
+    wr64(section+16,guest_local.tid);
     wr32(section+12,rd32(section+12)+1);
 }
 static void wake_condition(uint64_t cv,int all){
@@ -298,9 +292,9 @@ K(SleepConditionVariableCS){
     uint64_t cv=A0,section=A1;
     uint32_t ms=A2;
     Worker *w=workers+active_worker;
-    if(!cv || !section || rd32(section+12)!=1 || rd64(section+16)!=state.host.tid ||
+    if(!cv || !section || rd32(section+12)!=1 || rd64(section+16)!=guest_local.tid ||
        w->condition || w->wait || w->wake || w->blocked_cs){
-        state.last_error=87;RET(0);return;
+        guest_local.last_error=87;RET(0);return;
     }
     w->condition=cv;
     w->wake=ms==UINT32_MAX?UINT64_MAX:host_ticks()+1000000ull*ms;
@@ -314,7 +308,7 @@ K(SleepConditionVariableCS){
     w->condition=0;
     w->wake=0;
     lock_section(c,section);
-    if(!signaled)state.last_error=1460;
+    if(!signaled)guest_local.last_error=1460;
     RET(signaled);
 }
 // A worker that polls the clock while waiting for another worker must give
@@ -438,12 +432,12 @@ static void group_api(CPU *c,unsigned id){
         unsigned extended=id==25;
         uint64_t dst=extended?A1:A0,length=extended?A2:A1;
         unsigned filter=extended?(unsigned)A0:65535;
-        if(!length || (filter>4 && filter!=65535)){state.last_error=87;RET(0);return;}
+        if(!length || (filter>4 && filter!=65535)){guest_local.last_error=87;RET(0);return;}
         unsigned sizes[5]={48,48,0,48,80},need=0;
         for(unsigned i=0;i<5;i++) if(sizes[i] && (filter==i || filter==65535) && (extended || i!=4))
             need+=(i==0?GUEST_CPUS:1)*(extended?sizes[i]:32);
         unsigned cap=rd32(length);wr32(length,need);
-        if(need && (!dst || cap<need)){state.last_error=122;RET(0);return;}
+        if(need && (!dst || cap<need)){guest_local.last_error=122;RET(0);return;}
         if(need) memset(PTR(dst),0,need);
         for(unsigned i=0;i<5;i++){
             if(!sizes[i] || (filter!=65535 && filter!=i) || (!extended && i==4)) continue;
@@ -468,19 +462,19 @@ static void group_api(CPU *c,unsigned id){
         }
         RET(1);return;
     }
-    if(id>=8){state.last_error=50;RET(0);return;}
+    if(id>=8){guest_local.last_error=50;RET(0);return;}
     if(id==2){ if(A0) wr32(A0,0); return; }
     if(id==3){RET(0);return;}
     if(id>=4){
         if((id==4 || id==6) && (uint16_t)A0!=0 && (uint16_t)A0!=65535) {
-            state.last_error=87;RET(0);return;
+            guest_local.last_error=87;RET(0);return;
         }
         RET((id==4 || id==6)?GUEST_CPUS:1);return;
     }
     int index=thread_index(A0);
-    if(index<0){state.last_error=6;RET(0);return;}
+    if(index<0){guest_local.last_error=6;RET(0);return;}
     if(!A1 || (!id && (!rd64(A1) || rd64(A1)>GUEST_MASK || rd16(A1+8)!=0))){
-        state.last_error=87;RET(0);return;
+        guest_local.last_error=87;RET(0);return;
     }
     uint64_t dst=id?A1:A2;
     unsigned mask=workers[index].affinity;
@@ -490,12 +484,12 @@ static void group_api(CPU *c,unsigned id){
 }
 K(GetCurrentProcessorNumber){RET(0);}
 K(GetProcessAffinityMask){
-    if(!A1 || !A2){state.last_error=87;RET(0);return;}
+    if(!A1 || !A2){guest_local.last_error=87;RET(0);return;}
     wr64(A1,GUEST_MASK);wr64(A2,GUEST_MASK);RET(1);
 }
 K(SetThreadAffinityMask){
     int i=thread_index(A0);
-    if(i<0 || !A1 || A1>GUEST_MASK){state.last_error=87;RET(0);return;}
+    if(i<0 || !A1 || A1>GUEST_MASK){guest_local.last_error=87;RET(0);return;}
     unsigned old=workers[i].affinity;
     workers[i].affinity=A1;
     RET(old?old:GUEST_MASK);
@@ -503,24 +497,24 @@ K(SetThreadAffinityMask){
 K(GetNumaHighestNodeNumber){if(A0)wr32(A0,0);RET(A0!=0);}
 K(SuspendThread) {
     int i=thread_index(A0);
-    if(i<0 || workers[i].finished) {state.last_error=6;RET(0xffffffffu);return;}
+    if(i<0 || workers[i].finished) {guest_local.last_error=6;RET(0xffffffffu);return;}
     Worker *w=workers+i;
-    if(w->suspended>=127) {state.last_error=156;RET(0xffffffffu);return;}
+    if(w->suspended>=127) {guest_local.last_error=156;RET(0xffffffffu);return;}
     unsigned previous=w->suspended++;
     if(i==active_worker && !schedule(c)) boot_stop(BAD_STATE,"suspend with no runnable thread",c->fn,A0);
     RET(previous);
 }
 K(ResumeThread) {
     int i=thread_index(A0);
-    if(i<0 || workers[i].finished) {state.last_error=6;RET(0xffffffffu);return;}
+    if(i<0 || workers[i].finished) {guest_local.last_error=6;RET(0xffffffffu);return;}
     unsigned previous=workers[i].suspended;
     if(previous) workers[i].suspended--;
     RET(previous);
 }
 K(GetThreadContext) {
     int i=thread_index(A0);
-    if(i<0 || workers[i].finished) {state.last_error=6;RET(0);return;}
-    if(!A1 || i==active_worker || !workers[i].suspended) {state.last_error=87;RET(0);return;}
+    if(i<0 || workers[i].finished) {guest_local.last_error=6;RET(0);return;}
+    if(!A1 || i==active_worker || !workers[i].suspended) {guest_local.last_error=87;RET(0);return;}
     CPU *t=i?&workers[i].cpu:&state.cpu;
     uint64_t out=A1;
     unsigned flags=rd32(out+48);
@@ -563,10 +557,10 @@ K(CreateThread) {
         boot_stop(BAD_STATE,"thread parameters",c->fn,flags);
     unsigned slot=0;
     while(slot<THREAD_LIMIT && thread_handles[slot]) slot++;
-    if(slot==THREAD_LIMIT) {state.last_error=4; RET(0); return;}
+    if(slot==THREAD_LIMIT) {guest_local.last_error=4; RET(0); return;}
     unsigned id=worker_slot();
-    if(!id){state.last_error=8;RET(0);return;}
-    if(!worker_count)next_worker_tid=workers[0].tid=state.host.tid;
+    if(!id){guest_local.last_error=8;RET(0);return;}
+    if(!worker_count)next_worker_tid=workers[0].tid=guest_local.tid;
     WorkerSpace *space=workspaces+id-1;
     Worker *w=workers+id;
     if(id>worker_count){
@@ -581,6 +575,7 @@ K(CreateThread) {
     }
     CPU *t=&w->cpu;
     w->tid=++next_worker_tid;
+    guest_init_slot(id,w->tid);
     w->entry=A2; w->arg=A3; w->suspended=(flags&4u)!=0;
     w->saved[11]=G(worker_start);
     w->saved[20]=G(space->native)+sizeof space->native;
@@ -601,7 +596,7 @@ K(CreateThread) {
 static void pool_api(CPU *c,unsigned id){
     if(id==12){__atomic_thread_fence(__ATOMIC_SEQ_CST);RET(0);return;}
     if(id==0 || id==4 || id==8) {
-        if(!A0 || A2){state.last_error=87;RET(0);return;}
+        if(!A0 || A2){guest_local.last_error=87;RET(0);return;}
         CPU temp=*c;
         temp.rsp=(temp.rsp-96)&~15ull;
         temp.r8=A0;temp.r9=A1;temp.rcx=temp.rdx=0;
@@ -645,7 +640,7 @@ static void pool_api(CPU *c,unsigned id){
 K(RegisterWaitForSingleObject) {
     uint64_t h=A1, dst=A0;
     if(!dst || !A2 || (thread_index(h)<0 && (h-1>=EVENT_LIMIT || !events[h-1].live || events[h-1].mutex))) {
-        state.last_error=87;RET(0);return;
+        guest_local.last_error=87;RET(0);return;
     }
     uint32_t ms=AN(4),flags=AN(5);
     CPU temp=*c;
@@ -664,7 +659,7 @@ K(RegisterWaitForSingleObject) {
 static void cancel_watch(CPU *c,uint64_t done){
     unsigned index=A0-0x5400;
     if(A0-0x5400>worker_count || !workers[index].callback || workers[index].cancelled){
-        state.last_error=6;RET(0);return;
+        guest_local.last_error=6;RET(0);return;
     }
     Worker *w=workers+index;w->cancelled=1;
     if(!w->started || w->finished){
@@ -672,14 +667,14 @@ static void cancel_watch(CPU *c,uint64_t done){
         if(done-1<EVENT_LIMIT && events[done-1].live) events[done-1].signaled=1;
     } else if(done==UINT64_MAX && index!=active_worker){
         while(!w->finished) if(!schedule(c)) boot_stop(BAD_STATE,"callback join",c->fn,index);
-    } else {w->completion=done;state.last_error=997;RET(0);return;}
+    } else {w->completion=done;guest_local.last_error=997;RET(0);return;}
     RET(1);
 }
 K(UnregisterWait) {cancel_watch(c,0);}
 K(UnregisterWaitEx) {cancel_watch(c,A1);}
 K(SetThreadPriority) {
     int id=thread_index(A0);
-    if(id<0) { state.last_error=6; RET(0); return; }
+    if(id<0) { guest_local.last_error=6; RET(0); return; }
     workers[id].priority=(int32_t)A1;
     RET(1);
 }
@@ -693,7 +688,7 @@ static void wait_one(CPU *c) {
     }
     int thread=thread_index(handle);
     if(thread<0 && (handle-1>=EVENT_LIMIT || !events[handle-1].live)) {
-        state.last_error=6; RET(0xffffffffu); return;
+        guest_local.last_error=6; RET(0xffffffffu); return;
     }
     uint64_t until=timeout==UINT32_MAX?UINT64_MAX:host_ticks()+timeout*1000000ull;
     while(!ready(handle,active_worker)) {

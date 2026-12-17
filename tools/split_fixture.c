@@ -18,10 +18,11 @@
 #define BAD_STATE 1
 #define boot_stop(...) abort()
 typedef struct {uint64_t fn;} CPU;
-static struct {CPU cpu;struct {unsigned tid;} host;uint64_t tls[128],last_error;} state;
+static struct {CPU cpu;} state;
 typedef struct {unsigned live,mutex,depth,owner,signaled;} BootEvent;
 static BootEvent events[4];
-static unsigned active_worker,graphics_presents,graphics_shaders,scene_total_read;
+#include "guest_local.h"
+static unsigned graphics_presents,graphics_shaders,scene_total_read;
 static struct {unsigned count;} wave;
 static unsigned sound_notifying;
 static unsigned rd32(uint64_t a){(void)a;abort();}
@@ -115,7 +116,7 @@ static uint32_t error_call(unsigned k,unsigned s,void *c,const uint64_t *a,void 
 static void render(void){
     Worker *r=workers+11;
     for(unsigned f=1;f<=1560;f++){
-        assert(active_worker==11 && state.host.tid==111 && state.last_error==913 && state.tls[2]==78);
+        assert(active_worker==11 && guest_local.tid==111 && guest_local.last_error==913 && guest_local.tls[2]==78);
         assert(events[0].signaled==1 && r->wait==1);
         r->wait=0;
         events[0].signaled=0;
@@ -152,8 +153,8 @@ static void render(void){
                 assert(n==(i==FIRST_COUNT-1?2:1));
                 if(n==2){
                     split_return(&r->cpu);
-                    assert(active_worker==11 && state.host.tid==111 && calls==FIRST_COUNT+(rounds-1)*81);
-                    assert(state.last_error==913 && state.tls[2]==78);
+                    assert(active_worker==11 && guest_local.tid==111 && calls==FIRST_COUNT+(rounds-1)*81);
+                    assert(guest_local.last_error==913 && guest_local.tls[2]==78);
                 }
             }
             assert(split_drain() && calls==81*rounds);
@@ -198,13 +199,13 @@ int main(void){
     r->saved[11]=(uintptr_t)render;
     r->saved[20]=(uintptr_t)alt+sizeof alt;
 #endif
-    workers[0].tid=state.host.tid=100;state.last_error=91;state.tls[2]=72;
-    r->tid=111;r->last_error=913;r->tls[2]=78;
+    workers[0].tid=guest_local.tid=100;guest_local.last_error=91;guest_local.tls[2]=72;
+    r->tid=111;guest_init_slot(11,111);guest_slots[11].last_error=913;guest_slots[11].tls[2]=78;
     r->wait=1;r->wait_until=UINT64_MAX;
     events[0].live=events[1].live=1;
     setup("splitcost");
     for(unsigned f=1;f<=1560;f++){
-        assert(active_worker==0 && state.host.tid==100 && state.last_error==91 && state.tls[2]==72);
+        assert(active_worker==0 && guest_local.tid==100 && guest_local.last_error==91 && guest_local.tls[2]==72);
         if(split_mode==2){
             split_signal(&state.cpu,1); // No token yet.
             events[0].signaled=1;
