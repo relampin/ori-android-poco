@@ -82,6 +82,20 @@ class TestPrep(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,1426)
 
+    def test_main_comparison_requires_both_optimizations(self):
+        for cost in (False,True):
+            d,events=self.data(cost)
+            n=500 if cost else 0
+            jobs=d["OriJobs"].replace("unit=610","unit=2470").replace("PrepWindow","MainWindow")
+            for fast in (0,1):
+                jobs=jobs.replace(f"calls={n} bytes={n*512} alias=0 eligible={n} prefix={n*256} foreignSrc=0 foreignDst=0 mapped={n} ran={fast}",
+                                  f"pair=1 render=1 main={fast}")
+            d["OriJobs"]=jobs
+            self.assertEqual(preparation_report(d.get,100,events,cost,2470)["unit"],2470)
+            for src,dest in (("pair=1","pair=0"),("render=1","render=0"),("main=1","main=0"),("main=0","main=1")):
+                with self.assertRaises(ValueError):
+                    preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,2470)
+
     def test_combined_dispatch(self):
         for unit in (2462,2463):
             d,events=self.data(False)

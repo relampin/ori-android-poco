@@ -88,8 +88,46 @@ def next_record(prefix):
     while True:
         name=stem if index==1 else f"{stem}-{index}"
         files=Path(name+".jsonl"),Path(name+".json")
-        if not any(p.exists() for p in files):return files
+        if not any(p.exists() for p in (*files,files[0].with_suffix(".log"))):return files
         index+=1
+
+
+def steady_start(log,pid):
+    """Verify an uninstrumented 0.20.47 launcher session with 426 and 610 only."""
+    jobs=list(rows(log,pid,"OriJobs"))
+    starts=[(t,m) for t,m in jobs if m.startswith("PlayStart ")]
+    if len(starts)!=1 or any(m.startswith(("Logic","MainWindow")) for _,m in jobs):
+        raise ValueError("Expected a single steady play session")
+    tid,line=starts[0]
+    start=re.fullmatch(r"PlayStart frame=(\d+) unit=2471",line)
+    if not start or tid<=0 or not int(start[1]) or int(start[1])%120:
+        raise ValueError("Unexpected steady play mode")
+    first=int(start[1])
+    native=list(rows(log,pid,"OriNative"))
+    surfaces=[(t,m) for t,m in native if m.startswith("GuestSurface request=")]
+    if surfaces!=[(tid,"GuestSurface request=1280x720")]:
+        raise ValueError("Unexpected steady render surface")
+    if [(t,m) for t,m in native if m.startswith("CopyTrial supported=")]!=[(tid,"CopyTrial supported=1 run=2")]:
+        raise ValueError("Missing RCpc playback")
+    if any(rows(log,pid,"OriPerf")) or any(
+            m.startswith(("PresentProbe ","ActorMesh ")) or "inspect=1" in m
+            for _,m in rows(log,pid,"OriTextures")):
+        raise ValueError("Profiling active")
+    play_keys(log,pid,tid,2471,first)
+    return tid,first
+
+
+def steady_measure(prefix,pid):
+    if pid<=0:raise ValueError("Invalid PID")
+    phone,info=device()
+    if (info["model"]!="2311DRK48I" or phone("shell",f"pidof {PACKAGE} || true")!=str(pid)
+            or phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()!="versionName=0.20.47"):
+        raise ValueError("Expected the current POCO 0.20.47 process")
+    log=phone("shell",f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I OriPerf:I OriTextures:I")
+    tid,first=steady_start(log,pid)
+    data,_=next_record(prefix)
+    with data.with_suffix(".log").open("x",encoding="utf8") as f:f.write(log)
+    return run_route(prefix,phone,info,pid,tid,2471,first,None)
 
 
 def measure(prefix,play_pid=None):
@@ -106,11 +144,16 @@ def measure(prefix,play_pid=None):
         if surface!=[(report["host_tid"],"GuestSurface request=1280x720")]:
             raise ValueError("Unexpected render surface")
     pid,tid,unit=report["pid"],report["host_tid"],report["unit"]
-    if report["diagnostic"] or unit not in (2462,2463) or not all(isinstance(v,int) and v>0 for v in (pid,tid)):
+    if report["diagnostic"] or unit not in (2462,2463,2470) or not all(isinstance(v,int) and v>0 for v in (pid,tid)):
         raise ValueError("Expected a clean combined run")
     if report["frames"]!=1440:raise ValueError("Unexpected initial state")
     first=report["start"]+1560
     phone,info=device()
+    return run_route(prefix,phone,info,pid,tid,unit,first,None if play_pid is not None else keys)
+
+
+def run_route(prefix,phone,info,pid,tid,unit,first,keys):
+    standalone=keys is None
     if info["model"]!="2311DRK48I" or phone("shell","wm size")!="Physical size: 1220x2712":
         raise ValueError("Unexpected screen")
     serial=phone("get-serialno")
@@ -123,7 +166,7 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
     def history():
         return phone("shell",f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I | "
                    "grep -E 'PlayStart |PlayActive |LogicCancel |Live |Surface 0 nonblack=0 '")
-    if play_pid is not None:keys=play_keys(history(),pid,tid,unit,first)
+    if standalone:keys=play_keys(history(),pid,tid,unit,first)
     def check(n):
         log=history()
         event=state(log,pid,tid,unit,first,keys,n)
@@ -168,8 +211,13 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
     result=parse(events,pid,start,last,allow_input=True,intervals_ns=measured)
     if result["keys"]!=keys or result["input_delta"]!=16 or result["tid"]!=tid or result["scene"]!=299:
         raise ValueError("Route mismatch")
-    result.update(unit=unit,activation=activation,above_200_ms=sum(x>200_000_000 for x in measured),
-                  standalone=play_pid is not None)
+    from poco_trace_windows import display_pairs,display_gaps
+    pairs=display_pairs(events,start,last,measured)
+    gaps=display_gaps(events,pairs)
+    for gap in gaps:
+        gap["elapsed_ms"]=round((gap["end_ns"]-pairs[0][0])/1e6,3)
+    result.update(unit=unit,activation=activation,above_200_ms=len(gaps),
+                  display_gaps=gaps,standalone=standalone)
     with summary.open("x",encoding="utf8") as f:json.dump(result,f,indent=2)
     print(summary)
     print(json.dumps(result))
@@ -177,7 +225,10 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("prefix",help="File prefix of the current logicduoplay or logictrioplay run")
-    parser.add_argument("--play-pid",type=int,help="Validate the active play phase independently of idle FPS")
+    parser.add_argument("prefix",help="Evidence prefix for a combined experiment or launcher session")
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument("--play-pid",type=int,help="Validate the active play phase independently of idle FPS")
+    modes.add_argument("--steady-pid",type=int,help="Measure an existing 0.20.47 launcher session (426 and 610)")
     args=parser.parse_args()
-    measure(args.prefix,args.play_pid)
+    if args.steady_pid is not None:steady_measure(args.prefix,args.steady_pid)
+    else:measure(args.prefix,args.play_pid)

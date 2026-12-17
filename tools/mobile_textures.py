@@ -31,6 +31,10 @@ def build(rcpc=False):
         import mobile_logic
         for unit in mobile_logic.LOOPS:
             obj=mobile_logic.build(unit)
+            if unit==330:
+                import mobile_main
+                obj=mobile_main.build(obj)
+                expected.extend([mobile_main.BASE,mobile_main.FAST])
             if unit==426:
                 import mobile_pair
                 obj=mobile_pair.build(obj)

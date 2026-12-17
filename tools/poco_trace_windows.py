@@ -15,6 +15,11 @@ def intervals(rows,pid,section):
     measured=[]
     stats=parse(rows,pid,section["first"],section["last"],intervals_ns=measured)
     if stats!=section:raise ValueError("Inconsistent display evidence")
+    return display_pairs(rows,section["first"],section["last"],measured)
+
+
+def display_pairs(rows,first,last,measured):
+    """Match exact prevalidated deltas from either a fixed or a moving scene."""
     stamps=set()
     bounds={}
     for row in rows:
@@ -23,7 +28,7 @@ def intervals(rows,pid,section):
             bounds[int(k)]=round(float(ts)*1e9)
         values=rest.split("\nTask\n")[0]
         stamps.update(int(t) for t in re.findall(r"(?m)^\d+\s+(\d+)\s+\d+$",values) if 0<int(t)<PENDING)
-    start,end=(bounds[section[k]] for k in ("first","last"))
+    start,end=bounds[first],bounds[last]
     times=sorted(t for t in stamps if start<=t<=end)
     pairs=list(zip(times,times[1:]))
     if [b-a for a,b in pairs]!=measured:raise ValueError("Mismatched intervals")

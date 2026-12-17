@@ -148,7 +148,7 @@ public final class MainActivity extends Activity {
         File dir=getExternalFilesDir(null);
         if(dir==null)return;
         long start=SystemClock.elapsedRealtime();
-        String name="ori-progress-0.20.46-"+System.currentTimeMillis()+"-"+android.os.Process.myPid()+".csv";
+        String name="ori-progress-0.20.47-"+System.currentTimeMillis()+"-"+android.os.Process.myPid()+".csv";
         File file=new File(dir,name);
         try{
             if(!file.createNewFile())return;
@@ -254,7 +254,7 @@ public final class MainActivity extends Activity {
         scroll=new ScrollView(this);scroll.setBackgroundColor(0xff08181f);
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(22),dp(34),dp(22),dp(26));scroll.addView(panel);
-        line("ANDROID ARM64   /   0.20.46",12,0xff79d7c6,10).setTypeface(Typeface.MONOSPACE);
+        line("ANDROID ARM64   /   0.20.47",12,0xff79d7c6,10).setTypeface(Typeface.MONOSPACE);
         line("Ori and the Will of the Wisps",23,Color.WHITE,10).setTypeface(Typeface.DEFAULT_BOLD);
         line("Saída do Unity   ·   Direct3D 11 → Vulkan",14,0xffbacfd4,16);
         video=new SurfaceView(this);
@@ -397,11 +397,17 @@ public final class MainActivity extends Activity {
                     }
                     boolean testedPoco = "duchamp".equals(android.os.Build.DEVICE)
                             && "2311DRK48I".equals(android.os.Build.MODEL);
+                    boolean steady = testedPoco && !fullHD
+                            && !getIntent().hasExtra("nativejobs")
+                            && !getIntent().getBooleanExtra("autocheck",false)
+                            && !getIntent().getBooleanExtra("workercost",false)
+                            && getIntent().getBooleanExtra("duoplay",true);
+                    boolean reuse = getIntent().getBooleanExtra("reusepresent",steady);
                     if(getIntent().getBooleanExtra("pool16",testedPoco))
                         android.system.Os.setenv("ORI_POOL16","1",true);
                     if(testedPoco && getIntent().getBooleanExtra("presentbench",false))
                         android.system.Os.setenv("ORI_PRESENT_BENCH","1",true);
-                    else if(testedPoco && getIntent().getBooleanExtra("reusepresent",false))
+                    else if(testedPoco && reuse)
                         android.system.Os.setenv("ORI_PRESENT_REUSE","1",true);
                     if(getIntent().getBooleanExtra("presentprobe",false))
                         android.system.Os.setenv("ORI_PRESENT_PROBE","1",true);
@@ -411,7 +417,8 @@ public final class MainActivity extends Activity {
                         android.system.Os.setenv("ORI_RCPC_BENCH","1",true);
                     else if(testedPoco && getIntent().getBooleanExtra("rcpcplay",true))
                         android.system.Os.setenv("ORI_RCPC_PLAY","1",true);
-                    String nativeJobs=getIntent().getStringExtra("nativejobs");
+                    String nativeJobs=steady?"logicsteady":getIntent().getStringExtra("nativejobs");
+                    android.system.Os.unsetenv("ORI_LOGIC");
                     android.system.Os.unsetenv("ORI_SPLIT");
                     if(testedPoco && !fullHD && ("split".equals(nativeJobs)
                             || "splitcost".equals(nativeJobs) || "splitorder".equals(nativeJobs))
@@ -431,7 +438,8 @@ public final class MainActivity extends Activity {
                                 || "logicblock".equals(nativeJobs) || "logicscan".equals(nativeJobs)
                                 || "logicduo".equals(nativeJobs)
                                 || "logictrio".equals(nativeJobs) || "logicduoplay".equals(nativeJobs)
-                                || "logictrioplay".equals(nativeJobs)) && getIntent().getBooleanExtra("reusepresent",false)
+                                || "logictrioplay".equals(nativeJobs) || "logicsteady".equals(nativeJobs)
+                                || "logicmain".equals(nativeJobs) || "logicmainplay".equals(nativeJobs)) && reuse
                                 && getIntent().getBooleanExtra("rcpcplay",true)
                                 && !getIntent().getBooleanExtra("parallelbc7",false)))
                             && !getIntent().getBooleanExtra("inspectactor",false)

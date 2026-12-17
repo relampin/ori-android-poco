@@ -45,6 +45,25 @@ class RouteChecks(unittest.TestCase):
                     lines[:-1]+[lines[-1].replace("22 576","22 0")]):
             with self.assertRaises(ValueError):keys(bad)
 
+    def test_steady_identity(self):
+        from poco_route import steady_start
+        host="12-17 09:00:00.021 100 101 I "
+        text="\n".join(host+x for x in (
+            "OriNative: GuestSurface request=1280x720",
+            "OriNative: CopyTrial supported=1 run=2",
+            "OriJobs : PlayStart frame=7200 unit=2471",
+            "OriJobs : PlayActive frame=7320 unit=2471",
+            "OriNative: Live 7290 1 2 299 3 4 576",
+            "OriNative: Live 7350 1 2 299 3 4 576",
+            "OriNative: Live 7410 1 2 299 3 4 576"))
+        self.assertEqual(steady_start(text,100),(101,7200))
+        for src,dst in (("1280x720","1920x1080"),("run=2","run=1"),("2471","2470"),
+                        ("7320","7560"),("7410 1 2 299","7410 1 2 300")):
+            with self.assertRaises(ValueError):steady_start(text.replace(src,dst),100)
+        for extra in ("OriJobs : LogicCancel frame=7411 unit=2471","OriPerf : WorkerTimer enabled=1",
+                      "OriTextures : PresentTiming frame=7320 inspect=1","OriJobs : PlayStart frame=7200 unit=2471"):
+            with self.assertRaises(ValueError):steady_start(text+"\n"+host+extra,100)
+
     def test_synthetic_route(self):
         for keys in (4,8):
             with self.subTest(keys=keys):self.simulate(keys)

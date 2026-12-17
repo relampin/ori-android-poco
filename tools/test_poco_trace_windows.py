@@ -29,6 +29,18 @@ class TestTraceWindows(unittest.TestCase):
         with self.assertRaises(ValueError):slow_frames(ok+"\n"+ok,100,101,1,4)
         with self.assertRaises(ValueError):slow_frames(fail.replace("minor=-1","minor=0"),100,101,1,4)
 
+    def test_interactive_pairs(self):
+        from test_poco_frames import batch
+        from poco_frames import parse
+        from poco_trace_windows import display_pairs
+        events=[batch(1,6,keys=4),batch(6,10,keys=7)]
+        elapsed=[]
+        parse(events,5,1,10,allow_input=True,intervals_ns=elapsed)
+        pairs=display_pairs(events,1,10,elapsed)
+        self.assertEqual(len(pairs),9)
+        self.assertEqual(pairs[-1],(1900000000,2000000000))
+        with self.assertRaises(ValueError):display_pairs(events,1,10,elapsed[:-1])
+
     def test_display_timeline(self):
         from poco_trace_windows import display_gaps
         data="7\nTimes\n1000\n10 20000000 11000000\n20 220000000 200000000\n30 440000000 436000000\nTask\n"

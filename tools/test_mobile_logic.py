@@ -33,10 +33,10 @@ rng = Random(243)
 DATA, REGS, SAVED = (rng.randbytes(4096) for _ in range(3))
 
 
-def packaged(cpu):
+def packaged(cpu,base):
     """Run the clean paths from the library verified by test_managed --check."""
     lib=mobile.parent/"apk/libunityboot.so"
-    names={COPY,GATHER,"ori_logic_mask","ori_logic_fast","ori_logic_counts"}
+    names={base,GATHER,"ori_logic_mask","ori_logic_fast","ori_logic_counts"}
     output=subprocess.check_output([BIN/"llvm-nm.exe","--dynamic",lib],text=True)
     sym={line.split()[-1]:int(line.split()[0],16) for line in output.splitlines()
          if line.split() and line.split()[-1] in names}
@@ -48,7 +48,7 @@ def packaged(cpu):
         size,num=struct.unpack_from("<HH",header,54)
         text,=[ph for ph in (struct.unpack("<II6Q",file.read(size)) for _ in range(num))
                if ph[0]==1 and ph[1]&1]
-        for name in (COPY,GATHER):
+        for name in (base,GATHER):
             address=sym[name]&~4095
             offset=address-text[3]
             assert 0<=offset<=text[5]-0x4000
@@ -61,13 +61,13 @@ def packaged(cpu):
     cpu.mem_map(page,4096)
     loads=[]
     hook=cpu.hook_add(UC_HOOK_MEM_READ,lambda uc,kind,addr,size,value,ctx:loads.append((addr,size)))
-    for entry in (sym[GATHER],sym[COPY]+SLICES[1][2]+4):
+    for entry in (sym[GATHER],sym[base]+SLICES[1][2]+4):
         cpu.emu_start(entry,entry+8,count=2)
     cpu.hook_del(hook)
     assert len(loads)==2 and loads[0]==loads[1] and loads[0][1]==4
     active=loads[0][0]
     assert page<=active<page+4096 and active not in sym.values()
-    return sym[COPY],sym[GATHER],active,sym["ori_logic_fast"],sym["ori_logic_counts"]
+    return sym[base],sym[GATHER],active,sym["ori_logic_fast"],sym["ori_logic_counts"]
 
 
 def machine(folder, version):
@@ -82,8 +82,8 @@ def machine(folder, version):
     cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
     cpu.ctl_set_cpu_model(UC_CPU_ARM64_MAX)
     cpu.mem_map(STATE,0x40000)
-    if version==2:
-        routine,gather,active,fast,stats=packaged(cpu)
+    if version>=2:
+        routine,gather,active,fast,stats=packaged(cpu,"ori_main_rcpc" if version==3 else "ori_main_base")
     else:
         elf=load_objects(cpu,folder,version,a,b)
         routine=elf.get_symbol(COPY).value
@@ -144,6 +144,10 @@ def runner(cpu,version,routine,gather,begin,end,active,fast,stats):
                 ins=int.from_bytes(uc.mem_read(address,size),"little")
                 # Include DMB and acquire/release operations, ignoring registers.
                 if ins & 0xfffff0ff == 0xd50330bf:accesses.append(("dmb",ins))
+                # The static check in mobile_main validates the exact replacements.
+                # Normalize LDAPR here only for comparing load widths and order.
+                if version==3 and ins & 0x3ffffc00 == 0x38bfc000:
+                    ins=(ins & 0xc00003ff) | 0x08dffc00
                 if ins & 0x3fbffc00 == 0x089ffc00:accesses.append(("ordered",ins>>10))
             def memory(uc,kind,addr,size,value,_):
                 accesses.append((kind,addr,size))
@@ -187,6 +191,7 @@ def compare(folder):
     subprocess.run([*FLAGS,"-I",SRC,"-c","-x","c","-","-o",folder/"stub.o"],input=STUB,text=True,check=True)
     prev,new=(machine(folder,i) for i in range(2))
     linked=machine(folder,2) if "--linked" in sys.argv else None
+    rcpc=machine(folder,3) if linked else None
     print("ARM64 instruction counts: 0.20.42 / other unit / reference / candidate / metered reference / metered candidate")
     for unit in (330,426):
         checks=traces=0
@@ -207,6 +212,8 @@ def compare(folder):
                 assert actual==baseline,(unit,mode,args,[a==b for a,b in zip(actual,baseline)])
                 if linked and mode<4:
                     assert linked(unit,mode,*args)==(actual,count),(unit,mode,args)
+                    if unit==330:
+                        assert rcpc(unit,mode,*args)==(actual,count),("rcpc",unit,mode,args)
                 totals.append(count)
             if trace:
                 traces+=1
@@ -214,7 +221,7 @@ def compare(folder):
                     print(unit,n,"misaligned" if src%4 else "aligned",*totals)
             checks+=1
         print(unit,checks,"cases x 5 paths,",traces,"with access and barrier traces passed")
-    if linked:print("Packaged libboot.so matched the objects in all 3 clean modes")
+    if linked:print("Packaged 330 loops (base and RCpc) and 426 matched the objects in all 3 clean modes")
 
 
 if __name__=="__main__":
