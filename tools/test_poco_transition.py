@@ -31,6 +31,33 @@ class Transition(unittest.TestCase):
         with self.assertRaises(ValueError):accept((9200,299,123,6,55),9100,5)
         with self.assertRaises(ValueError):latest(log.replace("9101","8800"),100)
 
+    def test_scheduler_coverage(self):
+        from poco_stall_trace import windows
+        raw=[dict(frame=3,end_ns=300_000_000,wall_us=250_000,cpu_us=100_000),
+             dict(frame=4,end_ns=560_000_000,wall_us=260_000,cpu_us=40_000)]
+        stalls=[dict(frame=i,thread=dict(cpuUs=cpu),level=299,reads=0,bytes=0,
+                     readUs=0,presentUs=100) for i,cpu in [(3,100000),(4,40000)]]
+        offset=5000
+        states=[(5000,150_005_000,"Running"),(150_005_000,300_005_000,"S"),
+                (300_005_000,500_005_000,"S")]
+        seen,excluded=windows(raw,stalls,states,offset)
+        self.assertEqual(excluded,[4])
+        self.assertEqual(seen[0]["states_ms"],{"Running":100.0,"S":150.0})
+        self.assertEqual(seen[0]["thread_clock_delta_ms"],0.0)
+        self.assertEqual(seen[0]["io"]["presentUs"],100)
+        self.assertEqual(windows(raw,stalls,states[:1],offset),([],[3,4]))
+        stalls[0]["thread"]["cpuUs"]=2
+        with self.assertRaises(ValueError):windows(raw,stalls,states,offset)
+
+    def test_graphics_brackets(self):
+        from poco_stall_trace import pipeline_windows
+        log="".join(self.prefix.replace("OriNative","OriTextures")+
+                    f"Pipelines frame={n} ready={r} invalid=0 failed=0\n" for n,r in [(10,1),(20,3),(30,5)])
+        windows=pipeline_windows(log,100,120,[5,12,19,20,33])
+        self.assertEqual(windows,[dict(first=10,last=20,frames=[12,19],ready=2,invalid=0,failed=0)])
+        with self.assertRaises(ValueError):pipeline_windows(log,100,122,[19])
+        with self.assertRaises(ValueError):pipeline_windows(log.replace("ready=3","ready=0"),100,120,[19])
+
     def test_same_snapshot_only(self):
         from poco_transition import display_stalls
         def batch(second,frame,values):
