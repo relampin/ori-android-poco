@@ -24,7 +24,46 @@ class RouteChecks(unittest.TestCase):
         with self.assertRaises(ValueError):read(text+"\n"+job+"LogicCancel frame=9499 unit=2462")
         with self.assertRaises(ValueError):read(text,2)
 
+    def test_idle_counter_mismatch(self):
+        from poco_route import idle_keys
+        d={k:dict(keys=4,scene=299) for k in ("first","trial","last","all")}
+        self.assertEqual(idle_keys(d),4)
+        for value in (dict(keys=8,scene=299),dict(keys=4,scene=298),dict(scene=299)):
+            with self.assertRaises(ValueError):idle_keys(dict(d,trial=value))
+
+    def test_independent_play_phase(self):
+        from poco_route import play_keys
+        job="12-17 09:01:00.400 100 101 I OriJobs : "
+        lines=[job+"PlayStart frame=7920 unit=2462",job+"PlayActive frame=8040 unit=2462"]
+        lines.extend(f"12-17 09:01:02.004 100 105 I OriNative: Live {f} 47899 2700033 299 6626725 {k} 576"
+                     for f,k in ((7921,21),(7970,22),(8030,22),(8088,22)))
+        def keys(records):return play_keys("\n".join(records),100,101,2462,7920)
+        self.assertEqual(keys(lines),22)
+        for bad in (lines[:-1],lines[:1]+lines[2:],lines+[job+"LogicCancel frame=8092 unit=2462"],
+                    lines[:-1]+[lines[-1].replace("22 576","23 576")],
+                    lines[:-1]+[lines[-1].replace("299 ","298 ")],
+                    lines[:-1]+[lines[-1].replace("22 576","22 0")]):
+            with self.assertRaises(ValueError):keys(bad)
+
     def test_synthetic_route(self):
+        for keys in (4,8):
+            with self.subTest(keys=keys):self.simulate(keys)
+
+    def test_next_record_preserves_incomplete_captures(self):
+        import tempfile
+        from pathlib import Path
+        from poco_route import next_record
+        with tempfile.TemporaryDirectory() as td:
+            prefix=str(Path(td)/"test-")
+            raw,summary=next_record(prefix)
+            self.assertEqual(raw.name,"test-movement.jsonl")
+            raw.touch()
+            _,second=next_record(prefix)
+            self.assertEqual(second.name,"test-movement-2.json")
+            second.touch()
+            self.assertEqual(next_record(prefix)[0].name,"test-movement-3.jsonl")
+
+    def simulate(self,keys):
         # No device access. Replay a complete 16-action session, including
         # the wait for the trailing 120-frame activation record.
         from pathlib import Path
@@ -55,7 +94,7 @@ class RouteChecks(unittest.TestCase):
             end=(frame//120)*120+(120 if check_end==2 else 0)
             jobs=["12-16 08:04:00.021 5 9 I OriJobs : Play"+("Active" if f>2400 else "Start")+
                   f" frame={f} unit=2462" for f in range(2400,end+1,120)]
-            jobs.append(f"12-16 08:04:00.021 5 7 I OriNative: Live {frame} 1 22 299 23 {4+n} 511")
+            jobs.append(f"12-16 08:04:00.021 5 7 I OriNative: Live {frame} 1 22 299 23 {keys+n} 511")
             return "\n".join(jobs)
         class Complete:
             def done(self):return False
@@ -65,11 +104,11 @@ class RouteChecks(unittest.TestCase):
             def __enter__(self):return self
             def __exit__(self,*a):pass
             def submit(self,fn,serial,pid,tid,p,*args,**kwargs):
-                events=[batch(2401+40*i,2441+40*i,4+i) for i in range(17)]
+                events=[batch(2401+40*i,2441+40*i,keys+i) for i in range(17)]
                 p.write_text("\n".join(map(json.dumps,events)))
                 return Complete()
         report=dict(pid=5,host_tid=9,unit=2462,diagnostic=False,frames=1440,
-                    display={"all":{"keys":4}},start=840)
+                    display={k:dict(keys=keys,scene=299) for k in ("first","trial","last","all")},start=840)
         with tempfile.TemporaryDirectory() as td,patch.object(poco_route,"device",return_value=(phone,{"model":"2311DRK48I"})), \
              patch.object(poco_route,"ThreadPoolExecutor",Pool),patch.object(poco_route.time,"sleep"),redirect_stdout(StringIO()):
             prefix=str(Path(td)/"sim-")
@@ -77,6 +116,7 @@ class RouteChecks(unittest.TestCase):
             poco_route.measure(prefix)
             result=json.loads(Path(prefix+"movement.json").read_text())
         self.assertEqual(result["input_delta"],16)
+        self.assertEqual((result["keys"],result["keys_end"]),(keys,keys+16))
         self.assertEqual(result["intervals"],640)
         self.assertEqual(result["activation"][-1],3120)
         self.assertEqual(len(taps),16)

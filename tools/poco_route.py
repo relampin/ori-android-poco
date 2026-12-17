@@ -56,14 +56,59 @@ def state(log,pid,tid,unit,first,initial_keys,count):
     return latest,played
 
 
-def measure(prefix):
+def idle_keys(display):
+    """Menu inputs can vary. Require one stable counter throughout the idle test."""
+    baseline=display.get("all",{}).get("keys")
+    if type(baseline) is not int or baseline<0:raise ValueError("Invalid input baseline")
+    for name in ("first","trial","last","all"):
+        part=display.get(name,{})
+        if part.get("scene")!=299 or part.get("keys")!=baseline:
+            raise ValueError("Scene or input changed during the idle comparison")
+    return baseline
+
+
+def play_keys(log,pid,tid,unit,first):
+    samples=[]
+    for _,msg in rows(log,pid,"OriNative"):
+        m=re.fullmatch(r"Live (\d+) \d+ \d+ (-?\d+) (\d+) (\d+) (\d+)",msg)
+        if m and int(m[1])>=first:samples.append(tuple(map(int,m.groups())))
+    tail=samples[-3:]
+    if (len(tail)<3 or any(s[1]!=299 or not s[4] for s in tail)
+            or len({s[2:4] for s in tail})!=1 or not tail[0][0]<tail[1][0]<tail[2][0]):
+        raise ValueError("Wait for three stable live samples after PlayStart")
+    keys=tail[-1][3]
+    _,played=state(log,pid,tid,unit,first,keys,0)
+    if len(played)<2:raise ValueError("Wait for PlayActive")
+    return keys
+
+
+def next_record(prefix):
+    stem=prefix+"movement"
+    index=1
+    while True:
+        name=stem if index==1 else f"{stem}-{index}"
+        files=Path(name+".jsonl"),Path(name+".json")
+        if not any(p.exists() for p in files):return files
+        index+=1
+
+
+def measure(prefix,play_pid=None):
     def path(suffix):return Path(prefix+suffix)
-    report=json.loads(path("conditions.json").read_text(encoding="utf8"))
+    if play_pid is None:
+        report=json.loads(path("conditions.json").read_text(encoding="utf8"))
+        keys=idle_keys(report["display"])
+    else:
+        # This path checks configuration only. Never restore a rejected idle result.
+        from poco_logic import analyze
+        def read(tag):return path(tag+".log").read_text(encoding="utf8")
+        report=analyze(read("OriJobs"),read("OriTextures"),read("OriPerf"),play_pid)
+        surface=[(t,m) for t,m in rows(read("OriNative"),play_pid,"OriNative") if m.startswith("GuestSurface request=")]
+        if surface!=[(report["host_tid"],"GuestSurface request=1280x720")]:
+            raise ValueError("Unexpected render surface")
     pid,tid,unit=report["pid"],report["host_tid"],report["unit"]
     if report["diagnostic"] or unit not in (2462,2463) or not all(isinstance(v,int) and v>0 for v in (pid,tid)):
         raise ValueError("Expected a clean combined run")
-    keys=report["display"]["all"]["keys"]
-    if keys!=4 or report["frames"]!=1440:raise ValueError("Unexpected initial state")
+    if report["frames"]!=1440:raise ValueError("Unexpected initial state")
     first=report["start"]+1560
     phone,info=device()
     if info["model"]!="2311DRK48I" or phone("shell","wm size")!="Physical size: 1220x2712":
@@ -75,15 +120,18 @@ dumpsys window policy | grep showing= | head -1
 dumpsys battery | grep 'temperature:'
 dumpsys thermalservice | grep 'Thermal Status:' | head -1
 dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
-    def check(n):
-        log=phone("shell",f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I | "
+    def history():
+        return phone("shell",f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I | "
                    "grep -E 'PlayStart |PlayActive |LogicCancel |Live |Surface 0 nonblack=0 '")
+    if play_pid is not None:keys=play_keys(history(),pid,tid,unit,first)
+    def check(n):
+        log=history()
         event=state(log,pid,tid,unit,first,keys,n)
         status()
         return event
     check(0)
     stop=Event()
-    data=path("movement.jsonl")
+    data,summary=next_record(prefix)
     with ThreadPoolExecutor(max_workers=1) as pool:
         running=pool.submit(collect,serial,pid,tid,data,105,stop=stop)
         try:
@@ -118,14 +166,18 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
     events=list(map(json.loads,data.read_text().splitlines()))
     measured=[]
     result=parse(events,pid,start,last,allow_input=True,intervals_ns=measured)
-    if result["input_delta"]!=16 or result["tid"]!=tid or result["scene"]!=299:
+    if result["keys"]!=keys or result["input_delta"]!=16 or result["tid"]!=tid or result["scene"]!=299:
         raise ValueError("Route mismatch")
-    result.update(unit=unit,activation=activation,above_200_ms=sum(x>200_000_000 for x in measured))
-    with path("movement.json").open("x",encoding="utf8") as f:json.dump(result,f,indent=2)
+    result.update(unit=unit,activation=activation,above_200_ms=sum(x>200_000_000 for x in measured),
+                  standalone=play_pid is not None)
+    with summary.open("x",encoding="utf8") as f:json.dump(result,f,indent=2)
+    print(summary)
     print(json.dumps(result))
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prefix",help="File prefix of the current logicduoplay or logictrioplay run")
-    measure(parser.parse_args().prefix)
+    parser.add_argument("--play-pid",type=int,help="Validate the active play phase independently of idle FPS")
+    args=parser.parse_args()
+    measure(args.prefix,args.play_pid)

@@ -1,6 +1,8 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**A 0.20.46 mediu 13,01 → 13,78 FPS em 720p com Ori parado no Pântano Tinteiro.** Em teste separado no mesmo APK, a rotina 426 e seu chamador reduziram o tempo da lógica de 49,32 para 43,32 ms de CPU por quadro. O 1% low caiu de 7,74 para 6,25 FPS e a medição combinada com a 610 foi interrompida pela desconexão do USB. O [relatório de desempenho](DESEMPENHO.md) inclui as medições e o roteiro de teste em movimento. As opções experimentais permanecem desligadas ao abrir pelo ícone.
+**A 0.20.46 registrou 16,37 FPS em movimento em 720p no Poco X6 Pro**, com a lógica da 426 e a cópia da 610 ativas. Dois percursos de salto e deslocamento no Pântano Tinteiro somaram 133,36 segundos, com 1% low de 10,86 FPS e nenhum intervalo acima de 200 ms. A meta de 30 FPS continua aberta. As opções experimentais permanecem desligadas ao abrir pelo ícone.
+
+O [relatório de desempenho](DESEMPENHO.md) traz as condições dos testes e como repeti-los. Na medição isolada da rotina 426 com Ori parado, a média passou de 13,01 para 13,78 FPS. A comparação em repouso com as duas rotinas foi descartada por mudança no contador de entradas.
 
 **A 0.20.45 registrou 11,67 FPS com movimento e saltos em 720p no Pântano Tinteiro, na configuração padrão.** A meta é sustentar 30 FPS.
 

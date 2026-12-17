@@ -1,8 +1,25 @@
-# Desempenho no POCO X6 Pro · 16/12/2026
+# Desempenho no POCO X6 Pro · 17/12/2026
 
 ## Prioridade atual em 720p
 
-**O percurso com movimento e saltos no Pântano Tinteiro alcançou 11,67 FPS na 0.20.45, 11,34 FPS na 0.20.43, 11,15 na 0.20.41 e 11,07 na 0.20.35.** Para chegar a 30 FPS sustentados, o quadro precisa caber em 33,33 ms. A thread Android que executa o Unity consumiu 85,02 ms de CPU por quadro nas janelas completas do percurso da 0.20.43, com os experimentos desligados. O jogo continua em 720p até atingir a meta durante a partida.
+**A 0.20.46 registrou 16,37 FPS em movimento com as rotinas 426 e 610 ativas.** O tempo médio entre exibições ficou em 61,09 ms. Para sustentar 30 FPS, cada quadro precisa caber em 33,33 ms. Todos os intervalos medidos excederam esse limite.
+
+### 0.20.46 · Dois percursos no Pântano Tinteiro em 17/12
+
+APK de código 109, SHA-256 `04bfd72472b187099c00785bb7ab448dc22264ebbac660b9f2756e81f571d405`, verificado diretamente no Poco. A superfície do jogo foi de 1280 × 720. O modo experimental `logicduoplay` combinou a rotina 426 e seu chamador na tarefa 0 com a cópia de buffers da 610 na tarefa 11. A variante 330 permaneceu desligada.
+
+| Movimento em 720p | Intervalos | Duração | FPS | Quadro médio | P95 | 1% low | Pico | Acima de 200 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.20.46 · primeira rodada | 1.123 | 68,62 s | 16,366 | 61,10 ms | 66,49 ms | 10,179 | 140,88 ms | 0 |
+| 0.20.46 · segunda rodada | 1.060 | 64,74 s | 16,372 | 61,08 ms | 66,50 ms | 12,260 | 99,93 ms | 0 |
+| **0.20.46 · duas rodadas** | **2.183** | **133,36 s** | **16,369** | **61,09 ms** | **66,49 ms** | **10,862** | **140,88 ms** | **0** |
+| 0.20.45 · padrão em 16/12 | 755 | 64,70 s | 11,669 | 85,70 ms | 107,98 ms | 5,021 | 307,27 ms | 3 |
+
+Cada percurso teve quatro ciclos de salto, direita, salto e esquerda. A medição reuniu apenas intervalos do SurfaceFlinger dentro de cada percurso. A média e o 1% low foram calculados sobre os intervalos originais, excluindo a pausa entre rodadas. A amostra é insuficiente para o 0,1% low. Não houve coleta Perfetto, amostragem de funções ou relógios por tarefa durante esses percursos. O tempo de GPU por quadro continua sem medição.
+
+**O comparativo em repouso foi descartado.** O contador de entradas mudou de 14 para 22 durante a comparação dos quadros 6.360 a 7.800 do processo 25590. O modo de partida começou no 7.920 e confirmou atividade das duas rotinas a cada 120 quadros até depois dos dois percursos. O [coletor](tools/poco_route.py) verificou a cena 299 e três leituras estáveis antes de cada rodada independente. Os quadros 8.616 a 9.741 registraram 22 → 38 entradas, e os quadros 10.854 a 11.915 registraram 39 → 55. No intervalo entre as rodadas, duas capturas confirmaram Ori no ar e de volta à plataforma.
+
+A diferença de 40,3% sobre a média da 0.20.45 é uma comparação histórica. Na 0.20.46, a bateria variou de 39,5 a 40,0 °C e a frequência mediana da política 7 foi de 2,10 GHz. Na 0.20.45, foram 41,7 °C e 1,90 GHz. O estado térmico ficou em 0 nas duas versões. A diferença entre sessões não permite atribuir todo o ganho às otimizações. A ausência de picos acima de 200 ms nestes dois percursos também não garante a eliminação dos travamentos. O próximo controle útil é repetir o mesmo percurso com as rotinas desligadas no mesmo APK e em condições térmicas próximas.
 
 ### 0.20.46 · Lógica principal e intervalos lentos no Poco
 
@@ -36,7 +53,7 @@ O processo 25903 iniciou `logicduoplay` com o mesmo save. O USB foi desconectado
 3. Executar `python tools/poco_route.py PREFIXO` com o caminho impresso no primeiro passo até o hífen anterior a `conditions.json`. A [ferramenta de percurso](tools/poco_route.py) requer o Poco 2712 × 1220 desbloqueado e o mesmo processo do teste. O render continua em 1280 × 720. São quatro ciclos de salto, direita, salto e esquerda, com intervalo planejado de 3,9 s entre ações. O coletor exige a confirmação da última janela de atividade e 16 entradas na cena 299. A captura fica em `movement.jsonl`, com os resultados em `movement.json`.
 4. Conferir visualmente o personagem, o salto e a aterrissagem após a coleta. Os contadores de comandos não comprovam a animação. Uma interrupção ou troca de processo exige uma nova rodada. Não somar dados de processos diferentes para preencher lacunas.
 
-O teste de percurso completo foi simulado no PC. A execução desse roteiro no aparelho está pendente.
+Se a comparação em repouso for rejeitada por comandos, a etapa de movimento pode ser medida separadamente depois da confirmação de `PlayActive` e de três leituras estáveis. Usar `python tools/poco_route.py PREFIXO --play-pid PID` no processo original com os logs preservados. A ferramenta valida o modo de teste, a superfície, a cena e a atividade das duas rotinas. Ela não recupera nem atribui FPS à etapa em repouso. Para uma segunda rodada no mesmo processo, repetir esse comando. Os arquivos recebem sufixos numéricos para preservar as capturas anteriores.
 
 #### O que o perfil permitiu testar
 
