@@ -1,6 +1,6 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**A 0.20.48 está pronta para teste no Poco.** O APK ARM64 foi verificado no PC. O novo ensaio de 720p abrange 439 funções do Unity e 99 do GameAssembly. O [relatório de desempenho](DESEMPENHO.md) descreve a cobertura, a correção de exceções e a comparação preparada para o aparelho. A abertura pelo ícone preserva a 426 e a 610. Ainda não há medição de FPS da 0.20.48.
+**A 0.20.48 registrou 16,14 FPS em movimento no POCO X6 Pro em 720p.** O teste opcional de 439 funções do Unity e 99 do GameAssembly reduziu o tempo da lógica de 46,56 para 41,40 ms por quadro na mesma execução, uma economia de 11,07%. O [relatório de desempenho](DESEMPENHO.md) detalha os 2.090 intervalos exibidos, a comparação em repouso descartada por entradas adicionais e os controles necessários para isolar a variação de FPS. Pelo ícone, continuam ativas a 426 e a 610.
 
 **A 0.20.47 mantém a 426 e a 610 na abertura normal em 720p no POCO X6 Pro.** A rotina 330 experimental reduziu o custo de CPU da lógica de 47,30 para 44,81 ms por quadro. Com Ori parado, a média subiu de 16,54 para 17,23 FPS. A meta de 30 FPS continua aberta.
 

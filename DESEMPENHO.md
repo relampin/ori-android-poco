@@ -2,11 +2,13 @@
 
 ## Prioridade atual em 720p
 
+**A 0.20.48 registrou 16,14 FPS em movimento em 720p.** A CPU da tarefa principal caiu de 46,56 para 41,40 ms por quadro no ensaio controlado. Os percursos completos somaram 32 comandos. A meta de 30 FPS continua aberta.
+
 **A 0.20.47 reduziu o custo de CPU da lógica de 47,30 para 44,81 ms por quadro no Pântano Tinteiro.** Com Ori parado, a média limpa passou de 16,54 para 17,23 FPS. Nos dois percursos com a rotina 330 experimental, o Poco registrou 15,94 e 15,39 FPS. Após mais de duas horas com o jogo aberto, a configuração normal marcou 13,61 FPS. A meta de 30 FPS exige 33,33 ms por quadro. A tarefa principal sozinha ainda ultrapassa esse orçamento em 11,48 ms.
 
 ### 0.20.48 · Tarefa principal do Unity e do GameAssembly
 
-**APK 111 verificado no PC. O desempenho no Poco ainda está por medir.** O SHA-256 é `e4eeec7ba4bbcaf328cb1ce5b9d6c656b47e710f79e58545560fb5cd9c15f711`. A assinatura e a biblioteca DXVK coincidem com as da 0.20.47. Pelo ícone, permanecem as rotinas 426 e 610. A 330 e as novas variantes exigem um ensaio explícito.
+**APK 111 instalado e testado no Poco.** O SHA-256 é `e4eeec7ba4bbcaf328cb1ce5b9d6c656b47e710f79e58545560fb5cd9c15f711`. A assinatura e a biblioteca DXVK coincidem com as da 0.20.47. Pelo ícone, permanecem as rotinas 426 e 610. A 330 e as novas variantes exigem um ensaio explícito.
 
 #### Escolha das funções
 
@@ -29,7 +31,35 @@ O [compilador das variantes](tools/mobile_wide.py) usa uma [lista de índices](t
 - [Comparação de estado](tools/test_wide_state.py) · Em 3.228 pares de entradas sintéticas, 721 chegaram ao retorno e 1.221 à mesma chamada externa, sem divergência na memória e no estado do processador simulado. Foram 458 funções com alguma comparação e 210 com pelo menos um retorno completo. Ficaram inconclusivos 1.249 pares por dados ausentes ou limite de execução e 37 por chegarem a limites diferentes. O ensaio não cobre uma partida completa nem a ordem de memória entre núcleos.
 - [Leitura da 323](tools/test_mobile_scan.py) · A opção `--wide` comparou 600 casos da nova função com a referência. Também passaram as verificações da [330 e da 426](tools/test_mobile_logic.py) com `--linked`, as 147 sequências de ativação e 87 testes das ferramentas de coleta.
 
-#### Próximo ensaio no Poco
+#### Lógica no Poco em 17/12/2026
+
+Código [0717e9c](https://github.com/relampin/ori-android-poco/commit/0717e9c5a6363337619bd98aa8a2821b3330c4c9), APK 111 instalado por atualização. A sessão `logicwidecost` comparou do quadro 6.840 ao 8.280 da cena 299, com as rotinas 426, 610 e 330 ativas nas duas condições. A primeira entrada na cena ficou temporariamente preta durante o carregamento, com o contador em 5.689. A imagem já tinha voltado antes do início do ensaio. Uma entrada extra ocorreu no aquecimento. O contador permaneceu em cinco durante as 12 janelas. Os dois módulos sinalizaram atividade nas seis janelas centrais.
+
+| Média por quadro | Controle inicial | 538 variantes | Controle final | Controles reunidos |
+| --- | ---: | ---: | ---: | ---: |
+| CPU da tarefa 0 | 46,767 ms | 41,405 ms | 46,349 ms | 46,558 ms |
+| CPU da tarefa 11 | 17,883 ms | 17,923 ms | 17,854 ms | 17,869 ms |
+| CPU do executor | 64,952 ms | 59,635 ms | 64,513 ms | 64,733 ms |
+
+A tarefa 0 poupou **5,153 ms por quadro (11,07%)**. As médias das seis janelas com as variantes ficaram entre 40,949 e 42,202 ms. Os controles variaram de 46,010 a 47,400 ms. A variação da tarefa 11 foi de +0,054 ms. A lógica sozinha ainda excedeu em 8,07 ms o orçamento total de 33,33 ms.
+
+A bateria ficou entre 42,4 e 42,5 °C, com estado térmico 0. A frequência mediana observada na política 7 foi de 1,80 GHz. Considerando apenas janelas com pelo menos duas amostras na mesma frequência, a economia ficou em 5,239 ms (seis controles e cinco janelas otimizadas). A diferença para os 44,814 ms da 0.20.47 foi de 3,409 ms (7,61%). A medição anterior teve 1,90 GHz e bateria entre 41,1 e 41,3 °C. A comparação dentro da mesma execução dá a estimativa mais direta do efeito do lote. As frequências amostradas não identificam onde o executor rodou.
+
+#### Movimento em 720p sem temporizadores por tarefa
+
+O processo de `logicwideplay` carregou a mesma partida Normal a 0% no Pântano Tinteiro. A comparação em repouso foi **descartada**. A contagem de entradas passou de seis a doze no último controle. A fase independente de movimento começou após o quadro 8.400, com três leituras estáveis de cena, imagem e entradas, além da confirmação de atividade da unidade 2480. Cada coleta pelo SurfaceFlinger teve quatro ciclos de salto, direita, salto e esquerda. O contador foi de 12 a 28 na primeira e de 41 a 57 na terceira. A segunda tentativa teve entradas adicionais e foi interrompida. Seus intervalos ficaram fora do cálculo.
+
+| Percurso | Intervalos | Duração | FPS | Média | P95 | 1% low | Máximo |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Primeiro | 1.055 | 64,850 s | 16,268 | 61,470 ms | 66,484 ms | 10,043 FPS | 198,729 ms |
+| Terceiro | 1.035 | 64,668 s | 16,005 | 62,481 ms | 66,676 ms | 10,353 FPS | 132,752 ms |
+| Intervalos reunidos | 2.090 | 129,518 s | **16,137** | **61,970 ms** | 66,535 ms | 10,002 FPS | 198,729 ms |
+
+Nenhum intervalo ficou dentro de 33,33 ms ou passou de 200 ms nos percursos válidos. A pausa na entrada da cena foi anterior a essas medições. A amostra ficou abaixo dos 5.000 intervalos exigidos pelo coletor para o 0,1% low. A bateria marcou 43,0 e 43,1 °C, com estado térmico 0 e política 7 em 1,80 GHz nas amostras. As medianas da memória residente foram de 2.350 e 2.286 MiB. O executor registrou 98,27% e 98,34% de tempo de CPU nos intervalos de amostragem de sua thread. A ocupação da GPU não foi medida.
+
+O personagem começou em posições diferentes. Faltou um percurso de controle com as 538 variantes desligadas nas mesmas condições. A média histórica de 15,664 FPS na 0.20.47 teve outra frequência e outras posições. A economia de CPU foi confirmada na comparação parada. Para decidir se a variante deve virar padrão, o próximo teste é alternar `logicmainplay` e `logicwideplay` em movimento a partir da mesma posição e registrar as pausas na entrada da cena separadamente.
+
+#### Como repetir na 0.20.48
 
 1. Após a carga, atualizar preservando o save, confirmar 1280 × 720, carregar o mesmo ponto do Pântano Tinteiro e registrar a temperatura. Repetir o controle pelo ícone e conferir a imagem, o movimento e o salto.
 2. Rodar `python tools/poco_split_run.py logicwidecost` em sessão separada para medir CPU por quadro das tarefas 0 e 11. Descartar os FPS instrumentados. O ensaio 2480 mantém 426, 610 e 330 nas 12 janelas de 120 quadros. As três primeiras e as três últimas usam a referência. As seis centrais ativam as variantes só na tarefa 0. O coletor exige sinais de ambos os módulos nas janelas centrais e de nenhum nos controles. Esses sinais confirmam atividade por módulo e não contam chamadas individuais.
