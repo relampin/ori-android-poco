@@ -7,7 +7,7 @@ typedef struct {
     uint64_t calls,items,short_calls,fast_calls;
 } LogicCounts;
 extern unsigned ori_logic_mask,ori_logic_fast;
-extern __attribute__((visibility("hidden"))) unsigned ori_main_ran;
+extern __attribute__((visibility("hidden"))) unsigned ori_main_ran,ori_wide_seen;
 extern __attribute__((visibility("hidden"))) unsigned ori_logic_active;
 extern LogicCounts ori_logic_counts;
 typedef struct {
@@ -43,7 +43,7 @@ void ori_logic_reset(void);
 
 static inline void ori_logic_switch(unsigned slot){
     ori_prep_forget();
-    ori_logic_active=slot==0?(ori_logic_mask&(15u|64u|128u|256u|512u|1024u)):slot==11?(ori_logic_mask&48u):0;
+    ori_logic_active=slot==0?(ori_logic_mask&(15u|64u|128u|256u|512u|1024u|2048u)):slot==11?(ori_logic_mask&48u):0;
 }
 static inline __attribute__((always_inline)) int ori_logic_use(unsigned unit,uint64_t count){
     // Bits 0..1 select a loop. Bits 2..3 enable diagnostic counters.

@@ -24,7 +24,7 @@ def analyze(jobs,graphics,perf,pid):
 
     head=take("LogicStart","frame unit details owner")
     start,unit,details,owner=head.values()
-    if (not start or start%120 or unit not in (323,330,426,610,1426,1330,2462,2463,2470) or details not in (0,1)
+    if (not start or start%120 or unit not in (323,330,426,610,1426,1330,2462,2463,2470,2480) or details not in (0,1)
             or not owner):raise ValueError("Invalid start")
     for tid,line in rows(perf,pid,"OriPerf"):
         if ("enabled=1" in line or line.startswith(("WorkerCost ","WorkerEnd "))) and (
@@ -51,6 +51,9 @@ def analyze(jobs,graphics,perf,pid):
     if unit==2470:
         record_name="MainWindow"
         counters="pair render main"
+    if unit==2480:
+        record_name="WideWindow"
+        counters="pair render main modules"
     windows=[]
     for i in range(12):
         end=start+120*(i+1)
@@ -61,6 +64,9 @@ def analyze(jobs,graphics,perf,pid):
         if unit in (2462,2463):
             if (w["pair"],w["render"],w["block"])!=(w["fast"],w["fast"],int(unit==2463)*w["fast"]):
                 raise ValueError("Unexpected combined activation")
+        elif unit==2480:
+            if (w["pair"],w["render"],w["main"],w["modules"])!=(1,1,1,3*w["fast"]):
+                raise ValueError("Missing or unexpected task-0 variant")
         elif unit==2470:
             if (w["pair"],w["render"],w["main"])!=(1,1,w["fast"]):
                 raise ValueError("Main trial lost a required optimization")
@@ -113,7 +119,7 @@ def analyze(jobs,graphics,perf,pid):
         if not index:identity=logic[0]["slot_tid"]
         if identity!=logic[0]["slot_tid"]:raise ValueError("Recycled worker")
         w["logic_cpu_ms_frame"]=logic[0]["cpu_ms_frame"]
-        if unit in (610,1426,1330,323,2470):w["render_cpu_ms_frame"]=next(r["cpu_ms_frame"] for r in costs["workers"] if r["presents"])
+        if unit in (610,1426,1330,323,2470,2480):w["render_cpu_ms_frame"]=next(r["cpu_ms_frame"] for r in costs["workers"] if r["presents"])
     if details:report["logic_worker"]=identity
     for name,group in (("first",windows[:3]),("trial",windows[3:9]),("last",windows[9:]),
                        ("reference",windows[:3]+windows[9:])):

@@ -81,6 +81,9 @@ if managed:
                              source/"native_jobs.c",source/"scheduler.c","-DORI_DUAL_TRIAL",source/"dual.c",
                              "-DORI_SPLIT_TRIAL",source/"split.c",
                              "-DORI_LOGIC_TRIAL",source/"logic_trial.c"])
+        if "--profiled" in sys.argv:
+            import mobile_wide
+            extra_native.extend(mobile_wide.build())
 shaders=LOCAL/"android-ndk-r27d/shader-tools/windows-x86_64"
 with (B/"monitor.h").open("w",encoding="ascii") as f:
     for stage in ("vert","frag"):

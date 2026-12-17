@@ -4,6 +4,38 @@
 
 **A 0.20.47 reduziu o custo de CPU da lógica de 47,30 para 44,81 ms por quadro no Pântano Tinteiro.** Com Ori parado, a média limpa passou de 16,54 para 17,23 FPS. Nos dois percursos com a rotina 330 experimental, o Poco registrou 15,94 e 15,39 FPS. Após mais de duas horas com o jogo aberto, a configuração normal marcou 13,61 FPS. A meta de 30 FPS exige 33,33 ms por quadro. A tarefa principal sozinha ainda ultrapassa esse orçamento em 11,48 ms.
 
+### 0.20.48 · Tarefa principal do Unity e do GameAssembly
+
+**APK 111 verificado no PC. O desempenho no Poco ainda está por medir.** O SHA-256 é `e4eeec7ba4bbcaf328cb1ce5b9d6c656b47e710f79e58545560fb5cd9c15f711`. A assinatura e a biblioteca DXVK coincidem com as da 0.20.47. Pelo ícone, permanecem as rotinas 426 e 610. A 330 e as novas variantes exigem um ensaio explícito.
+
+#### Escolha das funções
+
+O perfil da tarefa 0 da 0.20.43 contém 4.224 amostras em 720 quadros, de 7.321 a 8.040. Foi possível associar 898 funções à tradução local. A triagem separou 43 sem leituras candidatas, 43 com sincronização explícita ou estado estático e seis com tratamento próprio. A primeira montagem com 806 funções foi descartada porque redirecionava uma entrada de recuperação de exceção. A revisão cruzou as tabelas de exceções dos dois módulos com a seleção e retirou 268 funções, incluindo os respectivos pontos de recuperação.
+
+| Módulo | Funções recompiladas | Amostras históricas nas funções |
+| --- | ---: | ---: |
+| Unity | 439 | 1.934 |
+| GameAssembly | 99 | 125 |
+| Total | 538 | 2.059 |
+
+A cobertura de 48,7% do perfil inclui o tempo de instruções que permanecem iguais. A frequência de execução pode ter mudado desde a 0.20.43. As 17.742 instruções de leitura RCpc são uma contagem estática na biblioteca final.
+
+O [compilador das variantes](tools/mobile_wide.py) usa uma [lista de índices](tools/logic_profile.json) e confere o hash das funções e declarações. Com `ORI_COVERAGE=1`, a montagem `python tools/apk.py --managed --mobile --profiled` compila os corpos em objetos separados, com `-O1` ou `-O2` e `-march=armv8-a+rcpc`. Parte do GameAssembly também passa a usar otimização de compilador. O ensaio mede o efeito conjunto desse lote. A comparação dentro do APK compartilha o custo dos seletores. Comparar também a abertura normal com a versão anterior para detectar uma regressão nesse custo.
+
+#### Verificações locais
+
+- [Código intermediário](tools/test_wide_ir.py) · Em oito lotes, a saída LLVM otimizada de cada uma das 538 variantes coincidiu com a compilação sem RCpc no mesmo nível de otimização, descontado apenas o atributo de arquitetura. Isso preservou 17.779 leituras com aquisição e 12.051 escritas com liberação nessa etapa.
+- [Biblioteca ARM64](tools/test_mobile_wide.py) · 538 destinos na tabela, 3.228 caminhos de seleção, nenhuma interseção com os caminhos de exceção identificados. Passaram as verificações de 22 entradas de exceção e dos tratamentos originais das cenas 2, 5, 8 e 70.
+- [Comparação de estado](tools/test_wide_state.py) · Em 3.228 pares de entradas sintéticas, 721 chegaram ao retorno e 1.221 à mesma chamada externa, sem divergência na memória e no estado do processador simulado. Foram 458 funções com alguma comparação e 210 com pelo menos um retorno completo. Ficaram inconclusivos 1.249 pares por dados ausentes ou limite de execução e 37 por chegarem a limites diferentes. O ensaio não cobre uma partida completa nem a ordem de memória entre núcleos.
+- [Leitura da 323](tools/test_mobile_scan.py) · A opção `--wide` comparou 600 casos da nova função com a referência. Também passaram as verificações da [330 e da 426](tools/test_mobile_logic.py) com `--linked`, as 147 sequências de ativação e 87 testes das ferramentas de coleta.
+
+#### Próximo ensaio no Poco
+
+1. Após a carga, atualizar preservando o save, confirmar 1280 × 720, carregar o mesmo ponto do Pântano Tinteiro e registrar a temperatura. Repetir o controle pelo ícone e conferir a imagem, o movimento e o salto.
+2. Rodar `python tools/poco_split_run.py logicwidecost` em sessão separada para medir CPU por quadro das tarefas 0 e 11. Descartar os FPS instrumentados. O ensaio 2480 mantém 426, 610 e 330 nas 12 janelas de 120 quadros. As três primeiras e as três últimas usam a referência. As seis centrais ativam as variantes só na tarefa 0. O coletor exige sinais de ambos os módulos nas janelas centrais e de nenhum nos controles. Esses sinais confirmam atividade por módulo e não contam chamadas individuais.
+3. Rodar `python tools/poco_split_run.py logicwideplay` sem medidores de CPU. Depois da comparação em repouso, aguardar `PlayActive` da unidade 2480 e usar `python tools/poco_route.py PREFIXO --play-pid PID`. Repetir com `logicmainplay` para o controle em movimento, no mesmo ponto e em condição térmica semelhante.
+4. Conferir a distribuição dos tempos de quadro, travamentos acima de 200 ms, estabilidade da imagem, carregamento e transições. Manter o teste opcional até confirmar benefício reproduzível. A meta continua em 33,33 ms por quadro.
+
 ### 0.20.47 · Rotina 330 com a 426 e a 610 ativas
 
 Código [9721af1](https://github.com/relampin/ori-android-poco/commit/9721af17fc8b83abed1c6392f7e652a3985356af), APK ARM64 110, SHA-256 `3a698b29404790bbd967901c2fd70b0d9d97ace318d504716083e9c7bfd16a2a`. A instalação por atualização preservou a partida. A assinatura e a biblioteca DXVK coincidem com a 0.20.46, incluindo a correção de `geometryStreams`.

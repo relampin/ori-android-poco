@@ -29,6 +29,17 @@ class LaunchTests(unittest.TestCase):
                     self.assertEqual("presentbench" in args,mode=="compare")
                     self.assertEqual("reusepresent" in args,mode!="compare")
 
+    def test_048_wide_modes(self):
+        for mode in ("logicwide", "logicwideplay", "logicwidecost"):
+            with self.assertRaises(SystemExit):
+                self.launch(mode,["showing=false","versionName=0.20.47",""])
+            args=self.launch(mode,["showing=false","versionName=0.20.48","","Status: ok","2345"])[3].args
+            self.assertEqual(args[args.index("nativejobs")+1],mode.removesuffix("cost"))
+            self.assertEqual("workercost" in args,mode.endswith("cost"))
+            self.assertIn("reusepresent",args)
+            for flag in ("samplecpu","fullhd","presentprobe","pool8"):
+                self.assertNotIn(flag,args)
+
     def test_047_main_modes(self):
         for mode in ("logicmain", "logicmainplay", "logicmaincost"):
             with self.assertRaises(SystemExit):

@@ -2,12 +2,13 @@
 from pathlib import Path
 from random import Random
 import struct
+import sys
 import subprocess
 from tempfile import TemporaryDirectory
 
 import lief
 from unicorn import Uc,UC_ARCH_ARM64,UC_MODE_ARM,UC_HOOK_CODE
-from unicorn.arm64_const import UC_ARM64_REG_LR,UC_ARM64_REG_SP,UC_ARM64_REG_X0,UC_ARM64_REG_PC
+from unicorn.arm64_const import UC_ARM64_REG_LR,UC_ARM64_REG_SP,UC_ARM64_REG_X0,UC_ARM64_REG_PC,UC_CPU_ARM64_MAX
 from boot import FLAGS,SRC
 from mobile_scan import build,NAME,FAST,BASE
 
@@ -17,18 +18,35 @@ STUB="""
 unsigned ori_logic_active,deny;
 ScanCounts ori_scan_counts;
 int ori_guest_range(uintptr_t p,size_t n,int write){
-    return !write && !deny && n<=0x60000 && p-0x1010000<=0x60000-n;
+    return !write && !deny && n<=0x60000 && p-0x2010000<=0x60000-n;
 }
 """
-state,buf,stack,end=0x1000000,0x1010000,0x1060000,0x1080000
+state,buf,stack,end=0x2000000,0x2010000,0x2060000,0x2080000
 with TemporaryDirectory() as tmp:
     path=Path(tmp)/"scan"
     subprocess.run([*FLAGS,"-I",SRC,"-static","-nostdlib","-Wl,--gc-sections",
                     "-Wl,-e,"+NAME,"-Wl,--image-base=0x4000000",build(),
                     "-x","c","-","-o",path],input=STUB,text=True,check=True)
     elf=lief.parse(str(path))
-    def sym(k):return elf.get_symbol(k).value
+    wide="ori_wide_"+NAME
+    linked=sys.argv[1:]==["--wide"]
+    def sym(k):return address if k==wide else elf.get_symbol(k).value
     u=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
+    if linked:
+        from test_mobile_wide import library
+        u.ctl_set_cpu_model(UC_CPU_ARM64_MAX)
+        with library() as (data,sec,symbols):
+            address,nbytes=symbols[wide]
+            off=address+sec[b".text"][4]-sec[b".text"][3]
+            page=address&~4095
+            u.mem_map(page,(address-page+nbytes+4095)&~4095)
+            u.mem_write(address,data[off:off+nbytes])
+            # The linked SIMD loop uses constants from the library, at
+            # different PC-relative offsets than the standalone object.
+            v,pos,size=sec[b".rodata"][3:6]
+            page=v&~4095
+            u.mem_map(page,(v-page+size+4095)&~4095)
+            u.mem_write(v,data[pos:pos+size])
     u.mem_map(0x4000000,0x400000)
     u.mem_map(state,0x90000)
     u.mem_map(0x161230000,0x20000)
@@ -42,7 +60,7 @@ with TemporaryDirectory() as tmp:
     regs,local=rng.randbytes(4096),rng.randbytes(4096)
     seen=[]
     def enter(uc,address,size,name):seen.append(name)
-    for symbol in (BASE,FAST):
+    for symbol in ((BASE,FAST,wide) if linked else (BASE,FAST)):
         u.hook_add(UC_HOOK_CODE,enter,symbol,sym(symbol),sym(symbol))
 
     def run(entry,mask,deny):
@@ -61,7 +79,7 @@ with TemporaryDirectory() as tmp:
         assert u.reg_read(UC_ARM64_REG_PC)==end
         eligible=bool(mask&768) and not deny and 32<=n<=65536 and base!=stack-144
         fast=bool(mask&256) and eligible
-        assert seen==[FAST if fast else BASE]
+        assert seen==[wide if entry==wide else FAST if fast else BASE]
         assert struct.unpack("<3Q",u.mem_read(sym("ori_scan_counts"),24))==(
             int(bool(mask&512)),int(bool(mask&512) and eligible),int(fast))
         return (u.mem_read(state,4096),u.mem_read(stack-2048,4096),u.mem_read(base,len(data)))
@@ -91,9 +109,13 @@ with TemporaryDirectory() as tmp:
                     if hit>=0:struct.pack_into("<I",data,(index+hit)*4,needle)
                     data=bytes(data)
                     ref=run(BASE,0,0)
+                    if linked:
+                        assert run(wide,0,0)==ref,(wide,n,base,index,hit)
+                        cases+=1
                     for mask,deny in ((0,0),(16,0),(64,0),(256,0),(512,0),(768,0),(768,1)):
                         assert run(NAME,mask,deny)==ref,(n,base,index,hit,mask,deny)
                         cases+=1
+    if linked:print(cases//8,'comparisons with the linked task-0 variant')
     print(cases,"ARM64 comparisons of scan dispatch, bytes, stack and guest registers passed")
     base,index,needle=buf+20,0,0x45678123
     for n in (32,128,1024,4096):

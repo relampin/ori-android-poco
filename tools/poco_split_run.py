@@ -12,11 +12,12 @@ import time
 
 from phone_test import device
 from poco_frames import ADB, PACKAGE, collect
-from poco_reuse import start
+from poco_reuse import start,LOGIC_RELEASES,VERSIONS
 from poco_split import analyze
 
 TAGS=("OriNative","OriJobs","OriPerf","OriTextures")
-MODES=("splitcost","splitorder","split","logic610cost","logic610","logicpaircost","logicpair","logicblockcost","logicblock","logicscan","logicscancost","logicduo","logictrio","logicduoplay","logictrioplay","logicmain","logicmainplay","logicmaincost")
+PREP=tuple(k for k,v in LOGIC_RELEASES.items() if v>=45)
+MODES=("splitcost","splitorder","split",*PREP)
 
 
 def stream(lines,pid,handles,ready,*,prep=False):
@@ -37,7 +38,7 @@ def stream(lines,pid,handles,ready,*,prep=False):
             if not collecting and tid and re.match(r"Live \d+ \d+ \d+ 299 ",msg):
                 ready(tid)
                 collecting=True
-        if tag=="OriJobs" and prep and msg.startswith(("Logic","Prep","Pair","Block","Scan","Combined","Main")):
+        if tag=="OriJobs" and prep and msg.startswith(("Logic","Prep","Pair","Block","Scan","Combined","Main","Wide")):
             print(msg,flush=True)
             if msg.startswith("LogicCancel"):raise RuntimeError("Preparação cancelada.")
             if msg.startswith("LogicStart "):metered=" details=1 " in msg
@@ -85,12 +86,10 @@ def preparation_report(text,pid,events,details,unit=610):
 
 def resumed_pid(phone,info,pid,mode):
     """Collect an Android restart without injecting input or restarting it."""
-    if (mode not in ("logic610cost","logic610","logicpaircost","logicpair","logicblockcost","logicblock","logicscan","logicscancost","logicduo","logictrio","logicduoplay","logictrioplay","logicmain","logicmainplay","logicmaincost") or info["model"]!="2311DRK48I" or pid<=0 or
+    if (mode not in PREP or info["model"]!="2311DRK48I" or pid<=0 or
         phone("shell",f"pidof {PACKAGE} || true")!=str(pid) or
-        phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()
-        not in (("versionName=0.20.47",) if mode.startswith("logicmain") else
-                ("versionName=0.20.46","versionName=0.20.47") if not mode.startswith("logic610") else
-                ("versionName=0.20.45","versionName=0.20.46","versionName=0.20.47"))):
+        VERSIONS.get(phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")
+                     .strip().removeprefix("versionName="),0)<LOGIC_RELEASES[mode]):
         raise SystemExit("Processo ou versão incompatível com a retomada.")
     # The log analyzer checks the original resolution, trial unit, worker
     # timer and complete schedule. Never infer the experiment from the PID.
@@ -107,7 +106,7 @@ def measure(mode,attach_pid=None):
     folder.mkdir(parents=True,exist_ok=True)
     prep=mode.startswith("logic")
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()
-    release=247 if version=="versionName=0.20.47" else 246 if version=="versionName=0.20.46" else 245 if version=="versionName=0.20.45" else 244
+    release=200+VERSIONS[version.removeprefix("versionName=")]
     prefix=f"foreground-{release}-{pid}-"+datetime.now().strftime("%Y%m%d-%H%M%S-")
     def path(suffix):return folder/(prefix+suffix)
     print(path(""),flush=True)
@@ -147,7 +146,7 @@ def measure(mode,attach_pid=None):
     def text(tag):return path(tag+".log").read_text(encoding="utf8")
     if prep:
         unit={"logicpair":1426,"logicblock":1330,"logic610":610,"logicscan":323,
-              "logicduo":2462,"logictrio":2463,"logicmain":2470}[mode.removesuffix("cost").removesuffix("play")]
+              "logicduo":2462,"logictrio":2463,"logicmain":2470,"logicwide":2480}[mode.removesuffix("cost").removesuffix("play")]
         r=preparation_report(text,pid,events,mode.endswith("cost"),unit)
     else:
         r=analyze(text("OriJobs"),text("OriTextures"),text("OriPerf"),text("OriNative"),pid,events)
@@ -155,7 +154,7 @@ def measure(mode,attach_pid=None):
             raise RuntimeError("O modo executado diverge do solicitado.")
     path("conditions.json").write_text(json.dumps(r,indent=2),encoding="utf8")
     print(path("conditions.json"))
-    if prep and r["diagnostic"] and r["unit"] in (1426,1330,323,2470):
+    if prep and r["diagnostic"] and r["unit"] in (1426,1330,323,2470,2480):
         print("CPU da tarefa 0 poupada por quadro em ms",r["savings_ms_frame"]["logic_cpu_ms_frame"])
     elif prep and r["diagnostic"]:
         print("CPU da tarefa 11 poupada por quadro em ms",r["savings_ms_frame"]["render_cpu_ms_frame"])
@@ -168,6 +167,6 @@ def measure(mode,attach_pid=None):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode",choices=MODES)
-    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 a 0.20.47 sem reiniciar o aplicativo.")
+    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 a 0.20.48 sem reiniciar o aplicativo.")
     args=parser.parse_args()
     measure(args.mode,args.attach_pid)

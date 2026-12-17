@@ -6,7 +6,7 @@
 #include <string.h>
 
 unsigned ori_logic_mask,ori_logic_active,ori_logic_fast;
-unsigned ori_main_ran;
+unsigned ori_main_ran,ori_wide_seen;
 static unsigned ori_logic_selected,ori_logic_details;
 LogicCounts ori_logic_counts;
 PrepCounts ori_prep_counts;
@@ -19,7 +19,7 @@ static int combined(void){return wanted==2462 || wanted==2463;}
 
 static void disable(void){
     ori_prep_forget();
-    ori_main_ran=0;
+    ori_main_ran=ori_wide_seen=0;
     if(wanted==1330 || wanted==2463)ori_copy_mode=0;
     wanted=ori_logic_selected=ori_logic_fast=ori_logic_active=ori_logic_mask=0;
     ori_logic_counts=(LogicCounts){0};
@@ -51,6 +51,10 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         if(!strcmp(kind,"logicmain") || !strcmp(kind,"logicmainplay"))wanted=2470;
         play_after=combined() && (!strcmp(kind,"logicduoplay") || !strcmp(kind,"logictrioplay"));
         if(wanted==2470)play_after=!strcmp(kind,"logicmainplay");
+        if(!strcmp(kind,"logicwide") || !strcmp(kind,"logicwideplay")){
+            wanted=2480;
+            play_after=!strcmp(kind,"logicwideplay");
+        }
         const char *meter=getenv("ORI_WORKER_COST");
         ori_logic_details=meter && !strcmp(meter,"1");
         if((combined() || wanted==2471 || play_after) && ori_logic_details)disable();
@@ -78,21 +82,22 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         owner=tid;
         window=12;
     }
-    if((combined() || wanted==2470 || wanted==2471) && window>=12){
+    if((combined() || wanted==2470 || wanted==2471 || wanted==2480) && window>=12){
         if(window==12){
             window=13;
             ori_logic_fast=1;
-            ori_logic_mask=16u|64u|(wanted==2470?1024u:0u);
+            ori_logic_mask=16u|64u|(wanted==2480?3072u:wanted==2470?1024u:0u);
             if(wanted==2463)ori_copy_mode=5;
             ori_logic_switch(slot);
             LOGIC("PlayStart frame=%u unit=%u",frame,wanted);
         }else{
             if(!ori_pair_counts.ran || !ori_prep_counts.ran ||
                (wanted==2463 && !ori_block_counts.ran) ||
-               (wanted==2470 && !ori_main_ran))goto cancel;
+               (wanted==2470 && !ori_main_ran) ||
+               (wanted==2480 && (!ori_main_ran || ori_wide_seen!=3)))goto cancel;
             LOGIC("PlayActive frame=%u unit=%u",frame,wanted);
         }
-        ori_main_ran=ori_pair_counts.ran=ori_prep_counts.ran=ori_block_counts.ran=0;
+        ori_wide_seen=ori_main_ran=ori_pair_counts.ran=ori_prep_counts.ran=ori_block_counts.ran=0;
         return;
     }
     if(!ori_logic_selected){
@@ -101,7 +106,12 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         LOGIC("LogicStart frame=%u unit=%u details=%u owner=%u",frame,wanted,ori_logic_details,owner);
     }else{
         LogicCounts s=ori_logic_counts;
-        if(wanted==2470){
+        if(wanted==2480){
+            LOGIC("WideWindow frame=%u index=%u fast=%u pair=%" PRIu64 " render=%" PRIu64 " main=%u modules=%u",
+                  frame,window,ori_logic_fast,ori_pair_counts.ran,ori_prep_counts.ran,ori_main_ran,ori_wide_seen);
+            if(!ori_pair_counts.ran || !ori_prep_counts.ran || !ori_main_ran ||
+               ori_wide_seen!=(ori_logic_fast?3u:0u))goto cancel;
+        }else if(wanted==2470){
             LOGIC("MainWindow frame=%u index=%u fast=%u pair=%" PRIu64 " render=%" PRIu64 " main=%u",
                   frame,window,ori_logic_fast,ori_pair_counts.ran,ori_prep_counts.ran,ori_main_ran);
             if(!ori_pair_counts.ran || !ori_prep_counts.ran || ori_main_ran!=ori_logic_fast)goto cancel;
@@ -150,7 +160,13 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
     ori_block_counts=(BlockCounts){0};
     ori_scan_counts=(ScanCounts){0};
     ori_logic_fast=window>=3 && window<9;
-    ori_main_ran=0;
+    ori_main_ran=ori_wide_seen=0;
+    if(wanted==2480){
+        // Keep 426, 610 and 330 identical on both sides of this trial.
+        ori_logic_mask=16u|64u|1024u|(ori_logic_fast?2048u:0u);
+        ori_logic_switch(slot);
+        return;
+    }
     if(wanted==2470){
         ori_logic_mask=16u|64u|(ori_logic_fast?1024u:0u);
         ori_logic_switch(slot);

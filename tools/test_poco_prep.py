@@ -96,6 +96,21 @@ class TestPrep(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,2470)
 
+    def test_wide_comparison_checks_all_paths(self):
+        for cost in (False,True):
+            d,events=self.data(cost)
+            n=500 if cost else 0
+            jobs=d["OriJobs"].replace("unit=610","unit=2480").replace("PrepWindow","WideWindow")
+            for fast in (0,1):
+                jobs=jobs.replace(f"calls={n} bytes={n*512} alias=0 eligible={n} prefix={n*256} foreignSrc=0 foreignDst=0 mapped={n} ran={fast}",
+                                  f"pair=1 render=1 main=1 modules={3*fast}")
+            d["OriJobs"]=jobs
+            self.assertEqual(preparation_report(d.get,100,events,cost,2480)["unit"],2480)
+            for src,dest in (("pair=1","pair=0"),("render=1","render=0"),("main=1","main=0"),
+                             ("modules=3","modules=1"),("modules=3","modules=2"),("modules=0","modules=3")):
+                with self.assertRaises(ValueError):
+                    preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,2480)
+
     def test_combined_dispatch(self):
         for unit in (2462,2463):
             d,events=self.data(False)
@@ -135,6 +150,14 @@ class TestPrep(unittest.TestCase):
             for src,dest in [("ran=1","ran=0"),("ran=0","ran=1"),(f"prefix={n*256} ","prefix=111 ")]:
                 with self.assertRaises(ValueError):
                     preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,1330)
+
+    def test_resume_wide_requires_048(self):
+        info=dict(model="2311DRK48I")
+        for mode in ("logicwide","logicwidecost","logicwideplay"):
+            with self.assertRaises(SystemExit):
+                resumed_pid(Mock(side_effect=["101","versionName=0.20.47"]),info,101,mode)
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(resumed_pid(Mock(side_effect=["101","versionName=0.20.48"]),info,101,mode),101)
 
     def test_collect_resumed_process(self):
         info=dict(model="2311DRK48I")
