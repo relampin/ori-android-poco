@@ -104,9 +104,11 @@ def pause_totals(frames):
                 yields={k: sum(r["yields"][k] for r in slow) for k in REASONS})
 
 
-def verify_image():
-    receipt = json.loads((OUT/"managed/apk-0.20.53-install.json").read_text(encoding="utf8"))
-    apk = OUT/"Ori-Diagnostico-0.20.53.apk"
+def verify_image(staged=False):
+    directory = OUT/"dx-android/stage-updates" if staged else OUT
+    record = directory/"install.json" if staged else OUT/"managed/apk-0.20.53-install.json"
+    receipt = json.loads(record.read_text(encoding="utf8"))
+    apk = directory/"Ori-Diagnostico-0.20.53.apk"
     image = OUT/"managed/apk/libunityboot.so"
     with apk.open("rb") as f:
         if not receipt["installed_verified"] or digest(f) != receipt["apk_sha256"]:
@@ -126,6 +128,8 @@ def analyze(log, run, image):
     tid, start = steady_start_from_history(log, pid, first, last)
     trial = "resources-" + details["mode"] + "-timing"
     actual = validate(log, pid, tid, start, trial)
+    if actual["staged_updates"] != details.get("staged_updates", False):
+        raise ValueError("Different transfer path")
     if tid != run["tid"] or any(actual[k] != details[k] for k in ("frame", "mode", "reader", "lanes", "timing")):
         raise ValueError("Route differs from the launch")
     lines = list(rows(log, pid, "OriNative"))
@@ -155,13 +159,18 @@ def analyze(log, run, image):
     names = resolve(image, (pc for f in frames for _, pc in pcs.get(f, ())))
     total = Counter()
     for f, r in frames.items():
-        hits = Counter()
+        hits, offsets, owners = Counter(), Counter(), Counter()
         for slot, pc in pcs.get(f, ()):
             name = names[pc].split("+")[0] if pc else "outside"
             hits[f"{slot}/{name}"] += 1
+            owners[str(slot)] += 1
+            if pc:
+                offsets[f"{slot}/{names[pc]}"] += 1
         if r["wall"] > 200000:
             total.update(hits)
         r["samples"] = sum(hits.values())
+        r["by_slot"] = dict(owners)
+        r["hot_pc"] = offsets.most_common(8)
         r["hot"] = hits.most_common(8)
     return dict(resources=details, pid=pid, first=first, last=last, unit="us",
                 dropped={k: v for k, v in lost.items() if first < k <= last},
@@ -198,8 +207,9 @@ if __name__ == "__main__":
     p.add_argument("log", type=Path)
     p.add_argument("route", type=Path)
     args = p.parse_args()
-    image, sha = verify_image()
-    result = analyze(args.log.read_text(encoding="utf8"), json.loads(args.route.read_text()), image)
+    run = json.loads(args.route.read_text(encoding="utf8"))
+    image, sha = verify_image(run["resources"].get("staged_updates", False))
+    result = analyze(args.log.read_text(encoding="utf8"), run, image)
     result["apk_sha256"] = sha
     path = args.route.with_suffix(".stages.json")
     path.write_text(json.dumps(result, indent=2), encoding="utf8")

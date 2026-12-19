@@ -13,8 +13,10 @@ from poco_workers import rows
 def validate(log, pid, tid, first, trial):
     variant, timing = RESOURCE_MODES[trial]
     mode = ("base", "read", "bc7", "both").index(variant)
-    observed = []
+    observed, staged = [], []
     for thread, msg in rows(log, pid, "OriNative"):
+        if msg.startswith("StagedUpdates "):
+            staged.append(msg)
         if msg.startswith(("ResourcesOff ", "StreamHints ")):
             raise ValueError("Resources cancelled or incompatible reader")
         if not timing and msg.startswith(("FrameIO ", "SceneCache ", "Stage53 ", "StageTimer ",
@@ -31,7 +33,10 @@ def validate(log, pid, tid, first, trial):
     if ((frame, flags, reader, meter) != (first, mode, mode & 1, int(timing)) or
             (not 2 <= lanes <= 8 if mode & 2 else lanes != 0)):
         raise ValueError("Unexpected resource mode or fallback")
-    return dict(mode=variant, timing=timing, lanes=lanes, reader=reader, frame=frame)
+    if staged and (variant != "base" or staged != ["StagedUpdates enabled=1 limit=4096"]):
+        raise ValueError("Invalid staged update trial")
+    return dict(mode=variant, timing=timing, lanes=lanes, reader=reader, frame=frame,
+                staged_updates=bool(staged))
 
 
 def diagnostic(log, pid, tid, details):

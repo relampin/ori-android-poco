@@ -9,6 +9,15 @@ def record(message, tid=100):
 
 
 class ActivationTests(unittest.TestCase):
+    def test_staged_updates(self):
+        line = record("ResourcesOn frame=7200 mode=0 reader=0 lanes=0 timing=0")
+        probe = record("StagedUpdates enabled=1 limit=4096", 201)
+        self.assertFalse(validate(line, 99, 100, 7200, "resources-base")["staged_updates"])
+        self.assertTrue(validate(probe + line, 99, 100, 7200, "resources-base")["staged_updates"])
+        for extra in (probe*2, probe.replace("4096", "128")):
+            with self.assertRaises(ValueError):
+                validate(extra + line, 99, 100, 7200, "resources-base")
+
     def test_log_rotation(self):
         lines = [record(f"Live {i} 0 0 299 1024 4 200") for i in range(16)]
         first = "".join(lines[:11])

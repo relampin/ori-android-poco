@@ -62,7 +62,12 @@ class StageTests(unittest.TestCase):
         config = dict(version="0.20.53", mode="bc7", timing=True, reader=0, frame=7200, lanes=8)
         run = dict(pid=99, tid=100, first=7320, last=7432, scene=299, input_delta=16, resources=config)
         with patch("poco_stages.resolve", return_value={0: "-", 0xabcdef: "example+0x4"}):
-            self.assertEqual(analyze(log, run, None)["slow_samples"][0], ("11/example", 7))
+            result = analyze(log, run, None)
+            self.assertEqual(result["slow_samples"][0], ("11/example", 7))
+            self.assertEqual(result["selected"][0]["by_slot"], {"11": 7, "0": 1})
+            self.assertEqual(result["selected"][0]["hot_pc"], [("11/example+0x4", 7)])
+            with self.assertRaises(ValueError):
+                analyze(log, dict(run, resources=dict(config, staged_updates=True)), None)
             for bad in (log.replace("wallUs=234000", "wallUs=400000"), log.replace(native(STAGE), ""),
                         log.replace("frame=7440", "frame=7560"), log.replace("1280x720", "1920x1080")):
                 with self.assertRaises(ValueError):
