@@ -2,11 +2,119 @@
 
 ## Prioridade atual em 720p
 
+**A 0.20.50 marcou 17,09 FPS em movimento no POCO X6 Pro em 720p.** A lógica e a renderização já guardam os dados locais de cada tarefa separadamente. O jogo ainda alterna entre elas. A lógica sozinha consumiu 42,69 ms de CPU por quadro no diagnóstico, acima dos 33,33 ms disponíveis para 30 FPS. Com os controles atualizados, houve 15 pausas acima de 200 ms na encosta, ainda na cena 299.
+
 **A 0.20.49 registrou 16,00 FPS em movimento no POCO X6 Pro em 720p.** Com Ori parado, as 65 variantes gráficas elevaram a média de 16,14 para 16,61 FPS. A restrição da thread do DXVK aos núcleos 4 a 6 não trouxe ganho. O percurso teve quatro pausas acima de 200 ms. As mudanças continuam opcionais.
 
 **A 0.20.48 registrou 16,14 FPS em movimento em 720p.** A CPU da tarefa principal caiu de 46,56 para 41,40 ms por quadro no ensaio controlado. Os percursos completos somaram 32 comandos. A meta de 30 FPS continua aberta.
 
 **A 0.20.47 reduziu o custo de CPU da lógica de 47,30 para 44,81 ms por quadro no Pântano Tinteiro.** Com Ori parado, a média limpa passou de 16,54 para 17,23 FPS. Nos dois percursos com a rotina 330 experimental, o Poco registrou 15,94 e 15,39 FPS. Após mais de duas horas com o jogo aberto, a configuração normal marcou 13,61 FPS. A meta de 30 FPS exige 33,33 ms por quadro. A tarefa principal sozinha ainda ultrapassa esse orçamento em 11,48 ms.
+
+### 0.20.50 · Estado de execução e pausas de carregamento
+
+[Código da primeira compilação do APK 113](https://github.com/relampin/ori-android-poco/commit/70fb1b4f8c81e127df8a316527c0a6af25723fbd). SHA-256 `4cb21664197af46d0d4f847432f016f946dfd11ef417ea88ac2d7abd97e69156`. O certificado e a biblioteca DXVK coincidem com a 0.20.49. A instalação por atualização preservou os dados. A cópia local da versão 112 foi verificada antes da alteração.
+
+**Separação do estado.** O port já mantinha registradores, pilhas, TEB e TLS estático próprios por tarefa. As APIs Win64 usavam uma área comum de TLS dinâmico, último erro e identificador. Agora cada tarefa tem um [registro próprio](android/guest_local.h). Cada thread nativa seleciona seu registro e a troca de tarefa dispensa duas cópias de 1.024 bytes. Antes de reutilizar uma posição, o executor limpa os dados da tarefa anterior. O monitor lê o identificador publicado pelo executor.
+
+O [teste de concorrência](tools/test_guest_local.c) executou em duas threads ARM64 no Poco com os pontos de entrada Win64 reais do port e dados sintéticos. As 131.072 verificações de TLS passaram, incluindo as verificações adicionais de identidade, último erro e reciclagem. Os ensaios com desenho simulado passaram por 240 chamadas individuais e 720 lotes. No PC, a biblioteca ligada passou por 4.752 caminhos de seleção e 171 cenários do controlador. Houve 509 funções com estados comparáveis e 241 com pelo menos um retorno sintético, sem divergências nas fronteiras comparáveis. O teste offline sem Bionic recompila as APIs de compatibilidade sem os ganchos nativos de diagnóstico.
+
+As duas pilhas do Unity continuam se alternando no jogo. A alocação de índices TLS, a fila de eventos, as seções críticas, o heap e a tabela de objetos gráficos ainda dependem de um único executor. Liberar as duas pilhas ao mesmo tempo exigiria tornar seguras essas operações e verificar a ordem de acesso aos mesmos buffers. A CPU da tarefa 0, isoladamente, já excedia o orçamento de 33,33 ms na 0.20.49.
+
+**Leitura antecipada.** O parâmetro `--stream-hints` cria uma thread com uma fila de oito pedidos. Ela solicita ao Android até 512 KiB por vez com `MADV_WILLNEED` depois de leituras de cenário. Usa apenas páginas inteiras dentro do trecho lógico do arquivo, inclusive nos pacotes de cenas. Não recebe ponteiros para o destino Win64 nem objetos D3D. O encerramento espera a auxiliar antes de desfazer os mapeamentos. O teste sintético no Poco validou limites de 4 e 16 KiB, integridade da memória somente leitura e 30 ciclos de inicialização e encerramento. A aceitação de um pedido pelo Android não garante que os dados estejam na RAM na hora de usar.
+
+**Pausas.** O diagnóstico `FrameIO` registra mudanças de nível solicitado, quadros a partir de 100 ms e leituras de ao menos 1 MiB por quadro. Ele mede o tempo de cópia dentro de ReadFile para arquivos de cena e o tempo na chamada de apresentação. Uma falta de página pode ocorrer em outros endereços. Os registros são esparsos e não medem todo o tráfego de disco. O [analisador](tools/poco_transition.py) cruza esses registros com faltas de página e CPU da thread. Os intervalos de exibição são aceitos apenas quando os dois carimbos consecutivos aparecem juntos no histórico da mesma superfície.
+
+**Primeira compilação sem os contadores de tarefas e sem Perfetto.** O perfil `logicrenderplay --stream-hints` mantém 426, 610, o perfil experimental de lógica e o estado separado nos dois grupos. O controlador alterna apenas as 65 variantes da tarefa 11, em blocos de 360, 720 e 360 quadros. Os intervalos de exibição usam os limites internos confirmados pelo SurfaceFlinger. Depois da comparação, as variantes ficam ligadas durante o percurso.
+
+| Cena 299 em 1280 × 720 | Referência parada | Variantes paradas | Percurso de 16 comandos |
+|---|---:|---:|---:|
+| FPS exibidos | 16,899 | 17,390 | 17,057 |
+| CPU do executor por quadro (ms) | 58,200 | 56,620 | — |
+| Tempo de parede do executor por quadro (ms) | 59,254 | 57,498 | — |
+
+Os controles registraram 16,811 e 16,969 FPS. A diferença de 2,91% é entre os grupos dessa sessão. A comparação histórica com os 15,999 FPS em movimento da 0.20.49 mistura versões, temperaturas e frequências. A política de CPU 7 ficou em 1,9 GHz nesta rodada e em 1,8 GHz na anterior. Não há estimativa isolada do ganho da remoção de cópias de TLS.
+
+O percurso fixo cobriu 1.173 intervalos em 68,769 s. A média foi de 58,626 ms, com P95 de 66,440 ms, P99 de 85,373 ms e 1% low de 6,338 FPS. Amostra insuficiente para 0,1% low. A bateria variou de 40,4 a 40,5 °C, com estado térmico 0. O RSS máximo foi de 2.329.404 KiB. A thread do executor ocupou 97,77% do período amostrado. Apenas dois intervalos couberam em 33,33 ms. A exclusão hipotética das duas pausas de 232,534 e 406,784 ms elevaria a média a 17,188 FPS. Reduzir as pausas e reduzir o custo recorrente são dois objetivos distintos.
+
+**Deslocamento adicional.** O [teste de área](tools/poco_area.py) enviou oito comandos para a direita após o percurso fixo. Houve 18 intervalos acima de 200 ms em 509 intervalos observados. O pior foi de 481,633 ms, com 469,835 ms entre sinalizações de quadro pronto e 23,734 ms entre a segunda sinalização e a exibição. A cena indicada continuou em 299 e o contador de blocos permaneceu em 6.626.725. Esse trecho variável fica fora da média de FPS.
+
+**Entrada no jogo.** Com antecipação, o Android aceitou 1.782 solicitações até o quadro 5.640. Houve um intervalo de 15,490 s entre apresentações, contra 15,142 s no ensaio anterior da 0.20.49. O tempo entre sinalizações de quadro pronto foi de 15,465 s. A antecipação continua opcional porque não demonstrou reduzir a pausa.
+
+**Comparação instrumentada na cena 299.** Foram 1.440 quadros em repouso, com a política 7 em 1,8 GHz, a bateria entre 42,6 e 42,7 °C e o estado térmico em 0. Os dados abaixo são do relógio de CPU da thread, salvo a última linha. A coluna de variantes muda exclusivamente as rotinas da tarefa 11.
+
+| Custo por quadro (ms) | Referência | Variantes | Diferença |
+|---|---:|---:|---:|
+| Tarefa 0, lógica | 43,087 | 42,688 | 0,399 |
+| Tarefa 11, renderização | 18,594 | 17,164 | 1,430 |
+| Executor completo | 62,015 | 60,191 | 1,825 |
+| Tempo de parede | 63,423 | 61,198 | 2,226 |
+
+As rotinas gráficas reduziram a CPU da tarefa 11 em 7,69% nesta sessão. A diferença na tarefa 0 não veio de uma troca de código de lógica. Mesmo ocultando toda a tarefa 11 atrás da 0, ainda faltariam 9,35 ms na tarefa 0 para caber em 33,33 ms sob as condições do diagnóstico. Essa conta é um limite teórico, sem estimativa de FPS a partir de contadores.
+
+**Rastreamento da entrada.** A segunda sessão usou `logicrendercost` sem antecipação. Duas gravações do Perfetto se sobrepõem na chegada à cena 299. Não são repetições independentes. A captura de 60 s não indicou perda de dados. O intervalo máximo de exibição na entrada foi de 18,578 s com diagnóstico, sem uso no cálculo dos FPS. Os pedidos de nível finais foram 296, 301, 288 e 299. O quadro 5.644 pediu o nível 299, leu 20.972.280 bytes do cenário e levou 769 ms.
+
+| Quadro do executor | Duração (ms) | CPU da thread (ms) | Faltas maiores | Cópia de cena (ms) | Chamada de apresentação (ms) |
+|---|---:|---:|---:|---:|---:|
+| 5.995 | 3.168,84 | 2.315,43 | 26.331 | 1,79 | 1,23 |
+| 5.996 | 5.819,06 | 3.829,62 | 32.311 | 0 | 0,92 |
+| 5.997 | 12.801,48 | 375,93 | 2.851 | 0 | 12.283,32 |
+| 5.998 | 6.919,60 | 3.253,31 | 7.293 | 0 | 1,68 |
+
+No quadro 5.997, a thread do executor dormiu 12,271 s em estado S. Outra thread do processo com nome `Unity ARM64` executou por 10,010 s e `mali-compiler` por 4,772 s. Esses tempos se sobrepõem e não podem ser somados. O contador de [pipelines gráficos criados](tools/mobile_pipelines.py) passou de 238 a 411 entre as amostras pré-apresentação dos quadros 5.900 e 6.000. Não houve registro de falha ou estado inválido. A própria chamada interna de Present somou cerca de 12,297 s em 120 quadros até o 6.000. A coincidência aponta para criação de pipelines como hipótese a testar. O tempo de GPU e a fração exata da espera devida à compilação permanecem desconhecidos. O maior consumo de memória gráfica registrado no trace foi de 2.056,96 MiB. O Android compartilha memória entre CPU e GPU, portanto não somamos esse valor ao RSS.
+
+**Movimento com diagnóstico.** Dois trechos sucessivos de oito comandos à direita depois do ensaio de CPU terminaram na encosta. O controlador desliga as variantes de teste depois do ensaio `cost`. Os contadores de CPU permanecem ligados. Esses dados descrevem os sintomas, sem comparação direta de FPS com o perfil de jogo. Os doze quadros do executor com pelo menos 200 ms tiveram cobertura completa pelo Perfetto. O relógio da thread e a duração de escalonamento são medições distintas. Os intervalos de exibição também não correspondem necessariamente a um único quadro do executor.
+
+| Trecho | Intervalos exibidos acima de 200 ms | Maior intervalo exibido | Quadros lentos do executor | Maior duração do executor |
+|---|---:|---:|---:|---:|
+| 1 | 19 de 402 | 647,53 ms | 4 | 652,61 ms |
+| 2 | 16 de 342 | 415,05 ms | 8 | 344,19 ms |
+
+Nenhum dos doze quadros lentos registrou cópias de arquivos de cenário. Nos dois trechos, não houve novo pedido de nível nem variação no contador de blocos BC7. Quatro quadros no segundo trecho tiveram entre 116 e 184 ms no caminho de apresentação. No pior quadro do primeiro trecho, 8.897, a chamada levou 0,255 ms. Foram 325,909 ms de CPU da lógica, 30,050 ms da tarefa 11 e 584 faltas maiores. O executor passou 91,705 ms em espera ininterruptível e 105,910 ms pronto para executar. O escalonador registrou 454,970 ms em execução, enquanto o relógio da thread mediu 356,466 ms. Mantivemos ambas as medidas. Os dados não indicam a que arquivo pertenciam as páginas.
+
+**Controle virtual.** Na mesma janela, a thread da interface Android foi escalonada por 536,937 ms. Na maior pausa do executor do segundo trecho, foram 297,937 de 344,189 ms. A atividade desenha os controles por software. O [GamePad](android/managed/GamePad.java) solicitava redesenho a cada movimento do dedo. O [teste de regressão](tools/test_pad_view.py) reproduziu o problema com um e dois dedos. Mudamos apenas a decisão de redesenhar nos eventos contínuos. A leitura e o envio de cada evento continuam mesmo quando a máscara dos botões permanece igual. A direção é comparada depois que todos os dedos foram processados. A pressão inicial, a soltura e o cancelamento continuam atualizando o controle.
+
+**Segunda compilação do APK 113.** [Código com a mudança no controle](https://github.com/relampin/ori-android-poco/commit/6058183e51c429afba7b93a059c8fa82b0035312). SHA-256 `7451a6d94e732803f83d76b677e5c7d465088bb4fffcba9c564f3614233e8924`. Verificamos a assinatura e o conteúdo do pacote. Mantivemos o mesmo código de versão para alternar entre as duas compilações por atualização, preservando os dados. O único componente alterado foi `classes.dex`. Pelo ícone, continuam ativas as rotinas 426 e 610. Os valores de FPS abaixo são do perfil experimental `logicrenderplay --stream-hints`.
+
+| Ensaio limpo, cena 299 | A · Redesenho contínuo | B · Redesenho por mudança |
+|---|---:|---:|
+| FPS em repouso com as variantes | 17,390 | 17,365 |
+| FPS em movimento | 17,057 | 17,092 |
+| Intervalos do percurso fixo | 1.173 | 1.107 |
+| Duração (s) | 68,769 | 64,768 |
+| Tempo médio (ms) | 58,626 | 58,507 |
+| P95 (ms) | 66,440 | 66,436 |
+| P99 (ms) | 85,373 | 82,991 |
+| 1% low (FPS) | 6,338 | 7,570 |
+| Acima de 200 ms | 2 | 1 |
+| Pior intervalo (ms) | 406,784 | 398,490 |
+| Temperatura da bateria (°C) | 40,4 a 40,5 | 41,6 a 41,7 |
+| Pico de RSS (KiB) | 2.329.404 | 2.327.256 |
+
+As duas sessões confirmaram os 16 comandos. O início e o fim dependem das amostras do monitor. A frequência mediana da política 7 foi de 1,9 GHz nas duas. A bateria estava mais quente em B e houve leituras de 1,8 GHz. O estado térmico permaneceu em 0. A thread do executor ocupou 97,84% do período amostrado em B. Nenhum dos 1.107 intervalos coube em 33,33 ms. A retirada hipotética do pior quadro daria 17,182 FPS. A pausa na entrada foi de 13,822 s. A média do percurso mudou em apenas 0,035 FPS. Uma passagem por compilação é insuficiente para afirmar ganho sustentado.
+
+**Encosta e memória.** Nos oito comandos adicionais, A teve 18 pausas acima de 200 ms em 509 intervalos e B teve 15 em 521. O pior intervalo passou de 481,633 para 340,238 ms. As duas sessões continuaram na cena 299, sem confirmar uma transição durante o movimento. Uma coleta extra do Perfetto em B ficou vazia. Os registros do Android mostram a saída do primeiro plano às 19h48min21s e o encerramento por `LOW_MEMORY` às 19h48min23s, depois dos percursos concluídos. Não há dados suficientes para atribuir o encerramento ao controle ou medir a economia da interface completa.
+
+**Custo isolado no Poco.** O [teste fora da tela](tools/test_pad_cost.py) usa um Canvas de 2712 × 1220, eventos sintéticos e uma oportunidade de redesenho por evento. O processo de teste não conseguiu inicializar a fonte padrão. As duas condições desenharam somente as formas dos controles, sem texto. Os dez pares de imagens e a sequência de teclas coincidiram. Em 122 eventos com inversão de direção, o desenho forçado gerou 122 atualizações com 359,323 e 360,768 ms de CPU. O seletivo gerou três atualizações com 9,735 e 9,178 ms. Esses tempos excluem o compositor e o jogo. O Android pode agrupar os pedidos da interface real. Mantivemos a mudança para evitar redesenhos redundantes. Os testes no PC passaram com um e dois dedos, inversão, cancelamento e mouse em quatro tamanhos de tela.
+
+**Próxima investigação.** Durante o movimento, medir em quais regiões de memória ocorrem as faltas de página e quais rotinas da tarefa 0 ocupam a CPU nos quadros lentos. Na entrada de área, separar o tempo de criação de pipelines das esperas internas da apresentação. Repetir o trace do controle atualizado com o jogo em primeiro plano.
+
+**Como reproduzir.** Na raiz do projeto, com o ambiente de testes do port ativado, o APK instalado e o Poco autorizado e desbloqueado, use os comandos a seguir. `PREFIXO` representa o caminho exibido pelo coletor incluindo o hífen final. Preserve as condições de cada sessão em pastas separadas.
+
+```powershell
+python tools/poco_split_run.py logicrenderplay --stream-hints
+# Abrir a mesma partida, esperar o fim da comparação e o registro PlayActive.
+python tools/poco_route.py "PREFIXO"
+python tools/poco_area.py "PREFIXO" --direction right
+```
+
+Em uma execução separada, use `python tools/poco_split_run.py logicrendercost` e inicie a [gravação do escalonador](tools/poco_trace.py) em outro terminal quando aparecer a cena 299. Use o PID desta execução, o serial do Poco e o prefixo do novo coletor. O teste de área termina se perder o foco, encontrar outra cena ou detectar entrada inesperada. A ferramenta recusa amostras de processos misturados. O [analisador de janelas](tools/poco_stall_trace.py) descarta quadros fora do tempo capturado e exige a cobertura completa do escalonador. Para analisar uma caminhada, grave outro trace durante o deslocamento e passe também `--area` com o JSON dessa mesma caminhada.
+
+```powershell
+python tools/poco_trace.py "PREFIXOload.perfetto" NUMERO_PID --serial SERIAL --seconds 60
+# Depois da comparação instrumentada
+python tools/poco_transition.py "PREFIXO" NUMERO_PID
+python tools/poco_stall_trace.py "PREFIXO" "PREFIXOload.perfetto"
+```
 
 ### 0.20.49 · Renderização e execução simultânea com a lógica
 

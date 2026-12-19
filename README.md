@@ -1,5 +1,7 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
+**A 0.20.50 marcou 17,09 FPS em movimento no POCO X6 Pro em 720p.** A lógica e a renderização já guardam os dados locais de cada tarefa separadamente. O jogo ainda alterna entre elas. A lógica sozinha consumiu 42,69 ms de CPU por quadro no diagnóstico, acima dos 33,33 ms disponíveis para 30 FPS. Com os controles atualizados, houve 15 pausas acima de 200 ms na encosta, ainda na cena 299. Veja as [medições e os limites do teste](DESEMPENHO.md).
+
 **A 0.20.49 registrou 16,00 FPS em movimento no POCO X6 Pro em 720p.** Com Ori parado, as 65 variantes gráficas elevaram a média de 16,14 para 16,61 FPS. A restrição da thread do DXVK aos núcleos 4 a 6 não trouxe ganho. O percurso teve quatro pausas acima de 200 ms. As mudanças continuam opcionais. Veja o [relatório de desempenho](DESEMPENHO.md) para reproduzir os testes.
 
 **A 0.20.48 registrou 16,14 FPS em movimento no POCO X6 Pro em 720p.** O teste opcional de 439 funções do Unity e 99 do GameAssembly reduziu o tempo da lógica de 46,56 para 41,40 ms por quadro na mesma execução, uma economia de 11,07%. O [relatório de desempenho](DESEMPENHO.md) detalha os 2.090 intervalos exibidos, a comparação em repouso descartada por entradas adicionais e os controles necessários para isolar a variação de FPS. Pelo ícone, continuam ativas a 426 e a 610.
