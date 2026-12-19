@@ -2,6 +2,8 @@
 
 ## Prioridade atual em 720p
 
+**0.20.53 · A variante do DXVK completou dois percursos em 720p no POCO X6 Pro, com média de 17,25 FPS e 40 pausas acima de 200 ms.** A queda durante a subida se repetiu nas versões 0.20.52 e 0.20.53 com o DXVK original. A transferência por buffer intermediário continua experimental. A meta de 30 FPS permanece aberta.
+
 **0.20.51 · A rotina 426 em C++ reduziu o custo isolado, mas o FPS em repouso permaneceu em 21,96.** A partida livre marcou 14,94 FPS com carregamento de texturas. A próxima investigação deve separar os custos de leitura, descompressão e criação de recursos. O percurso mudou e a frequência da CPU foi maior que na 0.20.50.
 
 **A 0.20.50 marcou 17,09 FPS em movimento no POCO X6 Pro em 720p.** A lógica e a renderização já guardam os dados locais de cada tarefa separadamente. O jogo ainda alterna entre elas. A lógica sozinha consumiu 42,69 ms de CPU por quadro no diagnóstico, acima dos 33,33 ms disponíveis para 30 FPS. Com os controles atualizados, houve 15 pausas acima de 200 ms na encosta, ainda na cena 299.
@@ -11,6 +13,118 @@
 **A 0.20.48 registrou 16,14 FPS em movimento em 720p.** A CPU da tarefa principal caiu de 46,56 para 41,40 ms por quadro no ensaio controlado. Os percursos completos somaram 32 comandos. A meta de 30 FPS continua aberta.
 
 **A 0.20.47 reduziu o custo de CPU da lógica de 47,30 para 44,81 ms por quadro no Pântano Tinteiro.** Com Ori parado, a média limpa passou de 16,54 para 17,23 FPS. Nos dois percursos com a rotina 330 experimental, o Poco registrou 15,94 e 15,39 FPS. Após mais de duas horas com o jogo aberto, a configuração normal marcou 13,61 FPS. A meta de 30 FPS exige 33,33 ms por quadro. A tarefa principal sozinha ainda ultrapassa esse orçamento em 11,48 ms.
+
+### 0.20.53 · Onde o Unity passa o tempo na encosta
+
+[Código do APK 116](https://github.com/relampin/ori-android-poco/commit/72493ccb988fe86189fd30bd4912a58412c9a850). SHA-256 `71b5069a00d633256cdeab0bc1341f887765bb2af647edc39d91b4d41bcd83fa`. O teste usou 1280 × 720, tarefas 426 e 610, perfil 2471, leitor antecipado desligado e BC7 em série. O aplicativo foi atualizado com o perfil existente. A biblioteca DXVK, a correção de geometryStreams e os padrões do ícone foram preservados. Antes do início das medições, o quadro 6063 se repetiu em duas leituras com 4,04 s de intervalo e uma captura mostrou fundo preto. A imagem voltou e o save abriu. As sondas só entraram em ação no quadro 7320.
+
+**Partida sem cronômetros internos.** No controle original sem cronômetros, a aproximação registrou 18,316 FPS em 64,535 s, com 1.182 intervalos, 1% low de 4,561 FPS, média de 54,598 ms e p99 de 165,998 ms. As seis pausas acima de 200 ms chegaram a 390,24 ms. Zero KiB ou blocos BC7 novos. Bateria mediana de 40,2 °C e RSS mediano de 2.272 MiB. Na subida o processo caiu após dois saltos, com 68.285 KiB novos e nenhum bloco BC7 adicional na última amostra. Os 15 primeiros PCs relativos da pilha coincidem com a queda da 0.20.52. Isso mostra que a queda também ocorre com BC7 em série. A captura parcial de 368 intervalos não representa a subida completa.
+
+**Experimento com o DXVK.** A [variante separada](https://github.com/relampin/ori-android-poco/commit/03c42d278a21c93d25147dccec6b83c89a5e3f42) tem SHA-256 `b481b696807aef2c6c0edf271e77290f74f9b0ea7d376dfa7c3d00dc812838aa`. Só mudou `libdxandroid.so` (SHA-256 `310102c10bcfb9b0994afd949dc1f0628eed2827e5609185956bfd95ccc343f2`). No perfil `resources-base` deste pacote, o ramo de atualizações pequenas de `DxvkContext::updateBuffer` passa pelo buffer intermediário já usado nas cópias grandes. A escolha vale desde o início do processo. A confirmação no log é `StagedUpdates enabled=1 limit=4096`. O teste preserva a retenção dos recursos, as barreiras de memória e o comportamento do ícone normal. A primeira tentativa de instalação foi recusada por compressão de `resources.arsc`. O [empacotador](tools/poco_update_trial.py) agora verifica a compressão e o alinhamento, além da assinatura e dos hashes de todos os arquivos.
+
+Para repetir o teste a partir do APK 116 original verificado, use `tools/dx_android.py --trial --probe-present --lanes --stage-updates` e `tools/poco_update_trial.py --install`, seguidos de `tools/start_update_trial.py` com o Poco desbloqueado, conectado por USB e o jogo fechado. O lançador confere o pacote instalado antes de iniciar o perfil `resources-base`. O original continua em `build/Ori-Diagnostico-0.20.53.apk`. Para voltar ao controle com o jogo fechado, use `tools/test_managed.py --install-only`.
+
+**Dois percursos sem cronômetros com o pacote experimental.** Os comandos foram os mesmos em dois processos independentes. Ori apareceu no início, na encosta e ao final. O ponto de carregamento variou. O segundo percurso não reproduziu a mesma pressão de memória do primeiro.
+
+| Rodada e trecho | Segundos | KiB lidos | Blocos BC7 | FPS | 1% low | Média / p99 (ms) | > 200 ms | Máximo (ms) | Bateria °C |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 · aproximação | 64,49 | 0 | 0 | 18,190 | 4,421 | 54,98 / 176,70 | 8 | 315,56 | 39,0 |
+| 1 · subida | 60,52 | 84.693 | 1.048.576 | 15,202 | 2,059 | 65,78 / 237,56 | 14 | 1.984,02 | 39,7 |
+| 2 · aproximação | 64,53 | 70.826 | 524.288 | 16,797 | 2,004 | 59,53 / 225,51 | 13 | 1.577,25 | 40,5 |
+| 2 · subida | 64,49 | 0 | 0 | 18,669 | 4,865 | 53,57 / 157,45 | 5 | 373,54 | 40,8 |
+
+Os 4.381 intervalos somaram 254,031 s, sem incluir as lacunas entre os trechos. A média ponderada pelo tempo foi **17,246 FPS** e o 1% low ficou em 2,798 FPS. A amostra ficou abaixo dos 5.000 intervalos exigidos pelo critério adotado para o 0,1% low. A mediana foi 49,82 ms e o p99 foi 198,92 ms. Só 32 intervalos couberam em 33,33 ms. Em uma simulação aritmética que substitui apenas os 40 intervalos acima de 200 ms por 33,33 ms, a média chegaria a 18,22 FPS. É preciso reduzir também o custo dos quadros comuns.
+
+O Android registrou nível térmico zero. As medianas de frequência das políticas 4 e 7 foram 2,50 GHz. O RSS mediano por trecho foi de 2.294, 2.492, 2.512 e 2.533 MiB, respectivamente. Pelo schedstat, a thread do executor passou 92,98%, 89,19%, 90,88% e 94,35% do tempo em CPU. Essas janelas de coleta são aproximadas. A estimativa de CPU por intervalo apresentado foi 51,1, 58,7, 54,1 e 50,5 ms. Na maior pausa, os quadros ficaram prontos com 1.978,09 ms de diferença e o último levou 12,17 ms até aparecer. Tempo de GPU e frequência da Mali não foram medidos.
+
+**Decisão.** O desvio passou duas vezes pela encosta sem queda. Só uma passagem trouxe os 84.693 KiB durante a subida. A própria versão original também completou uma rodada com instrumentação. A evidência ainda não confirma a causa do SIGSEGV nem ganho de FPS. O desvio continua opcional. O próximo teste deve comparar o preenchimento de blocos com a paleta real antes de qualquer troca no APK. Para o custo contínuo, a prioridade é medir os trechos dominantes da tarefa 0 em quadros comuns. Para o carregamento, é preciso separar a espera da fila do DXVK em Map e Present e contar as tentativas atômicas da tarefa 12.
+
+**Rodada separada com diagnóstico.** O [medidor por quadro](android/managed/stage_meter.h) acompanha o relógio de CPU do executor a cada troca de tarefa cooperativa, o tempo decorrido em operações da ponte Direct3D e as chamadas de espera do escalonador. As categorias se sobrepõem. Por exemplo, a decodificação da textura pode ocorrer entre Map e Unmap e consumir CPU na tarefa de renderização. A duração de uma chamada de cópia mede a submissão no processador. O tempo que a GPU leva para executar a cópia continua desconhecido.
+
+Nos 20 quadros amostrados a cada 120 durante os dois trechos, a mediana do tempo por quadro foi 51,07 ms. A mediana de CPU da tarefa 0 foi 35,93 ms e a da tarefa 11 foi 14,15 ms. A tarefa 0 passou de 33,33 ms em 18 desses 20 quadros. Essa amostra periódica é pequena. O conjunto de quadros selecionados por lentidão ou por criação de textura seria enviesado para estimar o custo habitual.
+
+| Trecho instrumentado | Aproximação | Subida |
+|---|---:|---:|
+| Duração observada | 68,51 s | 64,54 s |
+| Intervalos de apresentação > 200 ms | 5 | 14 |
+| Quadros internos > 200 ms | 4 | 15 |
+| Soma da duração desses quadros | 890,94 ms | 5.503,40 ms |
+| CPU principal / renderização / outras | 271,65 / 58,72 / 1,07 ms | 854,64 / 1.953,93 / 988,96 ms |
+| Caminho de leitura | 0 ms | 414,99 ms |
+| Criação de texturas | 0 chamadas | 184 em 94,27 ms |
+| Map de textura | 0 chamadas | 167 em 400,35 ms |
+| Tempo agregado entre Map e Unmap | 0 ms | 1.650,63 ms |
+| Unmap / cópia de textura | 0 / 0 ms | 0,31 / 0,26 ms |
+| Present | 436,21 ms | 297,42 ms |
+
+Os intervalos exibidos pelo SurfaceFlinger e os intervalos internos do executor usam limites diferentes. Na aproximação, três das quatro pausas internas passaram de 130 ms em Present sem leituras novas. Na subida, as duas janelas de progresso com leituras somaram 84.693 KiB, 1.048.576 blocos BC7 e dez das 14 pausas de apresentação. As outras quatro ocorreram sem novos blocos ou leituras. O nível térmico permaneceu em zero. Os tempos medidos por chamadas não separam escalonamento do Android, fila de comandos e espera de GPU.
+
+| Quadro interno | Duração | O que foi medido |
+|---|---:|---|
+| 9.841 | 1.655,07 ms | 2.182 leituras em 304,48 ms. As tarefas além da 0 e da 11 consumiram 896,07 ms de CPU. A tarefa 12 recebeu 90 de 100 amostras. Nenhuma textura criada ou mapeada. |
+| 9.851 | 377,47 ms | 23 Map somaram 130,80 ms. Uma única chamada ocupou 119,61 ms. |
+| 9.862 | 212,37 ms | O maior Map individual levou 123,94 ms na tarefa 11. |
+| 9.868 | 532,02 ms | 406,24 ms entre Map e Unmap. A tarefa 11 consumiu 446,65 ms de CPU. A decodificação BC7 em série no mesmo intervalo levou 236,22 ms. |
+
+**Sincronização.** Nos 19 quadros internos acima de 200 ms, o escalonador registrou 64 trocas por espera de objeto, 19 por temporizador e uma de outro tipo. Nenhuma troca por mutex, seção crítica ou variável de condição e nenhum sono via `host_delay`. As trocas podem ceder a vez a outra tarefa executável. Esses contadores não descartam bloqueios em chamadas nativas nem tentativas atômicas repetidas. Na tarefa 12, 19 amostras do quadro 9.841 coincidiram em `F_160883250+0x84`, uma leitura com semântica de aquisição antes de uma operação atômica de 128 bits. O número de tentativas falhas é desconhecido. Não há fundamento para remover as barreiras.
+
+**Preenchimento.** Das 372 amostras válidas de CPU nas pausas internas da subida, 196 eram da tarefa 11. A rotina `F_160749060` respondeu por 84 delas e `ori_prep_copy` por 45. A primeira opera em blocos de 16 bytes com índices de cor de dois bits e de alfa de três bits, compatíveis com BC3/DXT5. As amostras apontam para o preenchimento dos pixels. A sondagem é por tempo de CPU a cada 9,7 ms, com envio de grupos a partir de oito amostras. O grupo do quadro 9.858 foi descartado após perda de uma amostra.
+
+**Teste isolado no Poco.** O [protótipo de preenchimento BC3](tools/test_bc3_fill.c) recebe uma paleta sintética também usada na referência. A referência é compilada no PC a partir da tradução local verificada. O [teste](tools/test_bc3_fill.py) conferiu 16 casos de alinhamento e passo em ARM64 emulado e no aparelho, os 65.536 pares de extremos de alfa com os oito índices e uma textura artificial de 2048 × 2048 no Poco. Os pixels comparados foram iguais. Com a bateria a 40,7 °C, seis repetições de cada caminho em ordem ABBA deram estas medianas.
+
+| Preenchimento de 262.144 blocos | Tempo decorrido | Tempo de CPU |
+|---|---:|---:|
+| Referência traduzida com paleta artificial | 140,04 ms | 139,46 ms |
+| Protótipo ARM64 com a mesma paleta | 7,51 ms | 7,41 ms |
+
+O teste mede a expansão de blocos com buffers privados. Faltam validar a função de paleta usada pelo jogo, registradores, memória compartilhada, formatos e limites das texturas. O protótipo permanece fora do APK. Não se pode converter esse resultado em ganho de FPS.
+
+**Como reproduzir.** Use `tools/poco_reuse.py resources-base-timing` no aparelho com o APK 116. A partir do mesmo save, siga os dois percursos da 0.20.52 com o perfil correspondente. O coletor mantém os segmentos sobrepostos do log durante os percursos instrumentados. Rode `tools/poco_stages.py HISTÓRICO.log PERCURSO.json` com o histórico completo desde o lançamento, o recibo da instalação e os símbolos locais. Para o ensaio de FPS, reinicie em `resources-base`. O [analisador](tools/poco_stages.py) rejeita mudanças de PID, divergência de relógios, pacotes incompletos ou ausência de confirmação da tarefa.
+
+### 0.20.52 · Leitura antecipada de cenas e BC7 paralelo
+
+[Código do APK 115](https://github.com/relampin/ori-android-poco/commit/6964594d8f4ba755d71d5587ce531d18794cd593). SHA-256 `ae0c6fcbcd3ce2a90d3f68d4f89b4d1edc3213725b3f44323e44c82c0b595b8c`. Atualização no POCO X6 Pro com o perfil existente. A biblioteca DXVK tem o mesmo hash da 0.20.51. A versão anterior está preservada localmente no ponto de recuperação `786c8c0`.
+
+**O que mudou.** O [leitor assíncrono](android/managed/scene_cache.h) copia trechos dos arquivos de cena já mapeados para três blocos privados de 512 KiB. A partir de uma leitura de pelo menos 16 KiB, tenta antecipar o próximo trecho contíguo. O proprietário do cursor usa somente blocos prontos. Se o bloco estiver incompleto, ausente ou ocupado, o caminho normal atende os bytes restantes. O leitor respeita o fim de cada subarquivo e termina antes da liberação dos mapeamentos. Saves, arquivos graváveis e objetos gráficos ficam fora da fila.
+
+O [modo de teste](android/managed/resource_trial.h) integra o grupo de threads existente à partida com as rotinas 426 e 610. A partir de 262.144 blocos BC7, até oito participantes, incluindo a thread chamadora, decodificam faixas independentes de quatro linhas de blocos por vez. A chamada aguarda a conclusão de todas as faixas antes de devolver a textura ao Unity. Isso ainda pode bloquear o quadro. O teste é restrito à cena 299 após a confirmação de imagem, RCpc e perfil 2471. O ícone normal continua com a configuração anterior.
+
+**Validação fora do jogo no Poco.** O [teste com dados artificiais](tools/test_resources.c) verificou 2.700 leituras, uma página protegida ao final do arquivo, contenção, 30 reinícios e igualdade de pixels nas oito variantes. No teste isolado de BC7, as medianas de quatro execuções por configuração, com a bateria a 41,4 °C, foram as seguintes.
+
+| Textura | Série | 4 participantes | 8 participantes |
+|---|---:|---:|---:|
+| 2048 × 2048 | 50,57 ms | 15,20 ms | 13,67 ms |
+| 4096 × 4096 | 202,30 ms | 53,73 ms | 47,57 ms |
+
+**Partida em 1280 × 720.** O percurso parte do primeiro slot no Pântano Tinteiro. A aproximação combina doze deslocamentos para a direita e quatro saltos separados. Na subida, oito pares de direita e salto simultâneos ajudam a vencer o obstáculo. Cada medição usa os horários de apresentação do SurfaceFlinger, 16 comandos confirmados e o mesmo processo do início ao fim do trecho. Os contadores de tempo internos ficam desligados. A contagem de leituras vem do CSV do jogo, com amostras a cada quatro segundos aproximadamente.
+
+| Perfil e trecho | KiB lidos | Blocos BC7 | FPS | 1% low | Média / p99 (ms) | > 200 ms | Máximo (ms) | Bateria °C |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Controle · aproximação | 70.826 | 524.288 | 17,284 | 2,204 | 57,86 / 175,69 | 10 | 1.436,04 | 41,8 |
+| Controle · subida | 0 | 0 | 18,100 | 2,417 | 55,25 / 165,98 | 8 | 1.693,48 | 42,5 |
+| Leitor + BC7 · aproximação | 0 | 0 | 18,139 | 4,342 | 55,13 / 176,82 | 7 | 307,20 | 42,2 |
+| Leitor + BC7 · subida | 84.693 | 1.048.576 | 15,654 | 1,975 | 63,88 / 255,77 | 14 | 2.108,52 | 43,1 |
+| BC7 · aproximação 1 | 0 | 0 | 19,082 | 4,879 | 52,41 / 149,43 | 6 | 332,01 | 42,3 |
+| BC7 · aproximação 2 | 0 | 0 | 18,901 | 4,909 | 52,91 / 149,39 | 6 | 282,04 | 40,3 |
+
+Os trechos duraram de 64,49 a 68,56 s. Os recursos carregaram em pontos diferentes. As duas aproximações com BC7 isolado não acionaram o decodificador. A primeira sessão foi interrompida após a aproximação. Outra tentativa terminou no menu durante uma limpeza de aplicativos do sistema. Na repetição, a subida terminou em SIGSEGV após dois saltos. Excluí as subidas incompletas da tabela.
+
+**Falha gráfica.** A última amostra da subida indicava mais 68.285 KiB e nenhum bloco BC7 adicional. As últimas chamadas de criação de textura registraram sucesso. A thread de comandos do DXVK caiu no driver Mali, com `DxvkContext::updateBuffer` no PC relativo `0x2be08c` de `libdxandroid.so` (SHA-256 `ff6745a7231248d7d7152a3e4d732025503b52eff6b61b7100f4ce72f23c3b33`). A instrução ARM64 chama `vkCmdUpdateBuffer` no ramo de até 4 KiB. A pilha identifica a chamada. A origem do acesso inválido continua em aberto. A evidência não basta para atribuir a falha ao decodificador ou à alocação do buffer.
+
+Na subida com ambas as opções, doze pausas terminaram nas duas janelas com leitura. A primeira trouxe 49.828 KiB e nenhum bloco BC7 concluído. A segunda trouxe 34.865 KiB e 1.048.576 blocos. O pior intervalo levou 2.108,52 ms. Entre quadros prontos passaram 2.110,70 ms e o último levou 9,20 ms para aparecer após ficar pronto. Esses dados não medem tempo de GPU. Em 99,5% dos intervalos da subida o tempo ultrapassou 33,33 ms. A amostra é insuficiente para o 0,1% low pelo critério de cinco intervalos. O nível térmico informado pelo Android permaneceu em zero.
+
+**Diagnóstico separado, sem usar os FPS para comparar.** Na repetição com cronômetros, o carregamento ocorreu durante a aproximação. Foram 70.826 KiB e 524.288 blocos BC7. Oito participantes decodificaram a textura de 2048 × 4096 em 61,491 ms. O leitor enfileirou 32.716.020 bytes. Quatro leituras reaproveitaram 660.480 dos 61.634.648 bytes elegíveis (1,07%). A taxa é baixa para justificar a cópia especulativa como padrão.
+
+| Quadro | Duração | Tempo no caminho de leitura | Present | Evidência |
+|---|---:|---:|---:|---|
+| 8.835 | 1.624,101 ms | 284,958 ms | 0,396 ms | 1.629 leituras |
+| 8.836 | 1.226,165 ms | 15,010 ms | 0,170 ms | 26 leituras |
+| 8.844 | 653,335 ms | 0 ms | 0,109 ms | Criação de dois pares de texturas 2048 × 2048 no intervalo |
+| 8.846 | 225,022 ms | 0 ms | 0,099 ms | Decodificação BC7 de 61,491 ms no intervalo |
+
+As medições de leitura incluem a cópia dos bytes no executor. A fila tem sua própria thread. O log `FrameIO` é seletivo e não permite somar o tempo total de leitura da partida. A duração das chamadas de criação, preenchimento e transferência de texturas ainda precisa ser medida separadamente. Também houve cinco pausas acima de 200 ms na subida de diagnóstico sem leituras adicionais ou novos blocos BC7.
+
+**Reprodução.** Com o APK instalado, inicie `tools/poco_reuse.py resources-base`, `resources-read`, `resources-bc7` ou `resources-both` no ambiente Python do projeto. O sufixo `-timing` liga os cronômetros apenas no diagnóstico. Preserve desde a abertura os registros de OriNative, OriJobs, OriPerf e OriTextures com PID e formato threadtime. Depois de carregar a partida, use `tools/poco_resources.py PREFIXO PID MODO --route hill` e depois `--route climb` na base da encosta. Se o Android descartar o início do log, use `--history` com capturas em ordem e sobreposição exata ou `--launch-log` para uma retomada validada. O relatório de janelas aceita `--unit 2471`.
 
 ### 0.20.51 · Extração de três valores em C++ para ARM64
 

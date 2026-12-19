@@ -1,5 +1,7 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
+**0.20.53 · A variante do DXVK completou dois percursos em 720p no POCO X6 Pro, com média de 17,25 FPS e 40 pausas acima de 200 ms.** A queda durante a subida se repetiu nas versões 0.20.52 e 0.20.53 com o DXVK original. A transferência por buffer intermediário continua experimental. A meta de 30 FPS permanece aberta. O [relatório de desempenho](DESEMPENHO.md) separa a medição de FPS da investigação dos custos de CPU e texturas.
+
 **A 0.20.51 testou um trecho nativo em C++ da rotina 426.** No Poco em 720p, os controles em repouso marcaram 21,959 FPS e a variante marcou 21,957 FPS. Em outra coleta, durante uma partida livre com carregamento de texturas, a média foi de 14,94 FPS e a maior pausa chegou a 1,62 s. A variante continua opcional. A [análise dos intervalos de apresentação](DESEMPENHO.md) inclui uma falha de carregamento no Mali e explica os limites da comparação.
 
 **A 0.20.50 marcou 17,09 FPS em movimento no POCO X6 Pro em 720p.** A lógica e a renderização já guardam os dados locais de cada tarefa separadamente. O jogo ainda alterna entre elas. A lógica sozinha consumiu 42,69 ms de CPU por quadro no diagnóstico, acima dos 33,33 ms disponíveis para 30 FPS. Com os controles atualizados, houve 15 pausas acima de 200 ms na encosta, ainda na cena 299. Veja as [medições e os limites do teste](DESEMPENHO.md).
