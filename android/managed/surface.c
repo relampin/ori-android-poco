@@ -212,6 +212,7 @@ static uint64_t diagnostic_ns(clockid_t clock){
 }
 #ifdef ORI_LOGIC_TRIAL
 #include "stream_hints.h"
+#include "resource_trial.h"
 unsigned ori_track_io;
 static unsigned stream_started;
 static struct {
@@ -239,7 +240,7 @@ static void stream_report(unsigned frame,int level,int meter){
     static uint64_t last;
     if(!stream_started){
         stream_started=1;
-        ori_track_io=meter;
+        resource_configure();
         const char *enable=getenv("ORI_STREAM_HINTS");
         int request=enable && !strcmp(enable,"1");
         int ok=request && start_hints();
@@ -248,6 +249,9 @@ static void stream_report(unsigned frame,int level,int meter){
         scene=-2;
         sent=last=0;
     }
+    resource_frame(frame,level,ori_logic_fast);
+    if(resources.active && resources.timing)meter=1;
+    ori_track_io=meter;
     int change=level!=scene;
     if(meter){
         uint64_t now=ori_stage_start();
@@ -408,13 +412,14 @@ void *guest_surface(unsigned width,unsigned height) {
 }
 JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_closeDisplay(JNIEnv *env,jclass cls) {
 #ifdef ORI_NATIVE_JOBS
-    ori_schedule_stop();
 #ifdef ORI_LOGIC_TRIAL
+    resource_stop();
     stop_hints();
     ori_track_io=stream_started=0;
     memset(&io,0,sizeof io);
     ori_logic_reset();
 #endif
+    ori_schedule_stop();
 #endif
     for(int i=0;i<SCENE_COUNT;i++) if(scene_inputs[i]) {
         munmap((void*)scene_inputs[i],scene_sizes[i]);

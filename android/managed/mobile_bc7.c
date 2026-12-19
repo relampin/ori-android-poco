@@ -40,13 +40,23 @@ __attribute__((visibility("hidden"))) void ori_bc7(CPU *c){
     // Pool mode is mutually exclusive with the original three-thread test.
     if(ori_texture_lanes>1 && (uint64_t)w*h>=262144 &&
        !atomic_flag_test_and_set_explicit(&decoding,memory_order_acquire)){
-        uint64_t start=decode_us();
+        int timing=ori_texture_trial!=1;
+        uint64_t start=timing?decode_us():0;
         OriRun r=ori_jobs_run(ori_texture_rows,&job,h,4,ori_texture_lanes);
-        uint64_t finish=decode_us();
+        uint64_t finish=timing?decode_us():0;
         atomic_flag_clear_explicit(&decoding,memory_order_release);
-        __android_log_print(ANDROID_LOG_INFO,"OriJobs",
+        if(timing)__android_log_print(ANDROID_LOG_INFO,"OriJobs",
             "Texture blocks=%u lanes=%u active=%u cpus=%x us=%llu",w*h,r.lanes,r.active,
             r.cpu_mask,(unsigned long long)(start && finish>=start?finish-start:0));
+        goto decoded;
+    }
+    if(ori_texture_trial==2 && (uint64_t)w*h>=262144){
+        uint64_t start=decode_us();
+        bc7_decode_rows(&job);
+        uint64_t finish=decode_us();
+        __android_log_print(ANDROID_LOG_INFO,"OriJobs",
+            "Texture blocks=%u lanes=1 active=1 cpus=0 us=%llu",w*h,
+            (unsigned long long)(start && finish>=start?finish-start:0));
         goto decoded;
     }
 #endif

@@ -3,7 +3,8 @@
 #include "scene.h"
 #ifdef ORI_LOGIC_TRIAL
 #include "managed/logic_trial.h"
-extern unsigned ori_track_io;
+extern unsigned ori_track_io,ori_async_scene;
+extern void ori_scene_copy(void *,const unsigned char *,unsigned,unsigned);
 extern uint64_t ori_stage_start(void);
 extern void ori_present_end(uint64_t);
 extern void ori_read_end(uint64_t,uintptr_t,unsigned,unsigned);

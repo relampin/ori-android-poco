@@ -758,21 +758,26 @@ K(ReadFile) {
     if(n>(unsigned)A2) n=(unsigned)A2;
     if(n){
         const unsigned char *start=f->data+f->pos;
+        unsigned scene=SCENE_COUNT;
+        if(f->read_bytes){
+            for(unsigned i=0;i<SCENE_COUNT;i++)if(f->read_bytes==&scene_read[i]){
+                scene=i;
+                break;
+            }
+        }
 #ifdef ORI_LOGIC_TRIAL
         uint64_t begin=f->read_bytes && ori_track_io?ori_stage_start():0;
+        if(ori_async_scene && scene<SCENE_COUNT && !f->session && !f->writable)
+            ori_scene_copy(PTR(A1),start,n,f->size-f->pos-n);
+        else
 #endif
-        memcpy(PTR(A1),start,n);
+            memcpy(PTR(A1),start,n);
 #ifdef ORI_LOGIC_TRIAL
         if(f->read_bytes)ori_read_end(begin,(uintptr_t)(start+n),f->size-f->pos-n,n);
 #endif
         // Packed ranges have their own logical sizes. Only the mapping knows
         // whether it is large enough for page eviction.
-        if(scene_consumed && f->read_bytes){
-            for(unsigned i=0;i<SCENE_COUNT;i++)if(f->read_bytes==&scene_read[i]){
-                scene_consumed(i,start,n);
-                break;
-            }
-        }
+        if(scene_consumed && scene<SCENE_COUNT)scene_consumed(scene,start,n);
     }
     f->pos+=n;
     if(f->read_bytes){ *f->read_bytes+=n;scene_total_read+=n; }

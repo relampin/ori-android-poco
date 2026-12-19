@@ -12,6 +12,18 @@ class LaunchTests(unittest.TestCase):
             poco_reuse.start(mode)
         return phone.call_args_list
 
+    def test_resource_variants(self):
+        for name,(variant,timing) in poco_reuse.RESOURCE_MODES.items():
+            with self.assertRaises(SystemExit):
+                self.launch(name,["showing=false","versionName=0.20.51",""])
+            args=self.launch(name,["showing=false","versionName=0.20.52","","Status: ok","2345"])[3].args
+            self.assertEqual(args[args.index("resources")+1],variant)
+            self.assertEqual(args[args.index("nativejobs")+1],"logicsteady")
+            self.assertEqual("resourcetiming" in args,timing)
+            self.assertIn("reusepresent",args)
+            for flag in ("streamhints","parallelbc7","workercost","fullhd","presentprobe"):
+                self.assertNotIn(flag,args)
+
     def test_720p_modes(self):
         for version in ("0.20.33","0.20.34","0.20.35","0.20.37","0.20.38","0.20.39","0.20.40","0.20.41","0.20.42","0.20.43","0.20.44"):
             for mode in ("reuse","diagnose","compare"):

@@ -8,7 +8,7 @@ BlockCounts ori_block_counts;
 #include <inttypes.h>
 
 extern unsigned current_guest_worker(void);
-unsigned ori_texture_lanes,ori_copy_mode;
+unsigned ori_texture_lanes,ori_copy_mode,ori_texture_trial;
 static unsigned started,trial,lanes,window,previous;
 static struct {
     unsigned calls,large,rejected,ran,max_active,cpus;
@@ -92,6 +92,6 @@ void ori_schedule_frame(unsigned frame,int level,unsigned color,unsigned rcpc){
 
 void ori_schedule_stop(void){
     if(ori_texture_lanes || lanes)ori_jobs_stop();
-    started=trial=lanes=window=previous=ori_texture_lanes=ori_copy_mode=0;
+    started=trial=lanes=window=previous=ori_texture_lanes=ori_texture_trial=ori_copy_mode=0;
     memset(&stats,0,sizeof stats);
 }

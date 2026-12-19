@@ -212,7 +212,7 @@ def measure(prefix,play_pid=None):
     return run_route(prefix,phone,info,pid,tid,unit,first,None if play_pid is not None else keys)
 
 
-def run_route(prefix,phone,info,pid,tid,unit,first,keys,launch=None,*,resumed=False):
+def run_route(prefix,phone,info,pid,tid,unit,first,keys,launch=None,*,resumed=False,resources=None):
     standalone=keys is None
     if info["model"]!="2311DRK48I" or phone("shell","wm size")!="Physical size: 1220x2712":
         raise ValueError("Unexpected screen")
@@ -244,7 +244,11 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
             (start,_),_=check(0)
             t0=time.monotonic()
             if not data.exists() or not data.stat().st_size:raise ValueError("Missing display data")
-            for i,(x,y,ms) in enumerate(CYCLE*4):
+            steps=CYCLE*4
+            if resources and resources["route"]=="hill":
+                right=(442,920,1150)
+                steps=(right,right,JUMP,right,right,JUMP,right,right)*2
+            for i,(x,y,ms) in enumerate(steps):
                 time.sleep(max(0,t0+3.9*i-time.monotonic()))
                 if running.done():
                     running.result()
@@ -280,6 +284,8 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
         gap["elapsed_ms"]=round((gap["end_ns"]-pairs[0][0])/1e6,3)
     result.update(unit=unit,activation=activation,above_200_ms=len(gaps),
                   display_gaps=gaps,standalone=standalone,resumed=resumed)
+    if resources is not None:
+        result["resources"]=resources
     with summary.open("x",encoding="utf8") as f:json.dump(result,f,indent=2)
     print(summary)
     print(json.dumps(result))
