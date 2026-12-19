@@ -3,6 +3,13 @@ from poco_transition import analyze
 
 
 class Transition(unittest.TestCase):
+    def test_native_area_requires_matching_version(self):
+        from poco_area import check_release
+        run=dict(direct_context=True,frames=1440,unit=2510)
+        check_release(run,"versionName=0.20.51")
+        with self.assertRaises(ValueError):check_release(run,"versionName=0.20.50")
+        with self.assertRaises(ValueError):check_release(dict(run,frames=720),"versionName=0.20.51")
+
     prefix="12-17 19:00:00.001 100 120 I OriNative: "
     def native(self):
         return "".join(self.prefix+l+"\n" for l in [

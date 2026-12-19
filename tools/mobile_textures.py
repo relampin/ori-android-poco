@@ -38,7 +38,7 @@ def build(rcpc=False):
             if unit==426:
                 import mobile_pair
                 obj=mobile_pair.build(obj)
-                expected.extend([mobile_pair.BASE,mobile_pair.FAST,mobile_pair.LEAF])
+                expected.extend([mobile_pair.BASE,mobile_pair.FAST,mobile_pair.LEAF,mobile_pair.NATIVE])
             names[names.index(f"chunk_{unit:04}.o")]=obj.name
         import mobile_scan
         names[names.index(mobile_scan.UNIT)]=mobile_scan.build().name

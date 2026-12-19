@@ -24,7 +24,7 @@ def analyze(jobs,graphics,perf,pid):
 
     head=take("LogicStart","frame unit details owner")
     start,unit,details,owner=head.values()
-    if (not start or start%120 or unit not in (323,330,426,610,1426,1330,2462,2463,2470,2480,2490,2491) or details not in (0,1)
+    if (not start or start%120 or unit not in (323,330,426,610,1426,1330,2462,2463,2470,2480,2490,2491,2510) or details not in (0,1)
             or not owner):raise ValueError("Invalid start")
     for tid,line in rows(perf,pid,"OriPerf"):
         if ("enabled=1" in line or line.startswith(("WorkerCost ","WorkerEnd "))) and (
@@ -54,7 +54,7 @@ def analyze(jobs,graphics,perf,pid):
     if unit==2480:
         record_name="WideWindow"
         counters="pair render main modules"
-    if unit in (2490,2491):
+    if unit in (2490,2491,2510):
         record_name="RenderWindow"
         counters="pair render main modules cs slices concurrent csNs overlapNs"
     windows=[]
@@ -67,9 +67,10 @@ def analyze(jobs,graphics,perf,pid):
         if unit in (2462,2463):
             if (w["pair"],w["render"],w["block"])!=(w["fast"],w["fast"],int(unit==2463)*w["fast"]):
                 raise ValueError("Unexpected combined activation")
-        elif unit in (2490,2491):
-            modules=7 if unit==2491 or w["fast"] else 3
-            if (w["pair"],w["render"],w["main"],w["modules"])!=(1,1,1,modules):
+        elif unit in (2490,2491,2510):
+            modules=7 if unit in (2491,2510) or w["fast"] else 3
+            pair=2 if unit==2510 and w["fast"] else 1
+            if (w["pair"],w["render"],w["main"],w["modules"])!=(pair,1,1,modules):
                 raise ValueError("Missing render or logic path")
             if (bool(w["cs"])!=(unit==2491) or w["cs"]==host or
                 (i and windows[0]["cs"]!=w["cs"])):
@@ -137,7 +138,7 @@ def analyze(jobs,graphics,perf,pid):
         if not index:identity=logic[0]["slot_tid"]
         if identity!=logic[0]["slot_tid"]:raise ValueError("Recycled worker")
         w["logic_cpu_ms_frame"]=logic[0]["cpu_ms_frame"]
-        if unit in (610,1426,1330,323,2470,2480,2490,2491):w["render_cpu_ms_frame"]=next(r["cpu_ms_frame"] for r in costs["workers"] if r["presents"])
+        if unit in (610,1426,1330,323,2470,2480,2490,2491,2510):w["render_cpu_ms_frame"]=next(r["cpu_ms_frame"] for r in costs["workers"] if r["presents"])
     if details:report["logic_worker"]=identity
     for name,group in (("first",windows[:3]),("trial",windows[3:9]),("last",windows[9:]),
                        ("reference",windows[:3]+windows[9:])):

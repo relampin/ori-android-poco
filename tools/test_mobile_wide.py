@@ -74,7 +74,7 @@ def library():
             k,_,_,_,addr,n=struct.unpack_from("<IBBHQQ",data,i)
             if data[strings+k:strings+k+2] in (b"F_",b"or",b"__"):
                 key=name(strings,k)
-                if key.startswith((b"F_",b"ori_wide_F_",b"__wrap_F_")) or key==b"ori_logic_mask":
+                if key.startswith((b"F_",b"ori_wide_F_",b"__wrap_F_",b"ori_pair_")) or key==b"ori_logic_mask":
                     symbols[key.decode()]=(addr,n)
         yield data,sec,symbols
 

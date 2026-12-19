@@ -45,6 +45,14 @@ class LaunchTests(unittest.TestCase):
         for bad in ("",log+log,log.replace("ready=1","ready=0"),log.replace("222","333")):
             with self.assertRaises(ValueError):check_context(bad,111,222,False,True)
 
+    def test_native_426_modes(self):
+        for mode in ("logicnative","logicnativecost","logicnativeplay"):
+            with self.assertRaises(SystemExit):
+                self.launch(mode,["showing=false","versionName=0.20.50",""])
+            args=self.launch(mode,["showing=false","versionName=0.20.51","","Status: ok","2345"])[3].args
+            self.assertEqual(args[args.index("nativejobs")+1],mode.removesuffix("cost"))
+            self.assertEqual("workercost" in args,mode.endswith("cost"))
+
     def test_049_render_modes(self):
         for mode in ("logicrender","logicrenderplay","logicrendercost","logiclanes","logiclanescost"):
             with self.assertRaises(SystemExit):

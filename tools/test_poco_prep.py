@@ -105,14 +105,14 @@ class TestPrep(unittest.TestCase):
                     preparation_report(dict(d,OriJobs=jobs.replace(src,dest,1)).get,100,events,cost,2470)
 
     def test_render_and_command_stream(self):
-        for unit,cost in ((2490,False),(2490,True),(2491,False),(2491,True)):
+        for unit,cost in ((2490,False),(2490,True),(2491,False),(2491,True),(2510,False),(2510,True)):
             d,events=self.data(cost)
             n=500 if cost else 0
             jobs=d["OriJobs"].replace("unit=610",f"unit={unit}").replace("PrepWindow","RenderWindow")
             clock=int(cost and unit==2491)
             for fast in (0,1):
                 jobs=jobs.replace(f"calls={n} bytes={n*512} alias=0 eligible={n} prefix={n*256} foreignSrc=0 foreignDst=0 mapped={n} ran={fast}",
-                                  f"pair=1 render=1 main=1 modules={7 if fast or unit==2491 else 3} cs={456 if unit==2491 else 0} "
+                                  f"pair={2 if fast and unit==2510 else 1} render=1 main=1 modules={7 if fast or unit in (2491,2510) else 3} cs={456 if unit==2491 else 0} "
                                   f"slices={120*clock} concurrent={30*clock} csNs={120000000*clock} overlapNs={60000000*clock}")
             d["OriJobs"]=jobs
             r=preparation_report(d.get,100,events,cost,unit)
@@ -120,6 +120,9 @@ class TestPrep(unittest.TestCase):
                 self.assertIn("first",r["conditions"]["trial"])
                 self.assertNotIn("fps",r["conditions"]["trial"])
                 self.assertNotIn("display",r)
+            if unit==2510:
+                with self.assertRaises(ValueError):
+                    preparation_report(dict(d,OriJobs=jobs.replace("pair=2","pair=1",1)).get,100,events,cost,unit)
             if clock:self.assertEqual(r["trial"]["overlap_lower_ms_frame"],0.5)
             if not cost:self.assertEqual(r["reference_fps"],10)
             for src,dest in (("render=1","render=0"),("modules=7","modules=3"),

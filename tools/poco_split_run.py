@@ -174,7 +174,7 @@ def measure(mode,attach_pid=None,stream_hints=False):
     if prep:
         unit={"logicpair":1426,"logicblock":1330,"logic610":610,"logicscan":323,
               "logicduo":2462,"logictrio":2463,"logicmain":2470,"logicwide":2480,
-              "logicrender":2490,"logiclanes":2491}[mode.removesuffix("cost").removesuffix("play")]
+              "logicrender":2490,"logiclanes":2491,"logicnative":2510}[mode.removesuffix("cost").removesuffix("play")]
         r=preparation_report(text,pid,events,mode.endswith("cost"),unit)
     else:
         r=analyze(text("OriJobs"),text("OriTextures"),text("OriPerf"),text("OriNative"),pid,events)
@@ -186,7 +186,7 @@ def measure(mode,attach_pid=None,stream_hints=False):
     elif stream_hints:raise ValueError("Wrong release")
     path("conditions.json").write_text(json.dumps(r,indent=2),encoding="utf8")
     print(path("conditions.json"))
-    if prep and r["diagnostic"] and r["unit"] in (1426,1330,323,2470,2480):
+    if prep and r["diagnostic"] and r["unit"] in (1426,1330,323,2470,2480,2510):
         print("CPU da tarefa 0 poupada por quadro em ms",r["savings_ms_frame"]["logic_cpu_ms_frame"])
     elif prep and r["diagnostic"]:
         print("CPU da tarefa 11 poupada por quadro em ms",r["savings_ms_frame"]["render_cpu_ms_frame"])
@@ -201,7 +201,7 @@ def measure(mode,attach_pid=None,stream_hints=False):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode",choices=MODES)
-    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 a 0.20.50 sem reiniciar o aplicativo.")
+    parser.add_argument("--attach-pid",type=int,help="Coletar uma retomada da 0.20.45 a 0.20.51 sem reiniciar o aplicativo.")
     parser.add_argument("--stream-hints",action="store_true")
     args=parser.parse_args()
     measure(args.mode,args.attach_pid,args.stream_hints)

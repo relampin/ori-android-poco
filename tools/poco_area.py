@@ -45,17 +45,21 @@ def accept(sample,frame,keys):
     return "go"
 
 
+def check_release(run,version):
+    if not run.get("direct_context") or run["frames"]!=1440 or (
+        run["unit"],version) not in ((2490,"versionName=0.20.50"),(2490,"versionName=0.20.51"),
+                                    (2510,"versionName=0.20.51")):
+        raise ValueError("Expected a complete 0.20.50/51 trial on the matching APK")
+
+
 def probe(prefix,direction):
     def path(s):return Path(prefix+s)
     run=json.loads(path("conditions.json").read_text())
     pid=run["pid"]
-    if not run.get("direct_context") or run["unit"]!=2490 or run["frames"]!=1440:
-        raise ValueError("Require the completed 0.20.50 render comparison")
     phone,info=device()
     if info["model"]!="2311DRK48I" or phone("shell","wm size")!="Physical size: 1220x2712":
         raise ValueError("Unexpected device")
-    if phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")!="versionName=0.20.50":
-        raise ValueError("Wrong release")
+    check_release(run,phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1"))
     def check_phone():
         guard(phone("shell",f"""pidof {PACKAGE}
 dumpsys window policy | grep showing= | head -1
@@ -71,7 +75,8 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
     f,scene,blocks,keys,color=start
     if scene!=299 or f<run["start"]+1560 or color<=0 or "LogicCancel " in log:
         raise ValueError("Wrong scene or inactive image")
-    if not run["diagnostic"] and "PlayActive " not in log:raise ValueError("Missing play confirmation")
+    if not run["diagnostic"] and not re.search(rf"PlayActive frame=\d+ unit={run['unit']}\b",log):
+        raise ValueError("Missing play confirmation")
     tag="area-"+direction+"-"+str(time.time_ns())
     actions=[]
     print(tag,start,flush=True)

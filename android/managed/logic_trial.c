@@ -112,6 +112,10 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
             wanted=2490;
             play_after=!strcmp(kind,"logicrenderplay");
         }
+        if(!strcmp(kind,"logicnative") || !strcmp(kind,"logicnativeplay")){
+            wanted=2510;
+            play_after=!strcmp(kind,"logicnativeplay");
+        }
         if(!strcmp(kind,"logiclanes"))wanted=2491;
         const char *meter=getenv("ORI_WORKER_COST");
         ori_logic_details=meter && !strcmp(meter,"1");
@@ -140,11 +144,11 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         owner=tid;
         window=12;
     }
-    if((combined() || wanted==2470 || wanted==2471 || wanted==2480 || wanted==2490) && window>=12){
+    if((combined() || wanted==2470 || wanted==2471 || wanted==2480 || wanted==2490 || wanted==2510) && window>=12){
         if(window==12){
             window=13;
             ori_logic_fast=1;
-            ori_logic_mask=16u|64u|(wanted==2490?7168u:wanted==2480?3072u:wanted==2470?1024u:0u);
+            ori_logic_mask=16u|64u|(wanted==2510?(7168u|ORI_NATIVE_426):wanted==2490?7168u:wanted==2480?3072u:wanted==2470?1024u:0u);
             if(wanted==2463)ori_copy_mode=5;
             ori_logic_switch(slot);
             LOGIC("PlayStart frame=%u unit=%u",frame,wanted);
@@ -153,7 +157,8 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
                (wanted==2463 && !ori_block_counts.ran) ||
                (wanted==2470 && !ori_main_ran) ||
                (wanted==2480 && (!ori_main_ran || ori_wide_seen!=3)) ||
-               (wanted==2490 && (!ori_main_ran || ori_wide_seen!=7)))goto cancel;
+               (wanted==2490 && (!ori_main_ran || ori_wide_seen!=7)) ||
+               (wanted==2510 && (!ori_main_ran || ori_wide_seen!=7 || ori_pair_counts.ran!=2)))goto cancel;
             LOGIC("PlayActive frame=%u unit=%u",frame,wanted);
         }
         ori_wide_seen=ori_main_ran=ori_pair_counts.ran=ori_prep_counts.ran=ori_block_counts.ran=0;
@@ -165,7 +170,7 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         LOGIC("LogicStart frame=%u unit=%u details=%u owner=%u",frame,wanted,ori_logic_details,owner);
     }else{
         LogicCounts s=ori_logic_counts;
-        if(wanted==2490 || wanted==2491){
+        if(wanted==2490 || wanted==2491 || wanted==2510){
             if(wanted==2491 && (ori_cs_plan(3)!=cs_id || lane.error || lane.wall ||
                                (ori_logic_details && !lane.slices))){
                 LOGIC("LaneInvalid frame=%u index=%u cs=%u error=%u",frame,window,cs_id,lane.error);
@@ -175,8 +180,8 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
                   " main=%u modules=%u cs=%u slices=%u concurrent=%u csNs=%" PRIu64 " overlapNs=%" PRIu64,
                   frame,window,ori_logic_fast,ori_pair_counts.ran,ori_prep_counts.ran,ori_main_ran,
                   ori_wide_seen,cs_id,lane.slices,lane.concurrent,lane.cs_ns,lane.overlap_ns);
-            if(!ori_pair_counts.ran || !ori_prep_counts.ran || !ori_main_ran ||
-               ori_wide_seen!=((wanted==2491 || ori_logic_fast)?7u:3u))goto cancel;
+            if(ori_pair_counts.ran!=(wanted==2510 && ori_logic_fast?2u:1u) || !ori_prep_counts.ran || !ori_main_ran ||
+               ori_wide_seen!=((wanted==2491 || wanted==2510 || ori_logic_fast)?7u:3u))goto cancel;
         }else if(wanted==2480){
             LOGIC("WideWindow frame=%u index=%u fast=%u pair=%" PRIu64 " render=%" PRIu64 " main=%u modules=%u",
                   frame,window,ori_logic_fast,ori_pair_counts.ran,ori_prep_counts.ran,ori_main_ran,ori_wide_seen);
@@ -232,7 +237,7 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
     ori_scan_counts=(ScanCounts){0};
     ori_logic_fast=window>=3 && window<9;
     ori_main_ran=ori_wide_seen=0;
-    if(wanted==2490 || wanted==2491){
+    if(wanted==2490 || wanted==2491 || wanted==2510){
         if(wanted==2491){
             unsigned mode=window==3?1:window==0 || window==9?0:3;
             unsigned id=ori_cs_plan(mode);
@@ -244,7 +249,8 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
             memset(&lane,0,sizeof lane);
             ori_lane_meter=ori_logic_details;
         }
-        ori_logic_mask=16u|64u|1024u|2048u|((wanted==2491 || ori_logic_fast)?4096u:0u);
+        ori_logic_mask=16u|64u|1024u|2048u|((wanted==2491 || wanted==2510 || ori_logic_fast)?4096u:0u);
+        if(wanted==2510 && ori_logic_fast)ori_logic_mask|=ORI_NATIVE_426;
         ori_logic_switch(slot);
         return;
     }
