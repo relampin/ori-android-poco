@@ -3,6 +3,18 @@ from poco_route import guard,state
 
 
 class RouteChecks(unittest.TestCase):
+    def test_fresh_route_after_native_log_rotation(self):
+        from poco_route import native_resume
+        head="12-19 00:13:00.000 7 "
+        log="\n".join([head+f"11 I OriJobs : PlayActive frame={f} unit=2510" for f in range(3000,3600,120)]
+                      +[head+f"10 I OriNative: Live {f} 1 1 299 54 56 547" for f in (3310,3390,3460)])
+        self.assertEqual(native_resume(log,7,11,2400),3120)
+        for old,new in (("frame=3120","frame=3180"),("unit=2510","unit=2490"),("11 I","12 I"),
+                        ("PlayActive","PlayStart"),("PlayActive","LogicCancel"),("54 56","54 55"),
+                        ("299","301"),("56 547","56 0")):
+            with self.assertRaises(ValueError):native_resume(log.replace(old,new,1),7,11,2400)
+        with self.assertRaises(ValueError):native_resume(log,7,11,2410)
+
     def test_focus(self):
         window="Window{9 u0 com.poiopro.orinative/com.poiopro.orinative.MainActivity}"
         sample=f"100\n  showing=false\n temperature: 386\nThermal Status: 0\nmHoldScreenWindow={window}\nmCurrentFocus={window}"

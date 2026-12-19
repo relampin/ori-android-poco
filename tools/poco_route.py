@@ -38,7 +38,7 @@ def state(log,pid,tid,unit,first,initial_keys,count,*,resumed=False):
         m=re.fullmatch(r"Play(Start|Active) frame=(\d+) unit=(\d+)",msg)
         if m:
             if resumed:
-                if unit!=2471 or worker!=tid or int(m[3])!=unit or m[1]!="Active":
+                if unit not in (2471,2510) or worker!=tid or int(m[3])!=unit or m[1]!="Active":
                     raise ValueError("Unexpected resumed session")
                 if int(m[2])<first:continue
             elif not played and m[1]!="Start":
@@ -160,6 +160,24 @@ def steady_measure(prefix,pid,launch_log=None):
     return run_route(prefix,phone,info,pid,tid,2471,first,None,log,resumed=launch_log is not None)
 
 
+def native_resume(log,pid,tid,first):
+    """Start a fresh route after log rotation, never reconstruct missing samples."""
+    confirmations=[]
+    for worker,msg in rows(log,pid,"OriJobs"):
+        m=re.fullmatch(r"PlayActive frame=(\d+) unit=2510",msg)
+        if worker!=tid or not m or int(m[1])<=first or (int(m[1])-first)%120:
+            raise ValueError("Unexpected native trial, cancellation or restart")
+        confirmations.append(int(m[1]))
+    if len(confirmations)<4 or any(b-a!=120 for a,b in zip(confirmations,confirmations[1:])):
+        raise ValueError("Missing native confirmations")
+    if any(rows(log,pid,"OriPerf")) or any(m.startswith(("GuestSurface ","CopyTrial exit"))
+                                            for _,m in rows(log,pid,"OriNative")):
+        raise ValueError("Unexpected restart or profiling")
+    anchor=confirmations[-4]
+    play_keys(log,pid,tid,2510,anchor,resumed=True)
+    return anchor
+
+
 def measure(prefix,play_pid=None):
     def path(suffix):return Path(prefix+suffix)
     if play_pid is None:
@@ -179,6 +197,18 @@ def measure(prefix,play_pid=None):
     if report["frames"]!=1440:raise ValueError("Unexpected initial state")
     first=report["start"]+1560
     phone,info=device()
+    if unit==2510 and play_pid is not None:
+        log=phone("shell",f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I OriPerf:I")
+        if "PlayStart " not in log:
+            from poco_split_run import check_context
+            saved=json.loads(path("conditions.json").read_text(encoding="utf8"))
+            if (not saved.get("direct_context") or any(saved[k]!=report[k] for k in
+                    ("pid","host_tid","start","owner","unit","windows","diagnostic")) or
+                    phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")!="versionName=0.20.51"):
+                raise ValueError("Expected a validated clean native 426 session")
+            check_context(read("OriNative"),pid,tid,False,saved["stream_hints"])
+            anchor=native_resume(log,pid,tid,first)
+            return run_route(prefix,phone,info,pid,tid,unit,anchor,None,log,resumed=True)
     return run_route(prefix,phone,info,pid,tid,unit,first,None if play_pid is not None else keys)
 
 

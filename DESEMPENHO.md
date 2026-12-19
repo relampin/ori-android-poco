@@ -1,6 +1,8 @@
-# Desempenho no POCO X6 Pro · 17/12/2026
+# Desempenho no POCO X6 Pro · 19/12/2026
 
 ## Prioridade atual em 720p
+
+**0.20.51 · A rotina 426 em C++ reduziu o custo isolado, mas o FPS em repouso permaneceu em 21,96.** A partida livre marcou 14,94 FPS com carregamento de texturas. A próxima investigação deve separar os custos de leitura, descompressão e criação de recursos. O percurso mudou e a frequência da CPU foi maior que na 0.20.50.
 
 **A 0.20.50 marcou 17,09 FPS em movimento no POCO X6 Pro em 720p.** A lógica e a renderização já guardam os dados locais de cada tarefa separadamente. O jogo ainda alterna entre elas. A lógica sozinha consumiu 42,69 ms de CPU por quadro no diagnóstico, acima dos 33,33 ms disponíveis para 30 FPS. Com os controles atualizados, houve 15 pausas acima de 200 ms na encosta, ainda na cena 299.
 
@@ -9,6 +11,60 @@
 **A 0.20.48 registrou 16,14 FPS em movimento em 720p.** A CPU da tarefa principal caiu de 46,56 para 41,40 ms por quadro no ensaio controlado. Os percursos completos somaram 32 comandos. A meta de 30 FPS continua aberta.
 
 **A 0.20.47 reduziu o custo de CPU da lógica de 47,30 para 44,81 ms por quadro no Pântano Tinteiro.** Com Ori parado, a média limpa passou de 16,54 para 17,23 FPS. Nos dois percursos com a rotina 330 experimental, o Poco registrou 15,94 e 15,39 FPS. Após mais de duas horas com o jogo aberto, a configuração normal marcou 13,61 FPS. A meta de 30 FPS exige 33,33 ms por quadro. A tarefa principal sozinha ainda ultrapassa esse orçamento em 11,48 ms.
+
+### 0.20.51 · Extração de três valores em C++ para ARM64
+
+[Código do APK 114](https://github.com/relampin/ori-android-poco/commit/44bb6b15085cf8216ded98de2e67e15bd82efe19). SHA-256 `d465c5abab02b6cc585c08c179d60fdefd9faba9ce242444d617c6d4835c102c`. Instalação por atualização no Poco. O certificado de assinatura e o hash da biblioteca DXVK coincidem com a 0.20.50. A versão anterior foi preservada e conferida antes do teste.
+
+**Escolha da rotina.** A função `F_160b0b6b0` apareceu em 262 amostras da tarefa 0 no perfil da 0.20.43. Esse dado histórico orientou a escolha. Os quatro pontos de chamada dentro de `F_160b0fb50` sempre passam três elementos. Para copiar 12 bytes, o código traduzido materializava 16 registradores inteiros e 16 XMM no estado da CPU e recarregava parte deles na volta. O [gerador](tools/mobile_pair.py) verifica a impressão digital do chamador e os quatro locais antes de especializá-los.
+
+O [trecho em C++](android/managed/gather3.hpp) lê uma coluna de três registros de 16 bytes diretamente dentro do chamador. Mantém a extensão de sinal do índice, a ordem das leituras e escritas, as barreiras para acessos desalinhados, o cursor, os bytes da pilha e os resultados vivos. A opção preserva o caminho RCpc anterior. O restante da função usa o código traduzido. A camada Win64 e o DXVK continuam necessários.
+
+**Conferência no PC.** As 1.296 comparações do chamador cobriram os quatro pontos de chamada e mais 40 compararam sobreposição e cursores desalinhados. Os 10.192 bytes do novo chamador e os 556 da rotina anterior conferem com a biblioteca do APK. Passaram 185 cenários do seletor e 4.752 verificações de roteamento das 594 variantes anteriores.
+
+**Teste sintético no Poco.** O [programa isolado](tools/test_native426.c) usa dados fictícios. A primeira execução recebeu SIGSEGV no caminho de referência porque os argumentos na pilha eram reutilizados depois de modificados. O teste agora restaura os argumentos antes de cada chamada. A comparação de memória passou em quatro casos. Medianas de CPU da thread, em nanossegundos por chamada do conjunto inteiro, com 12 blocos de 10.000 chamadas por opção e alternância A/B/B/A. Bateria a 33,7 °C no início e no fim.
+
+| Caminho e alinhamento | RCpc anterior | C++ | Redução |
+|---|---:|---:|---:|
+| 0, alinhado | 586,9 | 261,1 | 55,5% |
+| 0, desalinhado | 1.437,0 | 1.201,2 | 16,4% |
+| 1, alinhado | 615,7 | 304,8 | 50,5% |
+| 1, desalinhado | 1.866,7 | 1.584,9 | 15,1% |
+
+Esses percentuais se referem ao teste isolado. Para repetir a medição com o jogo fechado, compile a versão móvel e execute `python tools/poco_native426.py`. No PC, use `python tools/test_mobile_pair.py --linked` e `python tools/test_logic_gate.py`. Para medir os FPS, use `python tools/poco_split_run.py logicnativeplay` em 720p. Para os tempos de CPU das tarefas, use `logicnativecost` em outra sessão. O perfil 2510 mantém as variantes anteriores da lógica e da renderização em ambos os grupos. Só muda a implementação da 426 na tarefa 0. O seletor exige a cena 299, suporte a RCpc, aquecimento e imagem recente com cor. O ícone mantém a configuração anterior.
+
+**Primeira abertura com leitura antecipada.** O jogo exibiu o menu e o save Normal a 0%. A entrada na partida terminou em SIGSEGV no módulo Mali, durante a criação de uma textura de transferência de 2.048 × 4.096 em formato 28. O último registro de progresso, no quadro 6.615, indicava nível solicitado 301, 2.005.524 KiB reservados e 1.933.545 KiB em uso pelo DXVK. A pilha passou por `CreateMappedBuffer`, `allocBuffer` e `tryAllocDeviceMemory`. O endereço `0x28b22c` da biblioteca verificada corresponde à chamada de `vkAllocateMemory`, antes de `vkMapMemory` e da vinculação do buffer. Os dois primeiros deslocamentos do Mali coincidem com os observados em versões anteriores. O motivo interno da falha permanece aberto. O registro indica saída do aquecimento no quadro 6.615, antes do mínimo de 7.800. A rotina experimental ainda estava desligada. Essa tentativa ficou fora da medição.
+
+**Segunda abertura, sem leitura antecipada.** O PID 29416 manteve o perfil e completou o carregamento do Pântano Tinteiro. Houve uma pausa de 11,772 s entre apresentações durante a entrada. O personagem apareceu antes da comparação. Uma abertura bem-sucedida não isola a causa do SIGSEGV anterior.
+
+**Ensaio em repouso.** No intervalo do quadro 8.160 ao 9.600, os três primeiros e os três últimos blocos de 120 quadros usaram a 426 anterior. Os seis centrais confirmaram a ativação do C++. Todas as janelas mantiveram 330, 610 e as variantes ampliadas de lógica e renderização. A contagem de entradas permaneceu em sete. Os intervalos de exibição usam apenas os limites internos verificados pelo SurfaceFlinger. O relógio de CPU mede a thread do executor inteiro. Os temporizadores por tarefa e o Perfetto estavam desligados.
+
+| Medição em 1280 × 720 | Referência combinada | C++ na 426 |
+|---|---:|---:|
+| Intervalos exibidos | 529 | 619 |
+| FPS | 21,959 | 21,957 |
+| 1% low (FPS) | 13,381 | 15,327 |
+| Média (ms) | 45,540 | 45,544 |
+| P95 (ms) | 49,894 | 49,965 |
+| P99 (ms) | 66,406 | 58,155 |
+| CPU do executor (ms por quadro) | 41,892 | 41,766 |
+
+As médias dos controles foram 22,000 e 21,917 FPS. A variação dos controles excede a diferença de média entre as implementações. Só três janelas tiveram amostras suficientes com uma única frequência da política 7. A 2,5 GHz, a CPU do executor levou 41,635 ms na janela de referência e 41,654 ms nas duas experimentais. A melhora aparente no 1% low ainda precisa de repetição. A média não demonstrou benefício. Mantivemos o experimento fora do ícone.
+
+**Movimento.** A primeira tentativa parou com entradas adicionais. Na segunda, o contador chegou a 16 comandos, mas o histórico do Android perdeu o evento inicial e a captura de apresentação só confirmou 15. O [coletor](tools/poco_route.py) agora permite iniciar uma nova rota após verificar o relatório anterior e a sequência de ativações do mesmo processo. A terceira tentativa recebeu comandos adicionais e foi encerrada. Nenhuma média desses percursos entrou na comparação.
+
+**Partida livre, sem envio de comandos pelo PC.** Entre os quadros 17.301 e 18.206, foram 36 entradas, incluindo trechos de repouso, com confirmação contínua da rotina nativa na cena 299. O [analisador](tools/poco_stream_report.py) cruzou o progresso do aplicativo com as 904 apresentações consecutivas em 60,509 s. Foram 14,940 FPS, 1% low de 1,934 FPS, média de 66,935 ms, P95 de 141,114 ms, P99 de 273,673 ms e 21 pausas acima de 200 ms. A amostra é insuficiente para 0,1% low. O máximo foi de 1.618,754 ms, com intervalo de 1.610,840 ms entre quadros prontos. RSS máximo de 2.649.900 KiB, bateria de 42,9 a 43,2 °C, estado térmico 0 e política 7 com mediana de 2,3 GHz. Não houve medição direta de tempo de GPU ou comparação controlada em movimento.
+
+| Faixa entre amostras | Aumento do contador de leitura (KiB) | Novos blocos BC7 | Pausas acima de 200 ms |
+|---|---:|---:|---:|
+| 17.301 a 17.761 | 0 | 0 | 4 |
+| 17.761 a 17.777 | 49.828 | 0 | 6 |
+| 17.777 a 17.808 | 34.865 | 1.048.576 | 6 |
+| 17.808 a 18.206 | 0 | 0 | 5 |
+
+Cada pausa entra na faixa em que termina. A maior começou aos 23,78 s e terminou aos 25,40 s, cruzando a amostra de 24,22 s. A primeira faixa com leituras terminou antes do avanço do contador de BC7. Houve criação de texturas e de buffers de transferência, inclusive de 4.096 × 4.096. O contador de nível solicitado permaneceu em 299. As amostras de aproximadamente quatro segundos não permitem separar o custo de cada operação nem atribuir a pausa de 1,62 s apenas ao decodificador.
+
+**Próxima medição.** Registrar os intervalos de leitura, decodificação e envio de texturas por quadro na mesma passagem, além das faltas de página. Comparar depois o decodificador em série com o escalonador de texturas já existente, mantendo as demais opções fixas. Medir a partida limpa separadamente. O ganho do teste isolado da 426 não justifica ativar outras reescritas em conjunto.
 
 ### 0.20.50 · Estado de execução e pausas de carregamento
 

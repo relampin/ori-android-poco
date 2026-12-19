@@ -3,6 +3,20 @@ from poco_transition import analyze
 
 
 class Transition(unittest.TestCase):
+    def test_stream_boundary(self):
+        from poco_stream_report import partition,activation
+        pairs=[(10,20),(20,25),(25,60),(60,62)]
+        self.assertEqual(partition(pairs,[9,20,29,35,62]),[[10],[5],[],[35,2]])
+        for marks in ([11,62],[10,61],[10,10,62],[20,15,60]):
+            with self.assertRaises(ValueError):partition(pairs,marks)
+        with self.assertRaises(ValueError):partition(pairs[::2],[9,65])
+        log="\n".join(f"12-19 00:11:00.000 9 10 I OriJobs : PlayActive frame={f} unit=2510"
+                      for f in (120,240,360))
+        self.assertEqual(activation(log,9,10,150,320),[120,240,360])
+        for bad in (log.replace("240","245"),log.replace("2510","2490"),log.replace("10 I","11 I"),
+                    log.replace("PlayActive","LogicCancel",1)):
+            with self.assertRaises(ValueError):activation(bad,9,10,150,320)
+
     def test_native_area_requires_matching_version(self):
         from poco_area import check_release
         run=dict(direct_context=True,frames=1440,unit=2510)
