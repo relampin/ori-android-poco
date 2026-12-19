@@ -212,7 +212,8 @@ def measure(prefix,play_pid=None):
     return run_route(prefix,phone,info,pid,tid,unit,first,None if play_pid is not None else keys)
 
 
-def run_route(prefix,phone,info,pid,tid,unit,first,keys,launch=None,*,resumed=False,resources=None):
+def run_route(prefix,phone,info,pid,tid,unit,first,keys,launch=None,*,resumed=False,resources=None,
+              capture_history=None):
     standalone=keys is None
     if info["model"]!="2311DRK48I" or phone("shell","wm size")!="Physical size: 1220x2712":
         raise ValueError("Unexpected screen")
@@ -224,6 +225,8 @@ dumpsys battery | grep 'temperature:'
 dumpsys thermalservice | grep 'Thermal Status:' | head -1
 dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
     def history():
+        if capture_history is not None:
+            return capture_history()
         return phone("shell",f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I | "
                    "grep -E 'PlayStart |PlayActive |LogicCancel |Live |Surface 0 nonblack=0 '")
     if standalone:keys=play_keys(history(),pid,tid,unit,first,resumed=resumed)
@@ -248,7 +251,11 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
             if resources and resources["route"]=="hill":
                 right=(442,920,1150)
                 steps=(right,right,JUMP,right,right,JUMP,right,right)*2
-            for i,(x,y,ms) in enumerate(steps):
+            climb=resources and resources["route"]=="climb"
+            commands=(["keycombination -t 1250 KEYCODE_DPAD_RIGHT KEYCODE_SPACE"]*8 if climb else
+                      [f"swipe {x} {y} {x} {y} {ms}" for x,y,ms in steps])
+            for index,command in enumerate(commands):
+                i=index*2 if climb else index
                 time.sleep(max(0,t0+3.9*i-time.monotonic()))
                 if running.done():
                     running.result()
@@ -259,7 +266,7 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
                 ack=phone("shell",f'if [ "$(pidof {PACKAGE})" = "{pid}" ] && '
                     f'dumpsys window | grep mCurrentFocus | grep -qF "{focus}" && '
                     f'dumpsys window policy | grep showing= | head -1 | grep -q false; '
-                    f'then input swipe {x} {y} {x} {y} {ms} && echo OK; fi')
+                    f'then input {command} && echo OK; fi')
                 if ack!="OK":raise ValueError("Touch refused")
             time.sleep(6)
             (last,end_keys),activation=check(16)

@@ -1,5 +1,6 @@
-"""Validate a 0.20.52 resource mode before a bounded 720p traversal."""
+"""Validate a 0.20.52/53 resource mode before a bounded 720p traversal."""
 import argparse
+import json
 from pathlib import Path
 import re
 import time
@@ -16,7 +17,8 @@ def validate(log, pid, tid, first, trial):
     for thread, msg in rows(log, pid, "OriNative"):
         if msg.startswith(("ResourcesOff ", "StreamHints ")):
             raise ValueError("Resources cancelled or incompatible reader")
-        if not timing and msg.startswith(("FrameIO ", "SceneCache ")):
+        if not timing and msg.startswith(("FrameIO ", "SceneCache ", "Stage53 ", "StageTimer ",
+                                          "StagePC ", "StageDrop ")):
             raise ValueError("Unexpected instrumentation")
         if msg.startswith("ResourcesOn "):
             match = re.fullmatch(r"ResourcesOn frame=(\d+) mode=(\d+) reader=(\d+) lanes=(\d+) timing=(\d+)", msg)
@@ -29,21 +31,81 @@ def validate(log, pid, tid, first, trial):
     if ((frame, flags, reader, meter) != (first, mode, mode & 1, int(timing)) or
             (not 2 <= lanes <= 8 if mode & 2 else lanes != 0)):
         raise ValueError("Unexpected resource mode or fallback")
-    return dict(version="0.20.52", mode=variant, timing=timing, lanes=lanes, reader=reader, frame=frame)
+    return dict(mode=variant, timing=timing, lanes=lanes, reader=reader, frame=frame)
 
 
-def measure(prefix, pid, trial, route, launch=None):
-    if pid <= 0 or route not in ("cycle", "hill"):
+def diagnostic(log, pid, tid, details):
+    """Cumulative cache counters and selected slow frames, never average FPS."""
+    if not details["timing"]:
+        raise ValueError("Missing diagnostic mode")
+    cache = None
+    samples = []
+    textures = []
+    for thread, msg in rows(log, pid, "OriNative"):
+        if msg.startswith("ResourcesOff "):
+            raise ValueError("Cancelled during measurement")
+        if not msg.startswith(("SceneCache ", "FrameIO ")):
+            continue
+        data = {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", msg)}
+        if thread != tid or data["frame"] < details["frame"] or min(data.values()) < 0:
+            raise ValueError("Invalid resource sample")
+        if msg.startswith("SceneCache "):
+            if not details["reader"] or (cache and (data["frame"] <= cache["frame"] or
+                    any(data[key] < value for key, value in cache.items()))):
+                raise ValueError("Unexpected cache counters")
+            cache = data
+        else:
+            if data["invalid"] or data["level"] != 299 or (samples and data["frame"] <= samples[-1]["frame"]):
+                raise ValueError("Invalid frame timing")
+            samples.append(data)
+    for thread, msg in rows(log, pid, "OriJobs"):
+        if not msg.startswith("Texture blocks="):
+            continue
+        m = re.fullmatch(r"Texture blocks=(\d+) lanes=(\d+) active=(\d+) cpus=([0-9a-f]+) us=(\d+)", msg)
+        if (not m or thread != tid or not 1 <= int(m[3]) <= int(m[2]) <= max(1, details["lanes"])
+                or int(m[1]) < 262144 or not int(m[5])):
+            raise ValueError("Invalid texture timing")
+        textures.append(dict(blocks=int(m[1]), lanes=int(m[2]), active=int(m[3]),
+                             cpu_mask=int(m[4], 16), us=int(m[5])))
+    return dict(resources=details, cache=cache, large_decodes=textures, selected_frames=samples)
+
+
+def join_logs(chunks):
+    """Only concatenate exactly overlapping logcat snapshots of the same run."""
+    merged = []
+    for chunk in chunks:
+        lines = [s for s in chunk.splitlines() if s and not s.startswith("--------- ")]
+        if not lines:
+            raise ValueError("Empty capture")
+        if not merged:
+            merged = lines
+            continue
+        for count in range(min(len(lines), len(merged)), 3, -1):
+            if merged[-count:] == lines[:count]:
+                merged.extend(lines[count:])
+                break
+        else:
+            raise ValueError("Missing exact overlap between logcat snapshots")
+    return "\n".join(merged) + "\n"
+
+
+def measure(prefix, pid, trial, route, launch=None, snapshots=()):
+    if pid <= 0 or route not in ("cycle", "hill", "climb"):
         raise ValueError("Invalid route or PID")
     phone, info = device()
+    release = phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()
     if (info["model"] != "2311DRK48I" or phone("shell", f"pidof {PACKAGE} || true") != str(pid)
-            or phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip() != "versionName=0.20.52"):
-        raise ValueError("Expected the current POCO 0.20.52 process")
+            or release not in ("versionName=0.20.52", "versionName=0.20.53")):
+        raise ValueError("Expected a POCO 0.20.52/53 process")
 
     def history():
         return phone("shell", f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I OriPerf:I OriTextures:I")
 
     log = history()
+    if snapshots:
+        if launch:
+            raise ValueError("Use either a continuous history or a resumed session")
+        log = join_logs([Path(file).read_text(encoding="utf8") for file in snapshots] + [log])
     start = Path(launch).read_text(encoding="utf8") if launch else log
     tid, first = steady_start(start, pid)
     details = validate(start, pid, tid, first, trial)
@@ -51,15 +113,32 @@ def measure(prefix, pid, trial, route, launch=None):
         tid, first = resumed_steady_start(start, log, pid)
         if "ResourcesOff " in log or "ResourcesOn " in log:
             raise ValueError("Unexpected change in resource mode")
+    details["version"] = release.removeprefix("versionName=")
     details["route"] = route
     print(details, flush=True)
+    # A burst of diagnostic packets can rotate logcat before the end of the
+    # route. Keep only exactly overlapping snapshots. Leave clean runs alone.
+    previous = log
+
+    def continuous():
+        nonlocal previous
+        previous = join_logs([previous, history()])
+        return previous
+
+    capture = continuous if details["timing"] and details["version"] == "0.20.53" else None
     try:
         run_route(prefix, phone, info, pid, tid, 2471, first, None, log,
-                  resumed=bool(launch), resources=details)
+                  resumed=bool(launch), resources=details, capture_history=capture)
     finally:
         dest = Path(prefix + "end-" + str(time.time_ns()) + ".log")
-        dest.write_text(history(), encoding="utf8")
+        if capture:
+            dest.write_text(previous, encoding="utf8")
+        dest.write_text((capture or history)(), encoding="utf8")
         print(dest)
+    if details["timing"]:
+        summary = diagnostic(dest.read_text(encoding="utf8"), pid, tid, details)
+        dest.with_suffix(".diagnostic.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
+        print(summary["large_decodes"], summary["cache"])
 
 
 if __name__ == "__main__":
@@ -67,7 +146,8 @@ if __name__ == "__main__":
     p.add_argument("prefix")
     p.add_argument("pid", type=int)
     p.add_argument("trial", choices=RESOURCE_MODES)
-    p.add_argument("--route", choices=("cycle", "hill"), default="cycle")
+    p.add_argument("--route", choices=("cycle", "hill", "climb"), default="cycle")
     p.add_argument("--launch-log", type=Path)
+    p.add_argument("--history", type=Path, nargs="+", default=[])
     args = p.parse_args()
-    measure(args.prefix, args.pid, args.trial, args.route, args.launch_log)
+    measure(args.prefix, args.pid, args.trial, args.route, args.launch_log, args.history)

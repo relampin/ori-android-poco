@@ -213,6 +213,7 @@ static uint64_t diagnostic_ns(clockid_t clock){
 #ifdef ORI_LOGIC_TRIAL
 #include "stream_hints.h"
 #include "resource_trial.h"
+#include "stage_meter.h"
 unsigned ori_track_io;
 static unsigned stream_started;
 static struct {
@@ -250,11 +251,14 @@ static void stream_report(unsigned frame,int level,int meter){
         sent=last=0;
     }
     resource_frame(frame,level,ori_logic_fast);
-    if(resources.active && resources.timing)meter=1;
+    int probing=resources.active && resources.timing;
+    if(probing)meter=1;
+    else if(ori_stage_enabled)stage_reset();
     ori_track_io=meter;
     int change=level!=scene;
     if(meter){
         uint64_t now=ori_stage_start();
+        if(probing)stage_frame(frame,(unsigned)atomic_load_explicit(&ori_cpu_owner,memory_order_relaxed),1,now);
         if(change || (last && now>=last && now-last>=100000000u) || io.bytes>=1048576 || io.invalid)
             __android_log_print(ANDROID_LOG_INFO,"OriNative",
                 "FrameIO frame=%u level=%d changed=%d wallUs=%" PRIu64 " reads=%u bytes=%" PRIu64
@@ -413,6 +417,7 @@ void *guest_surface(unsigned width,unsigned height) {
 JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_closeDisplay(JNIEnv *env,jclass cls) {
 #ifdef ORI_NATIVE_JOBS
 #ifdef ORI_LOGIC_TRIAL
+    stage_reset();
     resource_stop();
     stop_hints();
     ori_track_io=stream_started=0;

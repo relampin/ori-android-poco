@@ -185,6 +185,12 @@ again:
         publish_cpu_owner(id,next->tid);
 #endif
 #ifdef ORI_LOGIC_TRIAL
+        if(__builtin_expect(ori_stage_enabled,0)){
+            unsigned reason=old->blocked_cs?Y_CRITICAL:old->condition?Y_CONDITION:
+                old->wait?(old->wait<=EVENT_LIMIT && events[old->wait-1].mutex?Y_MUTEX:Y_EVENT):
+                old->wake>now?Y_TIMER:Y_OTHER;
+            ori_stage_handoff(active_worker,id,reason);
+        }
         ori_logic_switch(id);
 #endif
         guest_switch_to(id);
@@ -197,7 +203,15 @@ again:
     if(!old->suspended && old->wait && old->wait_until<earliest)earliest=old->wait_until;
     if(old->wake && !old->suspended && old->wake<earliest) earliest=old->wake;
     if(earliest!=UINT64_MAX){
-        if(earliest>now) host_delay(earliest-now);
+        if(earliest>now){
+#ifdef ORI_LOGIC_TRIAL
+            uint64_t start=ori_stage_enabled?ori_stage_start():0;
+#endif
+            host_delay(earliest-now);
+#ifdef ORI_LOGIC_TRIAL
+            if(ori_stage_enabled)ori_stage_call(ST_IDLE,start,0,0,0);
+#endif
+        }
         if(!old->suspended && old->wake && old->wake<=host_ticks()) return 0;
         if(!old->suspended && old->wait && old->wait_until<=host_ticks()) return 0;
         goto again;

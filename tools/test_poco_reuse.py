@@ -17,6 +17,8 @@ class LaunchTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.launch(name,["showing=false","versionName=0.20.51",""])
             args=self.launch(name,["showing=false","versionName=0.20.52","","Status: ok","2345"])[3].args
+            current=self.launch(name,["showing=false","versionName=0.20.53","","Status: ok","2345"])[3].args
+            self.assertEqual(current,args)
             self.assertEqual(args[args.index("resources")+1],variant)
             self.assertEqual(args[args.index("nativejobs")+1],"logicsteady")
             self.assertEqual("resourcetiming" in args,timing)

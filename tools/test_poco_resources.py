@@ -1,6 +1,7 @@
 """Resource comparisons must reject ambiguous or instrumented runs."""
 import unittest
-from poco_resources import validate
+from poco_resources import validate, diagnostic, join_logs
+from poco_stream_report import activation
 
 
 def record(message, tid=100):
@@ -8,6 +9,38 @@ def record(message, tid=100):
 
 
 class ActivationTests(unittest.TestCase):
+    def test_log_rotation(self):
+        lines = [record(f"Live {i} 0 0 299 1024 4 200") for i in range(16)]
+        first = "".join(lines[:11])
+        second = "--------- beginning of main\n" + "".join(lines[6:])
+        self.assertEqual(join_logs([first, second]), "".join(lines))
+        for broken in ("", "".join(lines[8:]), second.replace("Live 8 ", "Live 9 ")):
+            with self.assertRaises(ValueError):
+                join_logs([first, broken])
+
+    def test_diagnostic(self):
+        settings = dict(reader=1, timing=True, lanes=8, frame=7200)
+        cache = record("SceneCache frame=7221 queued=2 bytes=65536 hits=1 served=16384 direct=8192 busy=0")
+        frame = record("FrameIO frame=7221 level=299 changed=0 wallUs=234000 reads=1 bytes=24576 readUs=20 presentUs=200 invalid=0")
+        texture = record("Texture blocks=1048576 lanes=8 active=6 cpus=f3 us=31000").replace("OriNative", "OriJobs")
+        report = diagnostic(cache + frame + texture, 99, 100, settings)
+        self.assertEqual(report["cache"]["served"], 16384)
+        self.assertEqual(report["selected_frames"][0]["readUs"], 20)
+        self.assertEqual(report["large_decodes"][0]["cpu_mask"], 0xf3)
+        for bad in (cache + cache, frame + frame, frame.replace("invalid=0", "invalid=1"),
+                    texture.replace("active=6", "active=9"), record("ResourcesOff frame=7650 level=300")):
+            with self.assertRaises(ValueError):
+                diagnostic(bad, 99, 100, settings)
+        with self.assertRaises(ValueError):
+            diagnostic("", 99, 100, dict(settings, timing=False))
+
+    def test_stream_report_requires_consistent_unit(self):
+        log = "".join(record(f"PlayActive frame={f} unit=2471").replace("OriNative", "OriJobs")
+                      for f in (7200, 7320, 7440))
+        self.assertEqual(activation(log, 99, 100, 7201, 7439, 2471), [7200, 7320, 7440])
+        with self.assertRaises(ValueError):
+            activation(log, 99, 100, 7201, 7439)
+
     def test_variants(self):
         for code, name in enumerate(("base", "read", "bc7", "both")):
             for timing in (0, 1):
@@ -25,8 +58,9 @@ class ActivationTests(unittest.TestCase):
             log = record(" ".join(bad if w.startswith(bad.split("=")[0]+"=") else w for w in line.split()))
             with self.assertRaises(ValueError):
                 validate(log, 99, 100, 7200, "resources-both")
-        with self.assertRaises(ValueError):
-            validate(record(line) + record("FrameIO frame=7260"), 99, 100, 7200, "resources-both")
+        for probe in ("FrameIO", "Stage53", "StageTimer", "StagePC", "StageDrop"):
+            with self.assertRaises(ValueError):
+                validate(record(line) + record(probe + " frame=7260"), 99, 100, 7200, "resources-both")
 
 
 if __name__ == "__main__":

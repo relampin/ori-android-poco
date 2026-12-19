@@ -27,13 +27,14 @@ def partition(pairs, marks):
     return groups
 
 
-def activation(log,pid,tid,first,last):
+def activation(log,pid,tid,first,last,unit=2510):
+    if unit not in (2471,2510):raise ValueError("Unexpected play profile")
     active=[]
     for t,line in rows(log,pid,"OriJobs"):
         if line.startswith("LogicCancel "):
             raise ValueError("Trial cancelled")
         if not line.startswith("PlayActive "):continue
-        m=re.fullmatch(r"PlayActive frame=(\d+) unit=2510",line)
+        m=re.fullmatch(rf"PlayActive frame=(\d+) unit={unit}",line)
         if not m or t!=tid:raise ValueError("Wrong routine or thread")
         active.append(int(m[1]))
     if not active or active[0]>first or active[-1]<last or any(b-a!=120 for a,b in zip(active,active[1:])):
@@ -41,12 +42,12 @@ def activation(log,pid,tid,first,last):
     return [f for f in active if first-120<f<last+120]
 
 
-def analyze(events,progress,log,pid,first,last):
+def analyze(events,progress,log,pid,first,last,*,unit=2510):
     ns=[]
     stats=parse(events,pid,first,last,allow_input=True,intervals_ns=ns)
     if stats["scene"]!=299 or not stats["input_delta"]:
         raise ValueError("Expected scene 299 with input")
-    active=activation(log,pid,stats["tid"],first,last)
+    active=activation(log,pid,stats["tid"],first,last,unit)
     pairs=display_pairs(events,first,last,ns)
     gaps=display_gaps(events,pairs)
     ticks={}
@@ -84,10 +85,11 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("capture","progress","log"):p.add_argument(name,type=Path)
     for name in ("pid","first","last"):p.add_argument(name,type=int)
+    p.add_argument("--unit",type=int,choices=(2471,2510),default=2510)
     a=p.parse_args()
     report=analyze(list(map(json.loads,a.capture.read_text().splitlines())),
                    a.progress.read_text(encoding="utf-8-sig"),a.log.read_text(encoding="utf-8-sig"),
-                   a.pid,a.first,a.last)
+                   a.pid,a.first,a.last,unit=a.unit)
     dest=a.capture.with_suffix(".stream.json")
     dest.write_text(json.dumps(report,indent=2),encoding="utf8")
     print(dest,report["stats"]["fps"],"FPS,",len(report["gaps"]),"stalls")

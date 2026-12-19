@@ -3,6 +3,7 @@
 #include "scene.h"
 #ifdef ORI_LOGIC_TRIAL
 #include "managed/logic_trial.h"
+#include "managed/stage_probe.h"
 extern unsigned ori_track_io,ori_async_scene;
 extern void ori_scene_copy(void *,const unsigned char *,unsigned,unsigned);
 extern uint64_t ori_stage_start(void);
@@ -263,7 +264,23 @@ static void guest_graphics(CPU *c,uint64_t addr) {
              !m->arr && !m->inputs && !m->output && !m->xmm &&
              dual_draw(c,kind,slot,obj->object,a,&hr)))
 #endif
+        {
+#ifdef ORI_LOGIC_TRIAL
+            unsigned op=ST_COUNT;
+            if(__builtin_expect(ori_stage_enabled,0)){
+                op=stage_operation(kind,slot,0);
+                if(op==ST_OTHER){
+                    GuestObject *input=dx_find(A1);
+                    if(input)op=stage_operation(kind,slot,input->type);
+                }
+            }
+            uint64_t start=op<ST_COUNT?ori_stage_start():0;
+#endif
             hr=native_dx(kind,slot,obj->object,a,NULL);
+#ifdef ORI_LOGIC_TRIAL
+            if(op<ST_COUNT)ori_stage_call(op,start,A1,(unsigned)A2,hr);
+#endif
+        }
 #ifdef ORI_LOGIC_TRIAL
         // A1 is still the guest resource token, whereas a[1] has been
         // translated for native_dx. Never examine an unsuccessful Map.

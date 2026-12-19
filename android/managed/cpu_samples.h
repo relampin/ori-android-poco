@@ -34,8 +34,7 @@ static void cpu_record_pc(uintptr_t pc){
     }
     atomic_store_explicit(&sample_count,i+1,memory_order_release);
 }
-static void cpu_samples_start(void){
-    if(!getenv("ORI_SAMPLE_CPU"))return;
+static void cpu_timer_begin(int stage){
     struct sigevent event={0};
     event.sigev_notify=SIGEV_THREAD_ID;
     event.sigev_notify_thread_id=gettid();
@@ -48,14 +47,64 @@ static void cpu_samples_start(void){
         if(rc)timer_delete(sample_timer);
     }
     sample_live=rc==0;
-    __android_log_print(ANDROID_LOG_INFO,"OriPerf","CpuTimer tid=%d enabled=%d error=%d",
+    __android_log_print(ANDROID_LOG_INFO,stage?"OriNative":"OriPerf",
+                        stage?"StageTimer tid=%d enabled=%d error=%d":"CpuTimer tid=%d enabled=%d error=%d",
                         gettid(),sample_live,rc?errno:0);
+}
+static void cpu_samples_start(void){
+    if(getenv("ORI_SAMPLE_CPU"))cpu_timer_begin(0);
 }
 static void cpu_samples_stop(void){
     if(sample_live)timer_delete(sample_timer);
     sample_live=0;
 }
+#ifdef ORI_LOGIC_TRIAL
+#include "stage_probe.h"
+// Use the existing signal handler only while the resource diagnostic is
+// active. Store slot and library-relative offset, never absolute addresses.
+static int stage_samples_frame(unsigned frame){
+    static int requested;
+    if(!ori_stage_enabled){
+        if(requested){
+            cpu_samples_stop();
+            requested=0;
+        }
+        return 0;
+    }
+    if(!stall_armed || !pthread_equal(pthread_self(),stall_thread))return 1;
+    if(!requested){
+        if(sample_live)return 0;
+        requested=1;
+        atomic_store(&sample_count,0);
+        cpu_timer_begin(1);
+        return 1;
+    }
+    if(!sample_live)return 1;
+    unsigned n=atomic_load_explicit(&sample_count,memory_order_acquire);
+    if(n>=8 && n<=ORI_CPU_SLOTS){
+        for(unsigned i=0;i<n;i+=ORI_CPU_PACKET){
+            char buf[ORI_CPU_PACKET*18+1];
+            unsigned pos=0;
+            for(unsigned j=i;j<n && j<i+ORI_CPU_PACKET;j++){
+                unsigned slot=(unsigned)atomic_load_explicit(&sample_owner[j],memory_order_relaxed);
+                unsigned pc=atomic_load_explicit(&sample_pc[j],memory_order_relaxed);
+                pos+=snprintf(buf+pos,sizeof(buf)-pos,"%x/%x,",slot,pc);
+            }
+            __android_log_print(ANDROID_LOG_INFO,"OriNative",
+                "StagePC frame=%u index=%u total=%u data=%s",frame,i,n,buf);
+        }
+    }
+    unsigned used=atomic_exchange_explicit(&sample_count,0,memory_order_acq_rel);
+    if(used!=n || n>ORI_CPU_SLOTS)
+        __android_log_print(ANDROID_LOG_INFO,"OriNative","StageDrop frame=%u samples=%u",
+                            frame,n>ORI_CPU_SLOTS?used:used-n);
+    return 1;
+}
+#endif
 static void cpu_samples_frame(unsigned frame){
+#ifdef ORI_LOGIC_TRIAL
+    if(stage_samples_frame(frame))return;
+#endif
     // Only the target thread drains the buffer. Include the serial number
     // to spot lost or repeated log lines. Flush at bounded intervals.
     if(!sample_live || frame%30 || !pthread_equal(pthread_self(),stall_thread))return;
