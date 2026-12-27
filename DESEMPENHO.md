@@ -4,6 +4,22 @@
 
 ### 0.20.54 e 0.20.55 · Custo da lógica no Pântano Tinteiro
 
+**Resultado em repouso da [0.20.55 com blocos de 8 MiB](https://github.com/relampin/ori-android-poco/commit/04d1f78).** O Poco completou as seis janelas do diagnóstico em 1280 × 720. As 538 variantes economizaram **3,09 ms de CPU por quadro (8,04%)** na tarefa 0. Acrescentar a rotina 330 economizou mais 2,15 ms, totalizando 5,24 ms (13,64%) frente ao controle. O quadro completo ficou 4,47% e 9,64% mais curto, respectivamente, com os cronômetros ligados.
+
+| Perfil em 720p | Lógica média | Mediana da lógica | CPU da tarefa 11 | Quadro médio | p95 do quadro | Lógica acima de 33,33 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 2471 · controle | 38,44 ms | 38,02 ms | 15,12 ms | 54,79 ms | 56,82 ms | 240 de 240 |
+| 2540 · 538 funções | 35,35 ms | 34,19 ms | 15,09 ms | 52,34 ms | 64,25 ms | 207 de 240 |
+| 2541 · 538 e rotina 330 | 33,20 ms | 32,17 ms | 14,86 ms | 49,51 ms | 54,24 ms | 51 de 240 |
+
+O p95 usa o 228º valor em ordem crescente de 240 quadros. O lote sozinho reduziu a média nas duas passagens, com piora do p95 do quadro nesta amostra. A combinação com a 330 teve o menor tempo médio e o menor p95. Mesmo assim, os 720 quadros completos ultrapassaram 33,33 ms e nenhum passou de 200 ms. Os tempos da tarefa 11 medem CPU na preparação gráfica. A duração na GPU permanece desconhecida. A meta de 30 FPS ainda está aberta.
+
+**Como foi medido.** No processo 29264, o diagnóstico começou no quadro 7.680. Após 120 quadros de aquecimento, foram 37,593 s nos quadros 7.801 a 8.520, sem lacunas. As médias de CPU da tarefa 0 nas seis janelas foram 38,67 → 36,36 → 33,01 → 33,38 → 34,34 → 38,20 ms. A economia das 538 funções, comparada ao controle de cada metade, foi de 5,98% na ida e 10,12% na volta. As duas metades pertencem à mesma sessão. Cinco quadros perderam amostras para identificar funções e mantiveram os tempos medidos. No perfil 2541, a busca da unidade 323 apareceu em 87 de 819 amostras da tarefa 0 em quadros abaixo de 100 ms. A variante experimental que antecipa a rejeição de blocos sem acerto segue fora do APK.
+
+O jogo manteve a cena 299, quatro entradas de menu, 6.626.725 blocos BC7 e 845.272 KiB de leituras de cena. As nove verificações de imagem do diagnóstico tiveram cor e a captura final mostrou Ori no cenário. A bateria começou em 38,9 °C. Durante as janelas medidas, o sensor registrou 43,6 °C, com estado térmico Android 0. As frequências observadas nas políticas 0, 4 e 7 foram de 480 a 2.200 MHz, 1.400 a 2.300 MHz e 2.300 MHz. O PSS mediano foi de 2.535 MiB. O DXVK manteve 1.797,15 MiB reservados e 1.687,54 MiB em uso.
+
+**Entrada na partida.** A textura de transferência de 2.048 × 4.096 foi criada com sucesso. O DXVK tinha 1.932,82 MiB reservados antes do pedido de 32 MiB. O pico de reserva da sessão foi 1.964,82 MiB. Houve duas interrupções do USB antes do menu. O logcat reteve os registros de inicialização e o processo permaneceu o mesmo até o encerramento após a captura. Uma passagem bem-sucedida não demonstra que a falha intermitente no Mali foi eliminada. Como todos os perfis usaram blocos de 8 MiB, a comparação mede o efeito das variantes de lógica com o mesmo alocador.
+
 O [APK 117](https://github.com/relampin/ori-android-poco/commit/287af7f) introduziu duas opções para a tarefa 0 mantendo a transferência por buffer intermediário da 0.20.53. As 538 variantes já estavam disponíveis em testes isolados. O perfil usado nos percursos da 0.20.53 só ativava a 426 e a 610. A pergunta é quanto se ganha ao ligar o lote no mesmo cenário, sem mudar a preparação gráfica. O ícone mantém a configuração anterior.
 
 | Perfil | Lógica da tarefa 0 | Preparação da tarefa 11 |

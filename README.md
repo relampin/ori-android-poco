@@ -1,6 +1,6 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**0.20.55 · Comparação de CPU da lógica em 720p.** A primeira tentativa parou por temperatura e a segunda chegou à cena 299, onde o driver Mali falhou ao mapear um buffer de 32 MiB. Ambas terminaram antes da comparação entre o controle, as 538 variantes de lógica e a adição da rotina 330. Uma biblioteca experimental permite testar blocos de 8 MiB sem mudar a abertura pelo ícone. O [relatório de desempenho](DESEMPENHO.md) detalha as evidências e o teste isolado da busca 323, que continua fora do APK.
+**0.20.55 · As 538 funções reduziram o tempo de CPU da lógica em 8,04% no Poco em 720p.** Com blocos de 8 MiB e Ori parado, o custo médio passou de 38,44 para 35,35 ms. Com a rotina 330 adicional, caiu para 33,20 ms. O quadro completo ainda levou 49,51 ms em média no diagnóstico mais rápido. A partida abriu e exibiu o personagem. O [relatório de desempenho](DESEMPENHO.md) separa as medições de CPU e de apresentação, além de documentar a falha anterior no Mali.
 
 **0.20.53 · A variante do DXVK completou dois percursos em 720p no POCO X6 Pro, com média de 17,25 FPS e 40 pausas acima de 200 ms.** A queda durante a subida se repetiu nas versões 0.20.52 e 0.20.53 com o DXVK original. A transferência por buffer intermediário continua experimental. A meta de 30 FPS permanece aberta. O [relatório de desempenho](DESEMPENHO.md) separa a medição de FPS da investigação dos custos de CPU e texturas.
 
