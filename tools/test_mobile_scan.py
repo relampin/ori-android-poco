@@ -7,9 +7,10 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import lief
-from unicorn import Uc,UC_ARCH_ARM64,UC_MODE_ARM,UC_HOOK_CODE
+from unicorn import Uc,UC_ARCH_ARM64,UC_MODE_ARM,UC_HOOK_CODE,UC_HOOK_MEM_READ
 from unicorn.arm64_const import UC_ARM64_REG_LR,UC_ARM64_REG_SP,UC_ARM64_REG_X0,UC_ARM64_REG_PC,UC_CPU_ARM64_MAX
-from boot import FLAGS,SRC
+from boot import FLAGS,SRC,GAME,MODULES
+from mobile_unity import digest
 from mobile_scan import build,NAME,FAST,BASE
 
 STUB="""
@@ -24,12 +25,15 @@ int ori_guest_range(uintptr_t p,size_t n,int write){
 state,buf,stack,end=0x2000000,0x2010000,0x2060000,0x2080000
 with TemporaryDirectory() as tmp:
     path=Path(tmp)/"scan"
+    skip="--skip-misses" in sys.argv
+    ordered="--ordered" in sys.argv
+    scan=build(scratch=Path(tmp),skip_misses=skip,ordered=ordered,peel="--peel" in sys.argv)
     subprocess.run([*FLAGS,"-I",SRC,"-static","-nostdlib","-Wl,--gc-sections",
-                    "-Wl,-e,"+NAME,"-Wl,--image-base=0x4000000",build(),
+                    "-Wl,-e,"+NAME,"-Wl,--image-base=0x4000000",scan,
                     "-x","c","-","-o",path],input=STUB,text=True,check=True)
     elf=lief.parse(str(path))
     wide="ori_wide_"+NAME
-    linked=sys.argv[1:]==["--wide"]
+    linked="--wide" in sys.argv
     def sym(k):return address if k==wide else elf.get_symbol(k).value
     u=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
     if linked:
@@ -53,8 +57,15 @@ with TemporaryDirectory() as tmp:
     for seg in elf.segments:
         if seg.type==lief.ELF.Segment.TYPE.LOAD:
             u.mem_write(seg.virtual_address,bytes(seg.content))
-    for a,v in ((0x16123c9a0,(4,)*4),(0x16123ccd0,(32,)*4),(0x16124f9e0,(0,1,2,3))):
-        u.mem_write(a,struct.pack("<4I",*v))
+    # The synthetic sentinel 32 used to hide hits at index 32. Check all
+    # three constant vectors against the exact local image used for the port.
+    filename,sha,guest_base,_=MODULES["unityplayer"]
+    assert digest(GAME/filename)==sha
+    pe=lief.parse(str(GAME/filename))
+    for a,v in ((0x16123c9a0,(4,)*4),(0x16123ccd0,(0xffffffff,)*4),(0x16124f9e0,(0,1,2,3))):
+        raw=bytes(pe.get_content_from_virtual_address(a-guest_base,16))
+        assert raw==struct.pack("<4I",*v)
+        u.mem_write(a,raw)
     rng=Random(323)
     memory=rng.randbytes(0x41000)
     regs,local=rng.randbytes(4096),rng.randbytes(4096)
@@ -117,8 +128,51 @@ with TemporaryDirectory() as tmp:
                         cases+=1
     if linked:print(cases//8,'comparisons with the linked task-0 variant')
     print(cases,"ARM64 comparisons of scan dispatch, bytes, stack and guest registers passed")
+    if skip:
+        checked=0
+        for n in (64,65,95,96,97,160):
+            for base in (buf+16,buf+17):
+                for hit in range(n):
+                    index=3
+                    needle=0xffffffff if hit%2 else 0
+                    data=bytearray(memory[:(n+index+8)*4])
+                    for where in {hit,min(n-1,hit+1),min(n-1,hit+4)}:
+                        struct.pack_into("<I",data,(index+where)*4,needle)
+                    data=bytes(data)
+                    assert run(BASE,0,0)==run(NAME,256,0),(n,base,hit)
+                    checked+=1
+        print(checked,"multiple-hit and tail comparisons passed")
     base,index,needle=buf+20,0,0x45678123
+    if ordered:
+        traces=[]
+        def read_array(uc,kind,address,size,value,ctx):
+            traces.append((address,size))
+        handle=u.hook_add(UC_HOOK_MEM_READ,read_array,begin=buf,end=buf+0x5000)
+        u.ctl_flush_tb()
+        for base in (buf+16,buf+17,buf+20,buf+31):
+            for n in (32,64,127,128,1024):
+                for hit in (-1,0,n//2,n-1):
+                    data=bytearray(memory[:4*n])
+                    if hit>=0:struct.pack_into("<I",data,4*hit,needle)
+                    data=bytes(data)
+                    traces.clear()
+                    run(BASE,0,0)
+                    before=traces.copy()
+                    traces.clear()
+                    run(NAME,256,0)
+                    assert traces==before and traces,(base,n,hit,len(before),len(traces),before[:16],traces[:16])
+        u.hook_del(handle)
+        print("80 ordered array read traces matched")
+        base=buf+20
     for n in (32,128,1024,4096):
         data=memory[:4*n]
         assert run(NAME,0,0)==run(NAME,256,0)
         print("private scan",n,"items [instructions, DMB]",measure(0),measure(256))
+    for base in (buf+16,buf+20):
+        n=1024
+        for hit in (0,31,32,511,1023):
+            data=bytearray(memory[:4*n])
+            struct.pack_into("<I",data,4*hit,needle)
+            data=bytes(data)
+            assert run(BASE,0,0)==run(NAME,256,0)
+            print("offset",base-buf,"hit",hit,measure(0),measure(256))
