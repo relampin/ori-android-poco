@@ -15,6 +15,7 @@ ScanCounts ori_scan_counts;
 PrepMap ori_prep_map;
 static unsigned configured,wanted,visit,last,window,owner,play_after;
 static int combined(void){return wanted==2462 || wanted==2463;}
+static int steady(void){return wanted==2471 || wanted==2540 || wanted==2541;}
 #define LOGIC(...) __android_log_print(ANDROID_LOG_INFO,"OriJobs",__VA_ARGS__)
 
 #include <time.h>
@@ -100,7 +101,18 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         if(!strcmp(kind,"logicblock"))wanted=1330;
         if(!strcmp(kind,"logicduo") || !strcmp(kind,"logicduoplay"))wanted=2462;
         if(!strcmp(kind,"logictrio") || !strcmp(kind,"logictrioplay"))wanted=2463;
-        if(!strcmp(kind,"logicsteady"))wanted=2471;
+        if(!strcmp(kind,"logicsteady")){
+            wanted=2471;
+            const char *batch=getenv("ORI_LOGIC_BATCH");
+            if(batch){
+                // The staged transfer path, 426 and 610 stay fixed. Only task 0 changes.
+                const char *resources=getenv("ORI_RESOURCES");
+                if(!resources || strcmp(resources,"base"))wanted=0;
+                else if(!strcmp(batch,"wide"))wanted=2540;
+                else if(!strcmp(batch,"wide330"))wanted=2541;
+                else wanted=0;
+            }
+        }
         if(!strcmp(kind,"logicmain") || !strcmp(kind,"logicmainplay"))wanted=2470;
         play_after=combined() && (!strcmp(kind,"logicduoplay") || !strcmp(kind,"logictrioplay"));
         if(wanted==2470)play_after=!strcmp(kind,"logicmainplay");
@@ -119,7 +131,7 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         if(!strcmp(kind,"logiclanes"))wanted=2491;
         const char *meter=getenv("ORI_WORKER_COST");
         ori_logic_details=meter && !strcmp(meter,"1");
-        if((combined() || wanted==2471 || play_after) && ori_logic_details)disable();
+        if((combined() || steady() || play_after) && ori_logic_details)disable();
     }
     if(!wanted)return;
     if(scene!=299 || !rcpc){
@@ -139,16 +151,18 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
     // checking scene, frame continuity, RCpc, presenter and recent color.
     // Launching from the icon keeps the proven pair for this scene. Never
     // activate the additional 330 trial without an explicit benchmark.
-    if(wanted==2471 && !ori_logic_selected){
+    if(steady() && !ori_logic_selected){
         ori_logic_selected=wanted;
         owner=tid;
         window=12;
     }
-    if((combined() || wanted==2470 || wanted==2471 || wanted==2480 || wanted==2490 || wanted==2510) && window>=12){
+    if((combined() || wanted==2470 || steady() || wanted==2480 || wanted==2490 || wanted==2510) && window>=12){
         if(window==12){
             window=13;
             ori_logic_fast=1;
             ori_logic_mask=16u|64u|(wanted==2510?(7168u|ORI_NATIVE_426):wanted==2490?7168u:wanted==2480?3072u:wanted==2470?1024u:0u);
+            if(wanted==2540 || wanted==2541)ori_logic_mask|=2048u;
+            if(wanted==2541)ori_logic_mask|=1024u;
             if(wanted==2463)ori_copy_mode=5;
             ori_logic_switch(slot);
             LOGIC("PlayStart frame=%u unit=%u",frame,wanted);
@@ -156,6 +170,8 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
             if(!ori_pair_counts.ran || !ori_prep_counts.ran ||
                (wanted==2463 && !ori_block_counts.ran) ||
                (wanted==2470 && !ori_main_ran) ||
+               ((wanted==2540 || wanted==2541) &&
+                (ori_wide_seen!=3 || ori_main_ran!=(wanted==2541) || ori_pair_counts.ran!=1)) ||
                (wanted==2480 && (!ori_main_ran || ori_wide_seen!=3)) ||
                (wanted==2490 && (!ori_main_ran || ori_wide_seen!=7)) ||
                (wanted==2510 && (!ori_main_ran || ori_wide_seen!=7 || ori_pair_counts.ran!=2)))goto cancel;

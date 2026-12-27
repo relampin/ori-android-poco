@@ -28,7 +28,7 @@ def partition(pairs, marks):
 
 
 def activation(log,pid,tid,first,last,unit=2510):
-    if unit not in (2471,2510):raise ValueError("Unexpected play profile")
+    if unit not in (2471,2510,2540,2541):raise ValueError("Unexpected play profile")
     active=[]
     for t,line in rows(log,pid,"OriJobs"):
         if line.startswith("LogicCancel "):
@@ -85,7 +85,7 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("capture","progress","log"):p.add_argument(name,type=Path)
     for name in ("pid","first","last"):p.add_argument(name,type=int)
-    p.add_argument("--unit",type=int,choices=(2471,2510),default=2510)
+    p.add_argument("--unit",type=int,choices=(2471,2510,2540,2541),default=2510)
     a=p.parse_args()
     report=analyze(list(map(json.loads,a.capture.read_text().splitlines())),
                    a.progress.read_text(encoding="utf-8-sig"),a.log.read_text(encoding="utf-8-sig"),

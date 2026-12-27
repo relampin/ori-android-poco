@@ -14,6 +14,10 @@ class ActivationTests(unittest.TestCase):
         probe = record("StagedUpdates enabled=1 limit=4096", 201)
         self.assertFalse(validate(line, 99, 100, 7200, "resources-base")["staged_updates"])
         self.assertTrue(validate(probe + line, 99, 100, 7200, "resources-base")["staged_updates"])
+        self.assertTrue(validate(probe + line, 99, 100, 7200, "resources-wide")["staged_updates"])
+        for bad in (line,probe+line+record("StageEmpty frame=7330"),probe+line+record("StagePC frame=7330")):
+            with self.assertRaises(ValueError):
+                validate(bad, 99, 100, 7200, "resources-wide")
         for extra in (probe*2, probe.replace("4096", "128")):
             with self.assertRaises(ValueError):
                 validate(extra + line, 99, 100, 7200, "resources-base")

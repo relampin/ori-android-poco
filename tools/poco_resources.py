@@ -1,17 +1,20 @@
-"""Validate a 0.20.52/53 resource mode before a bounded 720p traversal."""
+"""Validate a resource and logic mode before a bounded 720p traversal."""
 import argparse
 import json
 from pathlib import Path
 import re
 import time
 from phone_test import device
-from poco_reuse import RESOURCE_MODES
+from poco_reuse import RESOURCE_MODES, LOGIC_BATCHES
 from poco_route import PACKAGE, run_route, steady_start, resumed_steady_start
 from poco_workers import rows
 
 
 def validate(log, pid, tid, first, trial):
-    variant, timing = RESOURCE_MODES[trial]
+    if trial in LOGIC_BATCHES:
+        variant, timing = "base", LOGIC_BATCHES[trial][2]
+    else:
+        variant, timing = RESOURCE_MODES[trial]
     mode = ("base", "read", "bc7", "both").index(variant)
     observed, staged = [], []
     for thread, msg in rows(log, pid, "OriNative"):
@@ -20,7 +23,7 @@ def validate(log, pid, tid, first, trial):
         if msg.startswith(("ResourcesOff ", "StreamHints ")):
             raise ValueError("Resources cancelled or incompatible reader")
         if not timing and msg.startswith(("FrameIO ", "SceneCache ", "Stage53 ", "StageTimer ",
-                                          "StagePC ", "StageDrop ")):
+                                          "StagePC ", "StageDrop ", "StageEmpty ")):
             raise ValueError("Unexpected instrumentation")
         if msg.startswith("ResourcesOn "):
             match = re.fullmatch(r"ResourcesOn frame=(\d+) mode=(\d+) reader=(\d+) lanes=(\d+) timing=(\d+)", msg)
@@ -33,6 +36,8 @@ def validate(log, pid, tid, first, trial):
     if ((frame, flags, reader, meter) != (first, mode, mode & 1, int(timing)) or
             (not 2 <= lanes <= 8 if mode & 2 else lanes != 0)):
         raise ValueError("Unexpected resource mode or fallback")
+    if trial in LOGIC_BATCHES and not staged:
+        raise ValueError("Missing staged DXVK path")
     if staged and (variant != "base" or staged != ["StagedUpdates enabled=1 limit=4096"]):
         raise ValueError("Invalid staged update trial")
     return dict(mode=variant, timing=timing, lanes=lanes, reader=reader, frame=frame,
@@ -100,8 +105,9 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=()):
     phone, info = device()
     release = phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()
     if (info["model"] != "2311DRK48I" or phone("shell", f"pidof {PACKAGE} || true") != str(pid)
-            or release not in ("versionName=0.20.52", "versionName=0.20.53")):
-        raise ValueError("Expected a POCO 0.20.52/53 process")
+            or release not in ("versionName=0.20.52", "versionName=0.20.53", "versionName=0.20.54")
+            or (trial in LOGIC_BATCHES and release!="versionName=0.20.54")):
+        raise ValueError("Unexpected POCO process or release")
 
     def history():
         return phone("shell", f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I OriPerf:I OriTextures:I")
@@ -112,10 +118,13 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=()):
             raise ValueError("Use either a continuous history or a resumed session")
         log = join_logs([Path(file).read_text(encoding="utf8") for file in snapshots] + [log])
     start = Path(launch).read_text(encoding="utf8") if launch else log
-    tid, first = steady_start(start, pid)
+    unit = LOGIC_BATCHES[trial][1] if trial in LOGIC_BATCHES else 2471
+    tid, first = steady_start(start, pid, unit)
     details = validate(start, pid, tid, first, trial)
+    if release=="versionName=0.20.54" and details["mode"]=="base" and not details["staged_updates"]:
+        raise ValueError("Missing staged DXVK control")
     if launch:
-        tid, first = resumed_steady_start(start, log, pid)
+        tid, first = resumed_steady_start(start, log, pid, unit)
         if "ResourcesOff " in log or "ResourcesOn " in log:
             raise ValueError("Unexpected change in resource mode")
     details["version"] = release.removeprefix("versionName=")
@@ -130,9 +139,9 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=()):
         previous = join_logs([previous, history()])
         return previous
 
-    capture = continuous if details["timing"] and details["version"] == "0.20.53" else None
+    capture = continuous if details["timing"] and details["version"] in ("0.20.53","0.20.54") else None
     try:
-        run_route(prefix, phone, info, pid, tid, 2471, first, None, log,
+        run_route(prefix, phone, info, pid, tid, unit, first, None, log,
                   resumed=bool(launch), resources=details, capture_history=capture)
     finally:
         dest = Path(prefix + "end-" + str(time.time_ns()) + ".log")
@@ -150,7 +159,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("prefix")
     p.add_argument("pid", type=int)
-    p.add_argument("trial", choices=RESOURCE_MODES)
+    p.add_argument("trial", choices=(*RESOURCE_MODES,*LOGIC_BATCHES))
     p.add_argument("--route", choices=("cycle", "hill", "climb"), default="cycle")
     p.add_argument("--launch-log", type=Path)
     p.add_argument("--history", type=Path, nargs="+", default=[])

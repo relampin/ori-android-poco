@@ -67,8 +67,7 @@ static void stage_frame(unsigned frame,unsigned owner,int enabled,uint64_t now){
         if(frame!=s->frame+1 || !s->start || now<s->start)++s->errors;
         uint64_t wall=now>=s->start?now-s->start:0;
         for(unsigned i=0;i<16;i++)if(s->maps[i].token)++s->unpaired;
-        if(wall>=100000000 || s->peak>=5000000 || s->mapped>=5000000 ||
-           s->calls[ST_CREATE] || s->failed || s->errors || frame%120==0){
+        {
             // Each operation is count/microseconds. Keep one short, atomic
             // record per sampled frame. Durations are not GPU timestamps.
 #define ST_FIELD(name) " " name "=%u/%" PRIu64

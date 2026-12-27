@@ -38,7 +38,7 @@ def state(log,pid,tid,unit,first,initial_keys,count,*,resumed=False):
         m=re.fullmatch(r"Play(Start|Active) frame=(\d+) unit=(\d+)",msg)
         if m:
             if resumed:
-                if unit not in (2471,2510) or worker!=tid or int(m[3])!=unit or m[1]!="Active":
+                if unit not in (2471,2510,2540,2541) or worker!=tid or int(m[3])!=unit or m[1]!="Active":
                     raise ValueError("Unexpected resumed session")
                 if int(m[2])<first:continue
             elif not played and m[1]!="Start":
@@ -97,14 +97,15 @@ def next_record(prefix):
         index+=1
 
 
-def steady_start(log,pid):
-    """Verify an uninstrumented 0.20.47/48/49/50/51 launcher session with 426 and 610 only."""
+def steady_start(log,pid,unit=2471):
+    """Require the exact requested play path, including the 0.20.54 trials."""
+    if unit not in (2471,2540,2541):raise ValueError("Unknown steady session")
     jobs=list(rows(log,pid,"OriJobs"))
     starts=[(t,m) for t,m in jobs if m.startswith("PlayStart ")]
     if len(starts)!=1 or any(m.startswith(("Logic","MainWindow")) for _,m in jobs):
         raise ValueError("Expected a single steady play session")
     tid,line=starts[0]
-    start=re.fullmatch(r"PlayStart frame=(\d+) unit=2471",line)
+    start=re.fullmatch(rf"PlayStart frame=(\d+) unit={unit}",line)
     if not start or tid<=0 or not int(start[1]) or int(start[1])%120:
         raise ValueError("Unexpected steady play mode")
     first=int(start[1])
@@ -118,18 +119,18 @@ def steady_start(log,pid):
             m.startswith(("PresentProbe ","ActorMesh ")) or "inspect=1" in m
             for _,m in rows(log,pid,"OriTextures")):
         raise ValueError("Profiling active")
-    play_keys(log,pid,tid,2471,first)
+    play_keys(log,pid,tid,unit,first)
     return tid,first
 
 
-def resumed_steady_start(saved,log,pid):
+def resumed_steady_start(saved,log,pid,unit=2471):
     """Validate the original start separately from a new, continuous measurement."""
-    tid,origin=steady_start(saved,pid)
+    tid,origin=steady_start(saved,pid,unit)
     frames=[]
     for t,line in rows(log,pid,"OriJobs"):
         if line.startswith(("Logic","MainWindow","PlayStart")):
             raise ValueError("Unexpected benchmark or session restart")
-        m=re.fullmatch(r"PlayActive frame=(\d+) unit=2471",line)
+        m=re.fullmatch(rf"PlayActive frame=(\d+) unit={unit}",line)
         if m:
             if t!=tid:raise ValueError("Presenter changed")
             frames.append(int(m[1]))
@@ -142,7 +143,7 @@ def resumed_steady_start(saved,log,pid):
            for _,m in rows(log,pid,"OriTextures")):
         raise ValueError("Profiling active")
     first=frames[-4]
-    play_keys(log,pid,tid,2471,first,resumed=True)
+    play_keys(log,pid,tid,unit,first,resumed=True)
     return tid,first
 
 

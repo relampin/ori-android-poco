@@ -81,7 +81,10 @@ static int stage_samples_frame(unsigned frame){
     }
     if(!sample_live)return 1;
     unsigned n=atomic_load_explicit(&sample_count,memory_order_acquire);
-    if(n>=8 && n<=ORI_CPU_SLOTS){
+    // Cover every timed frame. Retain a zero marker to distinguish a short
+    // interval without a tick from a packet lost during logcat rotation.
+    if(!n)__android_log_print(ANDROID_LOG_INFO,"OriNative","StageEmpty frame=%u",frame);
+    if(n && n<=ORI_CPU_SLOTS){
         for(unsigned i=0;i<n;i+=ORI_CPU_PACKET){
             char buf[ORI_CPU_PACKET*18+1];
             unsigned pos=0;

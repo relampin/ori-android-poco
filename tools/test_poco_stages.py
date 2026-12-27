@@ -16,6 +16,33 @@ STAGE = ("Stage53 frame=7321 wall=234000 main=10000 render=155000 other=0 "
 
 
 class StageTests(unittest.TestCase):
+    def test_all_frame_profile(self):
+        start = (native("GuestSurface request=1280x720") +
+                 native("PlayStart frame=7200 unit=2540", "OriJobs") +
+                 native("StagedUpdates enabled=1 limit=4096") +
+                 native("ResourcesOn frame=7200 mode=0 reader=0 lanes=0 timing=1") +
+                 native(TIMER) + native("PlayActive frame=7320 unit=2540", "OriJobs"))
+        regular = STAGE.replace("234000","51000").replace("155000","14000").replace("200000","1200").replace("main=10000","main=35000")
+        end = native("PlayActive frame=7440 unit=2540", "OriJobs")
+        samples = native("StagePC frame=7321 index=0 total=3 data=0/abc,b/0,0/abc,")
+        empty = native("StageEmpty frame=7322")
+        rows = native(regular)+native(regular.replace("7321","7322"))
+        log = start + samples + empty + rows + end
+        cfg = dict(version="0.20.54",mode="base",timing=True,reader=0,frame=7200,lanes=0,staged_updates=True)
+        run = dict(pid=99,tid=100,first=7320,last=7322,scene=299,input_delta=16,unit=2540,resources=cfg)
+        with patch("poco_stages.resolve",return_value={0:"-",0xabc:"fn+0x4"}):
+            common = analyze(log,run,None)["logic"]["common"]
+            self.assertEqual((common["frames"],common["main_over_budget"],common["empty_frames"]),(2,2,1))
+            self.assertEqual(common["main_functions"],[("fn",2)])
+            self.assertEqual(common["by_slot"],{"0":2,"11":1})
+            lost = analyze(log.replace(empty,native("StageDrop frame=7322 samples=2")),run,None)
+            self.assertEqual(lost["logic"]["common"]["discarded_frames"],1)
+            for wrong in (log.replace(empty,""),log.replace(empty,empty*2),log.replace(samples,""),
+                          log.replace("2540","2471"),log.replace(rows,native(regular)),
+                          log.replace("limit=4096","limit=8192"),log.replace("total=3","total=8")):
+                with self.assertRaises(ValueError):
+                    analyze(wrong,run,None)
+
     def test_pause_totals(self):
         row = frame_row(STAGE)
         row.update(samples=8, io=dict(reads=1, bytes=100, readUs=20, presentUs=200))

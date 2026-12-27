@@ -1,10 +1,11 @@
-"""Attribute selected 0.20.53 frames to guest workers and host API calls."""
+"""Attribute timed 0.20.53/54 frames to guest workers and host API calls."""
 import argparse
 from collections import Counter
 import hashlib
 import json
 from pathlib import Path
 import re
+from statistics import median
 from zipfile import ZipFile
 
 from build import OUT
@@ -50,19 +51,25 @@ def frame_row(msg):
     return r
 
 
-def packets(lines, tid):
+def packets(lines, tid, *, every=False):
     groups, dropped, timers = {}, {}, []
     for thread, msg in lines:
-        if not msg.startswith(("StagePC ", "StageDrop ", "StageTimer ")):
+        if not msg.startswith(("StagePC ", "StageDrop ", "StageTimer ", "StageEmpty ")):
             continue
         if thread != tid:
             raise ValueError("Another sampler thread")
         if msg.startswith("StageTimer "):
             timers.append(msg)
             continue
+        if msg.startswith("StageEmpty "):
+            m = re.fullmatch(r"StageEmpty frame=(\d+)", msg)
+            if not every or not m or int(m[1]) in groups:
+                raise ValueError("Unexpected empty packet")
+            groups[int(m[1])] = (0, [])
+            continue
         if msg.startswith("StageDrop "):
             m = re.fullmatch(r"StageDrop frame=(\d+) samples=(\d+)", msg)
-            if not m:
+            if not m or not int(m[2]) or int(m[1]) in dropped:
                 raise ValueError("Bad loss record")
             dropped[int(m[1])] = int(m[2])
             continue
@@ -72,7 +79,7 @@ def packets(lines, tid):
         frame, index, total = map(int, m.groups()[:3])
         values = [tuple(int(v, 16) for v in pair.split("/")) for pair in m[4][:-1].split(",")]
         expected, group = groups.setdefault(frame, (total, []))
-        if (not 8 <= total <= 4096 or total != expected or index != len(group)
+        if (not (1 if every else 8) <= total <= 4096 or total != expected or index != len(group)
                 or len(values) != min(48, total-index) or any(s > 40 or pc > 0xffffffff for s, pc in values)):
             raise ValueError("Missing, reordered or invalid PC packet")
         group.extend(values)
@@ -104,11 +111,14 @@ def pause_totals(frames):
                 yields={k: sum(r["yields"][k] for r in slow) for k in REASONS})
 
 
-def verify_image(staged=False):
-    directory = OUT/"dx-android/stage-updates" if staged else OUT
-    record = directory/"install.json" if staged else OUT/"managed/apk-0.20.53-install.json"
+def verify_image(staged=False, version="0.20.53"):
+    if version not in ("0.20.53","0.20.54"):
+        raise ValueError("Unknown stage version")
+    separate = staged and version == "0.20.53"
+    directory = OUT/"dx-android/stage-updates" if separate else OUT
+    record = directory/"install.json" if separate else OUT/f"managed/apk-{version}-install.json"
     receipt = json.loads(record.read_text(encoding="utf8"))
-    apk = directory/"Ori-Diagnostico-0.20.53.apk"
+    apk = directory/f"Ori-Diagnostico-{version}.apk"
     image = OUT/"managed/apk/libunityboot.so"
     with apk.open("rb") as f:
         if not receipt["installed_verified"] or digest(f) != receipt["apk_sha256"]:
@@ -119,13 +129,43 @@ def verify_image(staged=False):
     return image, receipt["apk_sha256"]
 
 
+def logic_profile(frames, pcs, lost, names):
+    """Time spent by the cooperative thread. No display FPS from timed runs."""
+    result = {}
+    for group, low, high in (("common",0,100000),("slow",100000,200001),("pause",200001,None)):
+        rows_in_group=[r for r in frames if low <= r["wall"] and (high is None or r["wall"] < high)]
+        if not rows_in_group:
+            result[group]=dict(frames=0)
+            continue
+        hits=Counter()
+        workers=Counter()
+        for r in rows_in_group:
+            for slot, pc in pcs.get(r["frame"],()):
+                workers[str(slot)]+=1
+                if slot==0:
+                    name=names[pc].split("+")[0] if pc else "outside"
+                    hits[name]+=1
+        result[group]=dict(frames=len(rows_in_group),
+            medians_us={k:median(r[k] for r in rows_in_group) for k in ("wall","main","render","other")},
+            main_mean_us=sum(r["main"] for r in rows_in_group)/len(rows_in_group),
+            main_over_budget=sum(r["main"]>33333 for r in rows_in_group),
+            discarded_frames=sum(r["frame"] in lost for r in rows_in_group),
+            empty_frames=sum(pcs.get(r["frame"])==[] for r in rows_in_group),
+            by_slot=dict(workers), main_samples=sum(hits.values()), main_functions=hits.most_common())
+    return result
+
+
 def analyze(log, run, image):
     pid, first, last = run["pid"], run["first"], run["last"]
     details = run["resources"]
-    if (details["version"] != "0.20.53" or not details["timing"] or run["scene"] != 299
+    every = details["version"] == "0.20.54"
+    unit = run["unit"] if every else 2471
+    if ((not every and details["version"] != "0.20.53") or not details["timing"] or run["scene"] != 299
+            or unit not in (2471,2540,2541) or (unit!=2471 and details["mode"]!="base")
+            or (every and details["mode"]=="base" and not details.get("staged_updates"))
             or run["input_delta"] != 16 or first >= last):
         raise ValueError("Expected a complete diagnostic route")
-    tid, start = steady_start_from_history(log, pid, first, last)
+    tid, start = steady_start_from_history(log, pid, first, last, unit)
     trial = "resources-" + details["mode"] + "-timing"
     actual = validate(log, pid, tid, start, trial)
     if actual["staged_updates"] != details.get("staged_updates", False):
@@ -133,7 +173,7 @@ def analyze(log, run, image):
     if tid != run["tid"] or any(actual[k] != details[k] for k in ("frame", "mode", "reader", "lanes", "timing")):
         raise ValueError("Route differs from the launch")
     lines = list(rows(log, pid, "OriNative"))
-    pcs, lost = packets(lines, tid)
+    pcs, lost = packets(lines, tid, every=every)
     samples = diagnostic(log, pid, tid, details)["selected_frames"]
     io = {d["frame"]: d for d in samples if first < d["frame"] <= last}
     frames = {}
@@ -156,6 +196,8 @@ def analyze(log, run, image):
         frames[f] = r
     if not frames or any(f not in frames for f, x in io.items() if x["wallUs"] >= 100000):
         raise ValueError("Missing frame data")
+    if every and (len(frames)!=last-first or any(f not in pcs and f not in lost for f in frames)):
+        raise ValueError("Incomplete frame or CPU coverage")
     names = resolve(image, (pc for f in frames for _, pc in pcs.get(f, ())))
     total = Counter()
     for f, r in frames.items():
@@ -172,17 +214,18 @@ def analyze(log, run, image):
         r["by_slot"] = dict(owners)
         r["hot_pc"] = offsets.most_common(8)
         r["hot"] = hits.most_common(8)
-    return dict(resources=details, pid=pid, first=first, last=last, unit="us",
+    return dict(resources=details, pid=pid, first=first, last=last, unit="us", logic_unit=unit,
+                logic=logic_profile(frames.values(),pcs,lost,names) if every else None,
                 dropped={k: v for k, v in lost.items() if first < k <= last},
                 slow_samples=total.most_common(32), pauses=pause_totals(frames.values()),
                 selected=list(frames.values()))
 
 
-def steady_start_from_history(log, pid, first, last):
+def steady_start_from_history(log, pid, first, last, unit=2471):
     # Only the start must be idle. The rest of the log includes the route.
     jobs = list(rows(log, pid, "OriJobs"))
-    starts = [(t, int(m[1])) for t, line in jobs if (m := re.fullmatch(r"PlayStart frame=(\d+) unit=2471", line))]
-    if len(starts) != 1 or starts[0][1] >= first:
+    starts = [(t, int(m[1])) for t, line in jobs if (m := re.fullmatch(rf"PlayStart frame=(\d+) unit={unit}", line))]
+    if len(starts) != 1 or sum(line.startswith("PlayStart ") for _,line in jobs)!=1 or starts[0][1] >= first:
         raise ValueError("Unconfirmed launch")
     tid, start = starts[0]
     active = []
@@ -190,7 +233,7 @@ def steady_start_from_history(log, pid, first, last):
         if line.startswith("LogicCancel "):
             raise ValueError("Cancelled session")
         if line.startswith("PlayActive "):
-            m = re.fullmatch(r"PlayActive frame=(\d+) unit=2471", line)
+            m = re.fullmatch(rf"PlayActive frame=(\d+) unit={unit}", line)
             if not m or tid != t or int(m[1]) != start + 120 * (len(active)+1):
                 raise ValueError("Incomplete session")
             active.append(int(m[1]))
@@ -208,7 +251,7 @@ if __name__ == "__main__":
     p.add_argument("route", type=Path)
     args = p.parse_args()
     run = json.loads(args.route.read_text(encoding="utf8"))
-    image, sha = verify_image(run["resources"].get("staged_updates", False))
+    image, sha = verify_image(run["resources"].get("staged_updates", False),run["resources"]["version"])
     result = analyze(args.log.read_text(encoding="utf8"), run, image)
     result["apk_sha256"] = sha
     path = args.route.with_suffix(".stages.json")

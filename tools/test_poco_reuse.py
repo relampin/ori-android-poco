@@ -12,6 +12,19 @@ class LaunchTests(unittest.TestCase):
             poco_reuse.start(mode)
         return phone.call_args_list
 
+    def test_logic_batches(self):
+        for mode,(batch,unit,timing) in poco_reuse.LOGIC_BATCHES.items():
+            with self.assertRaises(SystemExit):
+                self.launch(mode,["showing=false","versionName=0.20.53",""])
+            args=self.launch(mode,["showing=false","versionName=0.20.54","","Status: ok","2345"])[3].args
+            self.assertEqual(args[args.index("logicbatch")+1],batch)
+            self.assertEqual(args[args.index("nativejobs")+1],"logicsteady")
+            self.assertEqual(args[args.index("resources")+1],"base")
+            self.assertEqual("resourcetiming" in args,timing)
+            self.assertNotIn("workercost",args)
+        args=self.launch("resources-base",["showing=false","versionName=0.20.54","","Status: ok","2345"])[3].args
+        self.assertNotIn("logicbatch",args)
+
     def test_resource_variants(self):
         for name,(variant,timing) in poco_reuse.RESOURCE_MODES.items():
             with self.assertRaises(SystemExit):

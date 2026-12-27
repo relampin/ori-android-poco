@@ -18,6 +18,13 @@ if managed:
     dx=dx/("probe-present" if "--mobile" in sys.argv or "--probe-present" in sys.argv else "trial")
     if "--mobile" in sys.argv and "--profiled" in sys.argv:
         dx=OUT/"dx-android/render-lanes"
+        # 0.20.54 uses the same verified optional transfer branch as the
+        # .53 trial. Only ORI_RESOURCES=base selects it, never the launcher.
+        if parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]=="0.20.54":
+            import hashlib
+            dx=OUT/"dx-android/stage-updates"
+            if hashlib.sha256((dx/"libdxandroid.so").read_bytes()).hexdigest()!="310102c10bcfb9b0994afd949dc1f0628eed2827e5609185956bfd95ccc343f2":
+                raise RuntimeError("Unexpected staged DXVK library")
     if "--mobile" in sys.argv and b"ORI_PRESENT_REUSE" not in (dx/"libdxandroid.so").read_bytes():
         raise SystemExit("Rebuild DXVK with dx_android.py --trial --probe-present")
 classes=B/"classes"

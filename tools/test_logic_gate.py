@@ -30,12 +30,17 @@ int clock_gettime(clockid_t id,struct timespec *now){
 }
 unsigned ori_copy_mode;
 BlockCounts ori_block_counts;
-static unsigned choice,detail,logs;
+static unsigned choice,detail,logs,scenario;
 int strcmp(const char *a,const char *b){
     while(*a && *a==*b){++a;++b;}
     return (unsigned char)*a-(unsigned char)*b;
 }
 char *getenv(const char *key){
+    if(choice==2540 || choice==2541){
+        if(!strcmp(key,"ORI_LOGIC"))return "logicsteady";
+        if(!strcmp(key,"ORI_LOGIC_BATCH"))return scenario==10?"bad":choice==2540?"wide":"wide330";
+        if(!strcmp(key,"ORI_RESOURCES"))return scenario==8?"bc7":scenario==9?0:"base";
+    }
     if(!strcmp(key,"ORI_LOGIC") && choice>=2510)return choice==2510?"logicnative":"logicnativeplay";
     if(!strcmp(key,"ORI_LOGIC") && choice>=2490)
         return choice==2490?"logicrender":choice==2491?"logiclanes":"logicrenderplay";
@@ -50,6 +55,34 @@ char *getenv(const char *key){
 int __android_log_print(int prio,const char *tag,const char *fmt,...){++logs;return 0;}
 #define VERIFY(x) if(!(x))return __LINE__
 unsigned check(unsigned mode){
+    if(mode>=185){
+        choice=2540+(mode-185)%2;
+        scenario=(mode-185)/2;
+        detail=scenario==1;
+        ori_logic_reset();
+        for(unsigned f=120;f<=600;f++){
+            unsigned tid=scenario==6 && f==301?20:19;
+            unsigned color=scenario==7 && f==301?180:f;
+            ori_logic_frame(f,scenario==2 && f==301?300:299,color,
+                            !(scenario==3 && f==301),((uint64_t)tid<<32)|11);
+            int active=!detail && scenario<8;
+            if((scenario==2 || scenario==3 || scenario==6 || scenario==7) && f>=301)active=0;
+            if((scenario==4 || scenario==5) && f>=360)active=0;
+            VERIFY(ori_logic_fast==active);
+            ori_logic_switch(0);
+            VERIFY(ori_logic_active==(active?64u+2048u+1024u*(choice==2541):0));
+            ori_logic_switch(12);VERIFY(!ori_logic_active);
+            ori_logic_switch(11);VERIFY(ori_logic_active==(active?16:0));
+            if(active){
+                ori_pair_counts.ran=ori_prep_counts.ran=1;
+                ori_main_ran=(choice==2541)^(scenario==4 && f>=240);
+                ori_wide_seen=scenario==5 && f>=240?1:3;
+            }
+        }
+        ori_logic_reset();
+        VERIFY(!ori_logic_mask && !ori_logic_active && !ori_wide_seen);
+        return 0;
+    }
     if(mode>=171){
         int play=(mode-171)%2,reason=(mode-171)/2;
         choice=2510+play;
@@ -302,7 +335,7 @@ with TemporaryDirectory() as tmp:
                     "-Wl,-e,check","-Wl,--image-base=0x4000000","-x","c","-","-o",path],
                    input=HARNESS,text=True,check=True)
     elf=lief.parse(str(path))
-    for mode in range(185):
+    for mode in range(207):
         cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         cpu.mem_map(0x4000000,0x200000)
         for seg in elf.segments:
@@ -316,4 +349,4 @@ with TemporaryDirectory() as tmp:
         assert cpu.reg_read(UC_ARM64_REG_PC)==stop
         status=cpu.reg_read(UC_ARM64_REG_X0)
         assert status==0,(mode,status,HARNESS.splitlines()[status-1])
-    print("185 ARM64 schedules passed, including 14 native 426 checks")
+    print("207 ARM64 schedules passed, including 22 steady logic checks")
