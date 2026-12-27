@@ -13,6 +13,12 @@ class LaunchTests(unittest.TestCase):
         return phone.call_args_list
 
     def test_logic_batches(self):
+        with self.assertRaises(SystemExit):
+            self.launch("logic-compare",["showing=false","versionName=0.20.54",""])
+        args=self.launch("logic-compare",["showing=false","versionName=0.20.55","","Status: ok","2345"])[3].args
+        self.assertEqual(args[args.index("logicbatch")+1],"compare")
+        self.assertIn("resourcetiming",args)
+        self.assertEqual(args[args.index("resources")+1],"base")
         for mode,(batch,unit,timing) in poco_reuse.LOGIC_BATCHES.items():
             with self.assertRaises(SystemExit):
                 self.launch(mode,["showing=false","versionName=0.20.53",""])

@@ -20,7 +20,7 @@ if managed:
         dx=OUT/"dx-android/render-lanes"
         # 0.20.54 uses the same verified optional transfer branch as the
         # .53 trial. Only ORI_RESOURCES=base selects it, never the launcher.
-        if parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]=="0.20.54":
+        if parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"] in ("0.20.54","0.20.55"):
             import hashlib
             dx=OUT/"dx-android/stage-updates"
             if hashlib.sha256((dx/"libdxandroid.so").read_bytes()).hexdigest()!="310102c10bcfb9b0994afd949dc1f0628eed2827e5609185956bfd95ccc343f2":

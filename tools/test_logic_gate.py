@@ -36,6 +36,12 @@ int strcmp(const char *a,const char *b){
     return (unsigned char)*a-(unsigned char)*b;
 }
 char *getenv(const char *key){
+    if(choice==2550){
+        if(!strcmp(key,"ORI_LOGIC"))return "logicsteady";
+        if(!strcmp(key,"ORI_LOGIC_BATCH"))return "compare";
+        if(!strcmp(key,"ORI_RESOURCES"))return scenario==1?"read":"base";
+        if(!strcmp(key,"ORI_RESOURCE_TIMING"))return scenario==2?0:"1";
+    }
     if(choice==2540 || choice==2541){
         if(!strcmp(key,"ORI_LOGIC"))return "logicsteady";
         if(!strcmp(key,"ORI_LOGIC_BATCH"))return scenario==10?"bad":choice==2540?"wide":"wide330";
@@ -55,6 +61,30 @@ char *getenv(const char *key){
 int __android_log_print(int prio,const char *tag,const char *fmt,...){++logs;return 0;}
 #define VERIFY(x) if(!(x))return __LINE__
 unsigned check(unsigned mode){
+    if(mode>=207){
+        choice=2550;
+        scenario=mode-207;
+        ori_logic_reset();
+        const unsigned bits[]={0,0,2048,3072,3072,2048,0};
+        for(unsigned f=120;f<=1080;f++){
+            ori_logic_frame(f,scenario==5 && f==490?298:299,f,1,(19ull<<32)|11);
+            int active=scenario!=1 && scenario!=2 && f<=960;
+            if((scenario==3 && f>=480) || (scenario==4 && f>=600) ||
+               (scenario==5 && f>=490) || (scenario==6 && f>=240))active=0;
+            unsigned mask=bits[f>=960?6:f/120-1];
+            VERIFY(ori_logic_fast==active);
+            ori_logic_switch(0);VERIFY(ori_logic_active==(active?64u+mask:0));
+            ori_logic_switch(11);VERIFY(ori_logic_active==(active?16:0));
+            if(active){
+                ori_pair_counts.ran=1;
+                ori_prep_counts.ran=scenario!=6;
+                ori_wide_seen=mask?(scenario==3?1:3):0;
+                ori_main_ran=mask==3072 && scenario!=4;
+            }
+        }
+        VERIFY(!ori_logic_active && !batch_window && !wanted);
+        return 0;
+    }
     if(mode>=185){
         choice=2540+(mode-185)%2;
         scenario=(mode-185)/2;
@@ -335,7 +365,7 @@ with TemporaryDirectory() as tmp:
                     "-Wl,-e,check","-Wl,--image-base=0x4000000","-x","c","-","-o",path],
                    input=HARNESS,text=True,check=True)
     elf=lief.parse(str(path))
-    for mode in range(207):
+    for mode in range(214):
         cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         cpu.mem_map(0x4000000,0x200000)
         for seg in elf.segments:
@@ -349,4 +379,4 @@ with TemporaryDirectory() as tmp:
         assert cpu.reg_read(UC_ARM64_REG_PC)==stop
         status=cpu.reg_read(UC_ARM64_REG_X0)
         assert status==0,(mode,status,HARNESS.splitlines()[status-1])
-    print("207 ARM64 schedules passed, including 22 steady logic checks")
+    print("214 ARM64 schedules passed, including 22 steady and 7 crossover checks")

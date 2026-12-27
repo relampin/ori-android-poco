@@ -112,7 +112,7 @@ def pause_totals(frames):
 
 
 def verify_image(staged=False, version="0.20.53"):
-    if version not in ("0.20.53","0.20.54"):
+    if version not in ("0.20.53","0.20.54","0.20.55"):
         raise ValueError("Unknown stage version")
     separate = staged and version == "0.20.53"
     directory = OUT/"dx-android/stage-updates" if separate else OUT
@@ -158,7 +158,7 @@ def logic_profile(frames, pcs, lost, names):
 def analyze(log, run, image):
     pid, first, last = run["pid"], run["first"], run["last"]
     details = run["resources"]
-    every = details["version"] == "0.20.54"
+    every = details["version"] in ("0.20.54","0.20.55")
     unit = run["unit"] if every else 2471
     if ((not every and details["version"] != "0.20.53") or not details["timing"] or run["scene"] != 299
             or unit not in (2471,2540,2541) or (unit!=2471 and details["mode"]!="base")

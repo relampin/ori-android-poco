@@ -23,7 +23,7 @@ def main():
         dx="probe-present"
         sys.argv.remove("--probe-present")
     if release>=(0,20,49):dx="render-lanes"
-    if release==(0,20,54):
+    if release in ((0,20,54),(0,20,55)):
         dx="stage-updates"
         if digest(OUT/"dx-android"/dx/"libdxandroid.so")!="310102c10bcfb9b0994afd949dc1f0628eed2827e5609185956bfd95ccc343f2":
             raise SystemExit("DXVK diferente do usado no percurso da 0.20.53.")

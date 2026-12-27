@@ -105,8 +105,8 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=()):
     phone, info = device()
     release = phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()
     if (info["model"] != "2311DRK48I" or phone("shell", f"pidof {PACKAGE} || true") != str(pid)
-            or release not in ("versionName=0.20.52", "versionName=0.20.53", "versionName=0.20.54")
-            or (trial in LOGIC_BATCHES and release!="versionName=0.20.54")):
+            or release not in ("versionName=0.20.52", "versionName=0.20.53", "versionName=0.20.54","versionName=0.20.55")
+            or (trial in LOGIC_BATCHES and release not in ("versionName=0.20.54","versionName=0.20.55"))):
         raise ValueError("Unexpected POCO process or release")
 
     def history():
@@ -121,7 +121,7 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=()):
     unit = LOGIC_BATCHES[trial][1] if trial in LOGIC_BATCHES else 2471
     tid, first = steady_start(start, pid, unit)
     details = validate(start, pid, tid, first, trial)
-    if release=="versionName=0.20.54" and details["mode"]=="base" and not details["staged_updates"]:
+    if release in ("versionName=0.20.54","versionName=0.20.55") and details["mode"]=="base" and not details["staged_updates"]:
         raise ValueError("Missing staged DXVK control")
     if launch:
         tid, first = resumed_steady_start(start, log, pid, unit)
@@ -139,7 +139,7 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=()):
         previous = join_logs([previous, history()])
         return previous
 
-    capture = continuous if details["timing"] and details["version"] in ("0.20.53","0.20.54") else None
+    capture = continuous if snapshots or (details["timing"] and details["version"] != "0.20.52") else None
     try:
         run_route(prefix, phone, info, pid, tid, unit, first, None, log,
                   resumed=bool(launch), resources=details, capture_history=capture)

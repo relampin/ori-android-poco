@@ -15,7 +15,14 @@ ScanCounts ori_scan_counts;
 PrepMap ori_prep_map;
 static unsigned configured,wanted,visit,last,window,owner,play_after;
 static int combined(void){return wanted==2462 || wanted==2463;}
-static int steady(void){return wanted==2471 || wanted==2540 || wanted==2541;}
+static int steady(void){return wanted==2471 || wanted==2540 || wanted==2541 || wanted==2550;}
+// Counterbalance drift across six matched windows. The first window warms
+// the diagnostic timer. The final window returns to the control.
+static const unsigned batch_units[]={2471,2471,2540,2541,2541,2540,2471};
+static unsigned batch_window;
+static unsigned batch_bits(unsigned unit){
+    return unit==2541 ? 3072u : unit==2540 ? 2048u : 0u;
+}
 #define LOGIC(...) __android_log_print(ANDROID_LOG_INFO,"OriJobs",__VA_ARGS__)
 
 #include <time.h>
@@ -74,6 +81,7 @@ static void disable(void){
     memset(&lane,0,sizeof lane);
     ori_prep_forget();
     ori_main_ran=ori_wide_seen=0;
+    batch_window=0;
     if(wanted==1330 || wanted==2463)ori_copy_mode=0;
     wanted=ori_logic_selected=ori_logic_fast=ori_logic_active=ori_logic_mask=0;
     ori_logic_counts=(LogicCounts){0};
@@ -110,6 +118,10 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
                 if(!resources || strcmp(resources,"base"))wanted=0;
                 else if(!strcmp(batch,"wide"))wanted=2540;
                 else if(!strcmp(batch,"wide330"))wanted=2541;
+                else if(!strcmp(batch,"compare")){
+                    const char *timing=getenv("ORI_RESOURCE_TIMING");
+                    wanted=timing && !strcmp(timing,"1")?2550:0;
+                }
                 else wanted=0;
             }
         }
@@ -134,6 +146,12 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         if((combined() || steady() || play_after) && ori_logic_details)disable();
     }
     if(!wanted)return;
+    // The stage logger runs after this callback. Drain the final interval
+    // before turning off the diagnostic on the next frame.
+    if(wanted==2550 && batch_window==sizeof(batch_units)/sizeof(batch_units[0])){
+        disable();
+        return;
+    }
     if(scene!=299 || !rcpc){
         if(ori_logic_selected)goto cancel;
         visit=0;
@@ -161,12 +179,24 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
             window=13;
             ori_logic_fast=1;
             ori_logic_mask=16u|64u|(wanted==2510?(7168u|ORI_NATIVE_426):wanted==2490?7168u:wanted==2480?3072u:wanted==2470?1024u:0u);
-            if(wanted==2540 || wanted==2541)ori_logic_mask|=2048u;
-            if(wanted==2541)ori_logic_mask|=1024u;
+            ori_logic_mask|=batch_bits(wanted);
             if(wanted==2463)ori_copy_mode=5;
             ori_logic_switch(slot);
             LOGIC("PlayStart frame=%u unit=%u",frame,wanted);
         }else{
+            if(wanted==2550){
+                unsigned current=batch_units[batch_window];
+                if(ori_pair_counts.ran!=1 || !ori_prep_counts.ran ||
+                   ori_logic_mask!=(16u|64u|batch_bits(current)) ||
+                   ori_wide_seen!=(current==2471?0u:3u) || ori_main_ran!=(current==2541))goto cancel;
+                LOGIC("BatchEnd frame=%u index=%u unit=%u",frame,batch_window,current);
+                if(++batch_window==sizeof(batch_units)/sizeof(batch_units[0])){
+                    LOGIC("BatchComplete frame=%u",frame);
+                    return;
+                }
+                ori_logic_mask=16u|64u|batch_bits(batch_units[batch_window]);
+                ori_logic_switch(slot);
+            }
             if(!ori_pair_counts.ran || !ori_prep_counts.ran ||
                (wanted==2463 && !ori_block_counts.ran) ||
                (wanted==2470 && !ori_main_ran) ||
