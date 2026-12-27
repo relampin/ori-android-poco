@@ -10,6 +10,14 @@ from poco_route import PACKAGE, run_route, steady_start, resumed_steady_start
 from poco_workers import rows
 
 
+def pool_size(log, pid):
+    pool = [s for _, s in rows(log, pid, "OriTextures") if s.startswith("Pool ")]
+    for size in (8,16):
+        if pool == [f"Pool chunkMiB={size}"]:
+            return size
+    raise ValueError("Missing or ambiguous DXVK memory pool")
+
+
 def validate(log, pid, tid, first, trial):
     if trial in LOGIC_BATCHES:
         variant, timing = "base", LOGIC_BATCHES[trial][2]
@@ -17,6 +25,8 @@ def validate(log, pid, tid, first, trial):
         variant, timing = RESOURCE_MODES[trial]
     mode = ("base", "read", "bc7", "both").index(variant)
     observed, staged = [], []
+    if not timing and any(s.startswith("VkAlloc ") for _, s in rows(log, pid, "OriTextures")):
+        raise ValueError("Unexpected allocation probe")
     for thread, msg in rows(log, pid, "OriNative"):
         if msg.startswith("StagedUpdates "):
             staged.append(msg)
@@ -128,6 +138,8 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=()):
         if "ResourcesOff " in log or "ResourcesOn " in log:
             raise ValueError("Unexpected change in resource mode")
     details["version"] = release.removeprefix("versionName=")
+    if details["version"] == "0.20.55" and details["staged_updates"]:
+        details["pool_mib"] = pool_size(start,pid)
     details["route"] = route
     print(details, flush=True)
     # A burst of diagnostic packets can rotate logcat before the end of the

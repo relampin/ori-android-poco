@@ -9,7 +9,7 @@ from statistics import median
 from zipfile import ZipFile
 
 from build import OUT
-from poco_resources import diagnostic, validate
+from poco_resources import diagnostic, pool_size, validate
 from poco_stall import resolve
 from poco_workers import rows
 
@@ -111,11 +111,14 @@ def pause_totals(frames):
                 yields={k: sum(r["yields"][k] for r in slow) for k in REASONS})
 
 
-def verify_image(staged=False, version="0.20.53"):
+def verify_image(staged=False, version="0.20.53", *, compact=False):
     if version not in ("0.20.53","0.20.54","0.20.55"):
         raise ValueError("Unknown stage version")
-    separate = staged and version == "0.20.53"
-    directory = OUT/"dx-android/stage-updates" if separate else OUT
+    if compact and (not staged or version != "0.20.55"):
+        raise ValueError("Wrong version for compact pool")
+    separate = compact or (staged and version == "0.20.53")
+    variant = "compact-pool" if compact else "stage-updates"
+    directory = OUT/"dx-android"/variant if separate else OUT
     record = directory/"install.json" if separate else OUT/f"managed/apk-{version}-install.json"
     receipt = json.loads(record.read_text(encoding="utf8"))
     apk = directory/f"Ori-Diagnostico-{version}.apk"
@@ -126,6 +129,10 @@ def verify_image(staged=False, version="0.20.53"):
     with ZipFile(apk) as z, z.open("lib/arm64-v8a/libboot.so") as f, image.open("rb") as lib:
         if digest(f) != digest(lib):
             raise ValueError("Local symbols do not match packaged ARM64 code")
+        if compact:
+            with z.open("lib/arm64-v8a/libdxandroid.so") as dx:
+                if receipt.get("pool_trial_mib") != 8 or digest(dx) != receipt["dx_sha256"]:
+                    raise ValueError("Unexpected DXVK library for compact pool")
     return image, receipt["apk_sha256"]
 
 
@@ -251,8 +258,17 @@ if __name__ == "__main__":
     p.add_argument("route", type=Path)
     args = p.parse_args()
     run = json.loads(args.route.read_text(encoding="utf8"))
-    image, sha = verify_image(run["resources"].get("staged_updates", False),run["resources"]["version"])
-    result = analyze(args.log.read_text(encoding="utf8"), run, image)
+    log = args.log.read_text(encoding="utf8")
+    details = run["resources"]
+    staged = details.get("staged_updates", False)
+    compact = False
+    if staged and details["version"] == "0.20.55":
+        size = pool_size(log,run["pid"])
+        if details.get("pool_mib",16) != size:
+            raise ValueError("Route and DXVK pool differ")
+        compact = size == 8
+    image, sha = verify_image(staged,details["version"],compact=compact)
+    result = analyze(log, run, image)
     result["apk_sha256"] = sha
     path = args.route.with_suffix(".stages.json")
     path.write_text(json.dumps(result, indent=2), encoding="utf8")

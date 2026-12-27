@@ -1,4 +1,4 @@
-"""Build an isolated 0.20.53 DXVK transfer trial from a verified local APK."""
+"""Build an isolated DXVK trial from a verified local APK."""
 import hashlib
 import json
 from pathlib import Path
@@ -37,17 +37,25 @@ def main():
     tools = LOCAL/"android-15"
     sign = ["java", "-jar", tools/"lib/apksigner.jar"]
     root = OUT/"dx-android"
-    target = root/"stage-updates"
+    compact = "--compact-pool" in sys.argv
+    version = "0.20.55" if compact else "0.20.53"
+    target = root/("compact-pool" if compact else "stage-updates")
     def objects(which):
         return (root/which/"objects.rsp").read_text().splitlines()
-    base, variant = objects("render-lanes"), objects("stage-updates")
-    if sorted(p.replace("gen_watch_dxvk_context.", "gen_staged_dxvk_context.") for p in base) != sorted(variant):
+    base = objects("stage-updates" if compact else "render-lanes")
+    variant = objects(target.name)
+    old, new = (("gen_dxvk_mobile_pool.", "gen_dxvk_mobile_pool8.") if compact else
+                ("gen_watch_dxvk_context.", "gen_staged_dxvk_context."))
+    replaced = [p.replace(old,new) for p in base]
+    if sum(old in p for p in base) != 1 or sorted(replaced) != sorted(variant) or (compact and replaced != variant):
         raise ValueError("Other DXVK units changed")
-    ref = OUT/"Ori-Diagnostico-0.20.53.apk"
+    ref = OUT/f"Ori-Diagnostico-{version}.apk"
     trial = target/ref.name
     dx = target/"libdxandroid.so"
-    if digest(ref) != "71b5069a00d633256cdeab0bc1341f887765bb2af647edc39d91b4d41bcd83fa":
-        raise ValueError("Expected the verified 0.20.53 APK")
+    expected = ("cb0c561a678de8d33a23e57f540916827eb760d9211a1c109035f197f9adfad0" if compact else
+                "71b5069a00d633256cdeab0bc1341f887765bb2af647edc39d91b4d41bcd83fa")
+    if digest(ref) != expected:
+        raise ValueError(f"Expected the verified {version} APK")
     if b"StagedUpdates enabled=1" not in dx.read_bytes():
         raise ValueError("Missing transfer trial")
     def files(z):
@@ -93,7 +101,7 @@ def main():
         path = phone("shell", "pm", "path", package).removeprefix("package:")
         return path.startswith("/") and phone("shell", "sha256sum", path).split()[0]
     if info["model"] != "2311DRK48I" or installed() != digest(ref):
-        raise ValueError("Expected the unchanged 0.20.53 control on POCO X6 Pro")
+        raise ValueError(f"Expected the unchanged {version} control on POCO X6 Pro")
     if phone("shell", "pidof "+package+" || true"):
         raise ValueError("Active session")
     try:
@@ -103,7 +111,9 @@ def main():
     if "Success" not in status or installed() != want:
         raise ValueError("Installation not verified")
     receipt = dict(installed_verified=True, apk_sha256=want, base_sha256=digest(ref),
-                   dx_sha256=digest(dx), version="0.20.53", package=package)
+                   dx_sha256=digest(dx), version=version, package=package)
+    if compact:
+        receipt["pool_trial_mib"] = 8
     (target/"install.json").write_text(json.dumps(receipt, indent=2), encoding="utf8")
     print(receipt)
 

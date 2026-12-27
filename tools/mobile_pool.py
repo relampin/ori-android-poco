@@ -1,7 +1,7 @@
 """Generate the Android-only memory pool code from the pinned source."""
 import hashlib
 
-def generate(src):
+def generate(src, *, compact=False):
     if hashlib.sha256(src.encode()).hexdigest()!="82f285a95af9ed9b88366ab034f419ade9accfef3d65bf5c2b5a3bfc278f891a":
         raise ValueError("DXVK memory source has changed")
     edits=[
@@ -29,4 +29,14 @@ def generate(src):
     for old,new in edits:
         if src.count(old)!=1:raise ValueError("Unexpected DXVK source "+old)
         src=src.replace(old,new)
+    if compact:
+        # Separate experimental library. Only the 720p staged transfer
+        # route can opt in. Dedicated requests keep their original size.
+        old = "const int poolMiB = fhdTrial ? 8 : smallPool ? 16 : 32;"
+        if src.count(old) != 1:
+            raise ValueError("Unexpected allocator policy")
+        src = "#include <cstring>\n" + src.replace(old, '''const char* resources = std::getenv("ORI_RESOURCES");
+    const bool compactTrial = smallPool && !std::getenv("ORI_FHD")
+      && resources && !std::strcmp(resources, "base");
+    const int poolMiB = (fhdTrial || compactTrial) ? 8 : smallPool ? 16 : 32;''')
     return src

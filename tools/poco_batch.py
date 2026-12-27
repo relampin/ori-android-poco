@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from statistics import mean, median
 
-from poco_resources import validate
+from poco_resources import pool_size, validate
 from poco_stages import frame_row, logic_profile, packets, resolve, verify_image
 from poco_workers import rows
 
@@ -35,8 +35,10 @@ def window_edges(log, pid):
     return tid, start, end
 
 
-def analyze(log, pid, image):
+def analyze(log, pid, image, *, pool_mib=None):
     tid, start, end = window_edges(log, pid)
+    if pool_mib is not None and pool_size(log,pid) != pool_mib:
+        raise ValueError("Wrong DXVK memory pool")
     # ResourcesOff is expected one frame after the measured range. Verify
     # that teardown came after the last interval, not during a window.
     native = list(rows(log, pid, "OriNative"))
@@ -95,7 +97,7 @@ def analyze(log, pid, image):
                              render_mean_us=mean(r["render"] for r in data),
                              wall_mean_us=mean(r["wall"] for r in data),
                              frame_groups=logic_profile(data, pcs, lost, names))
-    return dict(pid=pid, tid=tid, start=start, end=end, colors=color, live=live,
+    return dict(pid=pid, tid=tid, start=start, end=end, colors=color, live=live, pool_mib=pool_mib,
                 timer_drops=lost, windows=windows, by_unit=summary)
 
 
@@ -103,9 +105,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("log", type=Path)
     p.add_argument("pid", type=int)
+    p.add_argument("--compact-pool", action="store_true")
     args = p.parse_args()
-    image, sha = verify_image(True, "0.20.55")
-    report = analyze(args.log.read_text(encoding="utf8"), args.pid, image)
+    image, sha = verify_image(True, "0.20.55", compact=args.compact_pool)
+    report = analyze(args.log.read_text(encoding="utf8"), args.pid, image,
+                     pool_mib=8 if args.compact_pool else 16)
     report["apk_sha256"] = sha
     args.log.with_suffix(".batch.json").write_text(json.dumps(report, indent=2), encoding="utf8")
     for unit, row in report["by_unit"].items():

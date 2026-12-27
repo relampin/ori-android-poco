@@ -24,6 +24,24 @@ Para repetir com o pacote instalado e o jogo fechado, execute `python tools/star
 
 **Primeira tentativa no aparelho.** A 0.20.55 registrou 1280 × 720, RCpc e a transferência intermediária. O carregamento chegou à cena 296. O teste foi interrompido com a bateria a 44,6 °C e o estado térmico Android em zero, antes da primeira janela da tarefa 0. O histórico anterior ao menu foi preservado. A interrupção foi feita pelo monitor do teste.
 
+**Segunda abertura, blocos de 16 MiB.** A partida chegou à cena 299. No último registro de progresso, quadro 5.829, havia 1.956.372 KiB reservados e 1.860.272 KiB em uso no DXVK. O primeiro quadro elegível para RCpc era o 7.015. A thread Unity ARM64 sofreu SIGSEGV com SEGV_ACCERR antes dessa marca. Nenhum dos três perfis chegou à janela de comparação.
+
+A textura RGBA8 de 2.048 × 4.096 com uso normal foi criada. A de transferência, de 32 MiB, não retornou. A pilha passa por `CreateMappedBuffer`, `DxvkBuffer::allocBuffer` e `tryAllocDeviceMemory`. A biblioteca `libdxandroid.so` do APK tem SHA-256 `310102c10bcfb9b0994afd949dc1f0628eed2827e5609185956bfd95ccc343f2`. No código ARM64, a alocação em `0x28b2ac` já tinha retornado sucesso e o PC de retorno ajustado `0x28b2e8` corresponde à chamada de `vkMapMemory`. A falha ocorreu dentro da Mali, antes de vincular o buffer. Os dois primeiros deslocamentos do driver, `0xa177bc` e `0x1be24c4`, já apareceram em falhas em outras chamadas. A origem interna ainda é desconhecida. A 0.20.54 já tinha alcançado 2.038.804 KiB de pico reservado em uma partida com a mesma resolução, o que impede concluir que exista um limite fixo a partir desta amostra.
+
+**Experimento isolado com blocos de 8 MiB.** A hipótese é reduzir a reserva ociosa durante a transição. Apenas o arquivo objeto da política de memória mudou na lista de 146 unidades do DXVK. Na biblioteca experimental, o tamanho menor só se aplica ao teste de transferência intermediária em 720p com o modo de 16 MiB ativo. O ícone conserva os 16 MiB. O alocador continua pedindo os 32 MiB inteiros para a textura. O APK assinado de referência permanece disponível separadamente.
+
+O [teste da política](tools/test_mobile_pool.py) verificou 32 combinações de opções e cinco tamanhos em ARM64 emulado nas duas bibliotecas. A suíte das ferramentas passou em 120 testes. O instalador verificou assinatura, alinhamento e conteúdo das entradas do APK. Somente `libdxandroid.so` mudou. O Poco confirmou o SHA-256 do APK experimental `41377ef24b3e319405bf0d8b7dea51a02f7bcdc356eae29130f2bd690f385395`.
+
+Para repetir localmente a partir do APK de referência verificado, com o pacote fechado e os arquivos já preparados, use a sequência abaixo. Abra o save ao iniciar a captura e deixe os controles parados. O relatório exige uma única linha de tamanho de bloco compatível com o ensaio. O registro de grandes alocações fica restrito ao diagnóstico.
+
+```powershell
+python tools/test_mobile_pool.py --compact-pool
+python tools/dx_android.py --trial --probe-present --lanes --stage-updates --compact-pool
+python tools/poco_update_trial.py --compact-pool --install
+python tools/start_update_trial.py --compact-pool --mode logic-compare --capture
+python tools/poco_batch.py HISTORICO.log PID --compact-pool
+```
+
 #### Busca da rotina 323 em ARM64
 
 A função `F_160896510` aparecia em 363 das 4.224 amostras da tarefa 0 na 0.20.43. A [variante nova](tools/mobile_scan.py) conserva os 32 primeiros elementos, testa se algum dos elementos do bloco seguinte é igual ao valor buscado e dispensa a combinação de índices quando o bloco inteiro falha. O último bloco e os blocos com acertos usam a lógica original. A variante `ordered_peel` conserva a ordem das oito leituras de 16 bytes por bloco. Ela só é compilada em diretório de teste separado.

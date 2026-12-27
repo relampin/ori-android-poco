@@ -34,6 +34,16 @@ def fixture():
 
 
 class Crossover(unittest.TestCase):
+    @patch("poco_batch.resolve", return_value={0xabc:"example+0x4"})
+    def test_memory_pool(self, unused):
+        log = fixture()
+        for size in (8,16):
+            marker = native(f"Pool chunkMiB={size}","OriTextures")
+            self.assertEqual(analyze(marker+log,99,None,pool_mib=size)["pool_mib"],size)
+            for wrong in ("", marker+marker, native(f"Pool chunkMiB={24-size}","OriTextures")):
+                with self.assertRaisesRegex(ValueError,"memory pool"):
+                    analyze(wrong+log,99,None,pool_mib=size)
+
     @patch("start_update_trial.time.sleep")
     def test_capture_across_rotation(self, unused):
         lines = [native(f"Live {i} 0 0 299 456 4 576") for i in range(12)]

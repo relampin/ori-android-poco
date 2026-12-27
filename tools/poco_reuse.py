@@ -28,7 +28,7 @@ LOGIC_RELEASES={
 }
 
 
-def start(mode,*,connected=None,stream_hints=False):
+def start(mode,*,connected=None,stream_hints=False,log_big=False):
     phone,info=connected if connected is not None else device()
     if info["model"]!="2311DRK48I":
         raise SystemExit("Modelo diferente do POCO testado.")
@@ -42,6 +42,10 @@ def start(mode,*,connected=None,stream_hints=False):
     if phone("shell",f"pidof {PACKAGE} || true"):
         raise SystemExit("O jogo já está rodando. A execução atual foi preservada.")
     args=["--ez","autocheck","true","--ez","inspectpasses","false","--ez","inspectactor","false"]
+    if log_big:
+        if mode != "logic-compare":
+            raise ValueError("Large allocation logs are diagnostic only")
+        args+=["--ez","logbig","true"]
     if stream_hints:
         if VERSIONS[version]<50 or mode not in ("logicrender","logicrenderplay","logicrendercost",
                                               "logicnative","logicnativeplay","logicnativecost"):

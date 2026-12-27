@@ -5,6 +5,9 @@ import subprocess,re,struct,sys,hashlib
 from pathlib import Path
 repo=LOCAL/"dxvk-native"
 build=OUT/"dx-android"
+compact="--compact-pool" in sys.argv
+if compact and "--stage-updates" not in sys.argv:
+    raise SystemExit("Compact pool requires the staged DXVK trial")
 build.mkdir(exist_ok=True,parents=True)
 pin="c8dc91fabd00cac11d697ccf07426e798393cd40"
 if subprocess.check_output(["git","-C",repo,"rev-parse","HEAD"],text=True).strip()!=pin:
@@ -121,8 +124,8 @@ if "--trial" in sys.argv:
     mobile_stream0.instrument(src,gen,files,flags)
     import mobile_pool
     original=src/"dxvk/dxvk_memory.cpp"
-    trial=gen/"dxvk_mobile_pool.cpp"
-    data=mobile_pool.generate(original.read_text(encoding="utf8"))
+    trial=gen/("dxvk_mobile_pool8.cpp" if compact else "dxvk_mobile_pool.cpp")
+    data=mobile_pool.generate(original.read_text(encoding="utf8"),compact=compact)
     for header in [ROOT/"android/dx/pool_watch.h",original.with_suffix(".h")]:
         data+="\n// "+hashlib.sha256(header.read_bytes()).hexdigest()+"\n"
     if not trial.exists() or trial.read_text(encoding="utf8")!=data:
@@ -183,6 +186,7 @@ target=build/"trial" if "--trial" in sys.argv else build
 if "--probe-present" in sys.argv:target=build/"probe-present"
 if "--lanes" in sys.argv:target=build/"render-lanes"
 if "--stage-updates" in sys.argv:target=build/"stage-updates"
+if compact:target=build/"compact-pool"
 target.mkdir(exist_ok=True)
 link=[BIN/"clang++.exe","--target=aarch64-linux-android28","-static-libstdc++","-Wl,-z,max-page-size=16384","-Wl,--no-undefined","-Wl,--gc-sections","-Wl,--strip-all"]
 rsp=(target if "--probe-present" in sys.argv else build)/"objects.rsp"

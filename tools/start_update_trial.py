@@ -39,6 +39,8 @@ def capture_start(phone, pid, mode, dest):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--check-only", action="store_true")
+    p.add_argument("--compact-pool",action="store_true",
+                   help="Verificar a biblioteca experimental de blocos de 8 MiB da 0.20.55.")
     p.add_argument("--capture",action="store_true",help="Salvar o histórico desde a abertura até o início do percurso ou o fim da comparação.")
     p.add_argument("--mode", choices=("resources-base","resources-base-timing","logic-compare",*LOGIC_BATCHES),
                    default="resources-base")
@@ -50,7 +52,12 @@ def main():
         raise SystemExit("Versão incompatível com o teste solicitado.")
     folder = Path(__file__).resolve().parents[1]/"build"
     record = folder/"managed"/f"apk-{version}-install.json"
-    if version=="0.20.53":
+    if args.compact_pool:
+        if version!="0.20.55":
+            raise SystemExit("A comparação com blocos menores requer a 0.20.55.")
+        folder = folder/"dx-android/compact-pool"
+        record = folder/"install.json"
+    elif version=="0.20.53":
         folder = folder/"dx-android/stage-updates"
         record = folder/"install.json"
     receipt = json.loads(record.read_text(encoding="utf8"))
@@ -59,6 +66,7 @@ def main():
         for chunk in iter(lambda: f.read(1024*1024), b""):
             h.update(chunk)
     if (receipt["package"] != PACKAGE or receipt["version"] != version
+            or (args.compact_pool and receipt.get("pool_trial_mib") != 8)
             or not receipt["installed_verified"] or receipt["apk_sha256"] != h.hexdigest()):
         raise SystemExit("Pacote experimental local diferente do recibo de instalação.")
     path = phone("shell", "pm", "path", PACKAGE).removeprefix("package:")
@@ -66,7 +74,8 @@ def main():
         raise SystemExit("O pacote instalado no Poco mudou. Jogo mantido como está.")
     print(version, args.mode, h.hexdigest())
     if not args.check_only:
-        pid = start(args.mode, connected=(phone, info))
+        pid = start(args.mode, connected=(phone, info),
+                    log_big=args.compact_pool and args.mode=="logic-compare")
         if args.capture:
             dest=folder/"managed/device-runs"/f"startup-{version}-{pid}-{time.time_ns()}.log"
             dest.parent.mkdir(parents=True,exist_ok=True)

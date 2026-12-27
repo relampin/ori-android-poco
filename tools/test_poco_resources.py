@@ -9,6 +9,14 @@ def record(message, tid=100):
 
 
 class ActivationTests(unittest.TestCase):
+    def test_reject_allocation_probe_for_fps(self):
+        extra = record("VkAlloc sizeKiB=32768").replace("OriNative","OriTextures")
+        line = record("ResourcesOn frame=7200 mode=0 reader=0 lanes=0 timing=0")
+        with self.assertRaisesRegex(ValueError,"allocation probe"):
+            validate(extra+line,99,100,7200,"resources-base")
+        self.assertTrue(validate(extra+line.replace("timing=0","timing=1"),99,100,7200,
+                                 "resources-base-timing")["timing"])
+
     def test_staged_updates(self):
         line = record("ResourcesOn frame=7200 mode=0 reader=0 lanes=0 timing=0")
         probe = record("StagedUpdates enabled=1 limit=4096", 201)
