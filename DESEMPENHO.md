@@ -1,6 +1,47 @@
-# Desempenho no POCO X6 Pro · 19/12/2026
+# Desempenho no POCO X6 Pro · 27/12/2026
 
 ## Prioridade atual em 720p
+
+### 0.20.54 e 0.20.55 · Custo da lógica no Pântano Tinteiro
+
+O [APK 117](https://github.com/relampin/ori-android-poco/commit/287af7f) introduziu duas opções para a tarefa 0 mantendo a transferência por buffer intermediário da 0.20.53. As 538 variantes já estavam disponíveis em testes isolados. O perfil usado nos percursos da 0.20.53 só ativava a 426 e a 610. A pergunta é quanto se ganha ao ligar o lote no mesmo cenário, sem mudar a preparação gráfica. O ícone mantém a configuração anterior.
+
+| Perfil | Lógica da tarefa 0 | Preparação da tarefa 11 |
+|---|---|---|
+| 2471 · controle | 426 e chamador | 610 |
+| 2540 · lote | Controle com 439 variantes do Unity e 99 do GameAssembly | 610 |
+| 2541 · lote e 330 | Perfil 2540 com a 330 em RCpc | 610 |
+
+**Primeira aproximação da 0.20.54, evidência parcial.** O controle em 720p completou os 16 comandos na cena 299. O SurfaceFlinger registrou 932 intervalos em 64,635 s, 14,42 FPS e 2,06 FPS de 1% low. A média foi 69,35 ms, a mediana 66,39 ms e o p99 243,86 ms. A amostra foi insuficiente para o 0,1% low. A bateria ficou entre 44,1 e 44,4 °C, estado térmico 0. Frequência mediana das políticas 0, 4 e 7 de 480, 1.900 e 1.900 MHz. RSS mediano de 2.306 MiB. O histórico do Android perdeu a abertura antes do percurso. A resolução, o perfil e a ativação da transferência foram observados em leituras separadas. Essa rodada serve para investigar pausas e fica fora de comparações de ganho.
+
+Os contadores de leituras de cena e blocos BC7 permaneceram estáveis ao longo das 15 pausas acima de 200 ms. No maior intervalo, o tempo entre quadros prontos foi 2.068,01 ms e entre exibições foi 2.058,70 ms. O quadro esperou 10,25 ms da prontidão à exibição. Falta atribuir a demora anterior a tarefas e chamadas. Esses valores não medem o tempo de GPU.
+
+**Protocolo alternado da [0.20.55](https://github.com/relampin/ori-android-poco/commit/60f8c99).** O perfil 2550 usa uma janela inicial de 120 quadros e seis janelas de 120 quadros na ordem 2471, 2540, 2541, 2541, 2540 e 2471. A comparação é feita no mesmo processo, com o personagem parado. A cada janela o executor exige que os dois módulos tenham usado os caminhos previstos. A transição de cena, a perda da cor recente, uma descontinuidade, uma troca de apresentador ou a perda de RCpc cancelam o teste. A coleta de CPU inclui intervalos com menos de oito amostras e sinaliza perdas. O relatório separa os quadros de menos de 100 ms, os de 100 a 200 ms e os acima de 200 ms.
+
+Para repetir com o pacote instalado e o jogo fechado, execute `python tools/start_update_trial.py --mode logic-compare --capture`, abra o mesmo save e mantenha os controles em repouso. O lançador verifica o SHA-256 e guarda registros do processo desde a abertura. Cada leitura precisa coincidir com o fim da anterior em pelo menos quatro linhas. Use `python tools/poco_batch.py HISTÓRICO.log PID` para a análise de CPU. Para medir FPS, reabra em sessões separadas com `--mode resources-base`, `--mode resources-wide` ou `--mode resources-wide330`, sempre com `--capture`. Use `python tools/poco_resources.py PREFIXO PID MODO --route hill --history HISTÓRICO.log`. O diagnóstico com cronômetros fica fora das medições de FPS.
+
+**Verificações locais.** Passaram 214 sequências de ativação em ARM64 emulado e 118 testes das ferramentas de coleta e análise. A biblioteca vinculada passou por 4.752 caminhos de seleção e 594 destinos distintos, incluindo as variantes gráficas. A comparação sintética da 0.20.54 alcançou retornos completos em 213 das 538 funções da lógica. Esses testes não cobrem todos os estados de uma partida.
+
+**Primeira tentativa no aparelho.** A 0.20.55 registrou 1280 × 720, RCpc e a transferência intermediária. O carregamento chegou à cena 296. O teste foi interrompido com a bateria a 44,6 °C e o estado térmico Android em zero, antes da primeira janela da tarefa 0. O histórico anterior ao menu foi preservado. A interrupção foi feita pelo monitor do teste.
+
+#### Busca da rotina 323 em ARM64
+
+A função `F_160896510` aparecia em 363 das 4.224 amostras da tarefa 0 na 0.20.43. A [variante nova](tools/mobile_scan.py) conserva os 32 primeiros elementos, testa se algum dos elementos do bloco seguinte é igual ao valor buscado e dispensa a combinação de índices quando o bloco inteiro falha. O último bloco e os blocos com acertos usam a lógica original. A variante `ordered_peel` conserva a ordem das oito leituras de 16 bytes por bloco. Ela só é compilada em diretório de teste separado.
+
+O [teste no PC](tools/test_mobile_scan.py) passou a conferir os três vetores constantes no UnityPlayer local. O teste antigo usava o número 32 para indicar ausência, escondendo um acerto na posição 32. O valor conferido foi `0xffffffff`. A versão que mantém o primeiro bloco passou por 4.800 comparações de memória, despacho e registradores, 1.154 casos com acertos múltiplos e 80 comparações da sequência de endereços e tamanhos lidos. Para repetir, execute `python tools/test_mobile_scan.py --wide --skip-misses --ordered --peel`.
+
+**Medições isoladas no Poco.** O [programa de teste](tools/test_scan323.c) usa vetores sintéticos privados e chama diretamente cada corpo da função. O [coletor](tools/poco_scan323.py) confere a ordem de 1.728 medições por execução. Foram 12 blocos de tempo de CPU por combinação, com seis implementações em ordem alternada. As medianas abaixo estão em nanossegundos por chamada, incluindo a preparação dos argumentos. A bateria marcou 43,1 °C nas duas execuções.
+
+| Busca em 1.024 itens | Original 1 | Variante 1 | Original 2 | Variante 2 |
+|---|---:|---:|---:|---:|
+| Alinhada, sem acerto | 699,83 | 453,44 | 703,88 | 455,03 |
+| Alinhada, primeiro item | 44,41 | 44,19 | 44,14 | 44,91 |
+| Deslocada 4 bytes, sem acerto | 2.358,59 | 2.229,90 | 2.294,10 | 2.169,17 |
+| Deslocada 4 bytes, primeiro item | 91,49 | 91,42 | 91,90 | 91,22 |
+
+A primeira estratégia verificava inclusive o bloco inicial e elevou o custo do acerto imediato para cerca de 48 ns. Manter a primeira iteração recuperou quase todo esse custo. A versão que agrupa leituras foi mais rápida em alguns casos, mas pressupõe um vetor privado. A confirmação de que um endereço é legível não prova essa exclusividade. Os resultados deixam em aberto a distribuição de tamanhos e acertos no jogo, o custo do seletor e a economia por quadro. Nenhuma dessas mudanças entrou na 0.20.55. Para repetir com o jogo fechado, use `python tools/poco_scan323.py --device`.
+
+### Resultados anteriores
 
 **0.20.53 · A variante do DXVK completou dois percursos em 720p no POCO X6 Pro, com média de 17,25 FPS e 40 pausas acima de 200 ms.** A queda durante a subida se repetiu nas versões 0.20.52 e 0.20.53 com o DXVK original. A transferência por buffer intermediário continua experimental. A meta de 30 FPS permanece aberta.
 

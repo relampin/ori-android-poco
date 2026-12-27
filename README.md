@@ -1,5 +1,7 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
+**0.20.55 · Comparação de CPU da lógica em 720p.** O novo ensaio compara o perfil atual, as 538 variantes do Unity e do GameAssembly e a adição da rotina 330, no mesmo processo. A primeira tentativa parou durante o carregamento por temperatura. Em teste isolado no Poco, uma busca em 1.024 itens alinhados sem acerto economizou cerca de 35% do tempo de CPU da função. Essa busca continua fora do APK. O [relatório de desempenho](DESEMPENHO.md) traz as condições e as limitações de cada ensaio.
+
 **0.20.53 · A variante do DXVK completou dois percursos em 720p no POCO X6 Pro, com média de 17,25 FPS e 40 pausas acima de 200 ms.** A queda durante a subida se repetiu nas versões 0.20.52 e 0.20.53 com o DXVK original. A transferência por buffer intermediário continua experimental. A meta de 30 FPS permanece aberta. O [relatório de desempenho](DESEMPENHO.md) separa a medição de FPS da investigação dos custos de CPU e texturas.
 
 **A 0.20.51 testou um trecho nativo em C++ da rotina 426.** No Poco em 720p, os controles em repouso marcaram 21,959 FPS e a variante marcou 21,957 FPS. Em outra coleta, durante uma partida livre com carregamento de texturas, a média foi de 14,94 FPS e a maior pausa chegou a 1,62 s. A variante continua opcional. A [análise dos intervalos de apresentação](DESEMPENHO.md) inclui uma falha de carregamento no Mali e explica os limites da comparação.
