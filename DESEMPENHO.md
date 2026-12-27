@@ -4,6 +4,20 @@
 
 ### 0.20.54 e 0.20.55 · Custo da lógica no Pântano Tinteiro
 
+#### Percurso de 16 comandos em 720p
+
+O [APK experimental](https://github.com/relampin/ori-android-poco/commit/04d1f78) manteve os blocos de 8 MiB e a transferência por buffer intermediário. O ensaio usa a cena 299 e o percurso `hill`. A medição é feita pelos tempos de apresentação do SurfaceFlinger, sem o cronômetro por tarefa, o amostrador de funções ou o registro de grandes alocações. As leituras de frequência e temperatura são amostras periódicas.
+
+| Perfil | Intervalos | Duração | FPS | 1% low | Média | Mediana | p95 | p99 | Pausas acima de 200 ms | Maior pausa |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2540 · 538 funções | 1.066 | 64,643 s | 16,49 | 2,51 | 60,64 ms | 49,88 ms | 97,44 ms | 202,12 ms | 11 | 1.959,13 ms |
+
+**Com as 538 funções.** O processo 27019 ativou o perfil no quadro 7.200. Entre 7.645 e 8.712 foram consumidos 16 comandos. Só 13 dos 1.066 intervalos duraram até 33,33 ms. As 11 pausas acima de 200 ms somaram 4,38 s e terminaram até o segundo 34. Na maior delas, o intervalo entre quadros prontos foi de 1.965,00 ms. Após ficar pronto, o último quadro esperou 5,81 ms pela exibição. As leituras de cena e a contagem de blocos BC7 permaneceram estáveis. A captura posterior ao percurso mostrou Ori na encosta e uma notificação do sistema. Não foi possível determinar se a notificação coincidiu com a coleta.
+
+A bateria estava a 39,5 °C na abertura e entre 43,4 e 43,7 °C no percurso. O estado térmico foi zero. As frequências medianas das políticas 0, 4 e 7 foram de 700, 2.300 e 2.300 MHz. O RSS mediano foi de 2.250 MiB. Em 61,955 s de amostragem do escalonador, o executor utilizou 56,897 s de CPU e esperou 192 ms na fila. A proporção de uso de 91,84% equivale a aproximadamente 55,69 ms de CPU por intervalo exibido, com limites de coleta distintos dos do SurfaceFlinger. Os dados não bastam para 0,1% low. O tempo e a frequência da GPU não foram medidos.
+
+#### Comparação de CPU com os controles em repouso
+
 **Resultado em repouso da [0.20.55 com blocos de 8 MiB](https://github.com/relampin/ori-android-poco/commit/04d1f78).** O Poco completou as seis janelas do diagnóstico em 1280 × 720. As 538 variantes economizaram **3,09 ms de CPU por quadro (8,04%)** na tarefa 0. Acrescentar a rotina 330 economizou mais 2,15 ms, totalizando 5,24 ms (13,64%) frente ao controle. O quadro completo ficou 4,47% e 9,64% mais curto, respectivamente, com os cronômetros ligados.
 
 | Perfil em 720p | Lógica média | Mediana da lógica | CPU da tarefa 11 | Quadro médio | p95 do quadro | Lógica acima de 33,33 ms |
