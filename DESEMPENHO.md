@@ -10,7 +10,14 @@ O [APK experimental](https://github.com/relampin/ori-android-poco/commit/04d1f78
 
 | Perfil | Intervalos | Duração | FPS | 1% low | Média | Mediana | p95 | p99 | Pausas acima de 200 ms | Maior pausa |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2471 · controle | 961 | 64,610 s | 14,87 | 2,09 | 67,23 ms | 58,11 ms | 116,19 ms | 239,02 ms | 15 | 2.150,07 ms |
 | 2540 · 538 funções | 1.066 | 64,643 s | 16,49 | 2,51 | 60,64 ms | 49,88 ms | 97,44 ms | 202,12 ms | 11 | 1.959,13 ms |
+
+**Ganho observado de 1,62 FPS (10,87%).** O tempo médio por quadro caiu 6,59 ms (9,80%). Os intervalos acima de 200 ms somaram 5,87 s no controle e 4,38 s com o lote. A meta de 30 FPS exige 33,33 ms por quadro. Na encosta, a média com o lote ainda excedeu esse orçamento em 27,31 ms. A combinação com a rotina 330 adicional foi medida somente em repouso.
+
+Houve um percurso válido por perfil, primeiro o 2540 e depois o 2471. Ambos começaram a 39,5 °C, usaram o mesmo APK de SHA-256 `41377ef24b3e319405bf0d8b7dea51a02f7bcdc356eae29130f2bd690f385395` e ativaram o perfil no quadro 7.200. As capturas mostram o mesmo ponto de partida e a chegada à mesma encosta. Os contadores de entradas passaram de 4 para 20. As duas sessões mantiveram a cena 299 sem novas leituras de cena ou novos blocos BC7. O percurso de controle foi acompanhado de uma verificação de arquivos no PC. Os tempos de apresentação foram coletados no telefone. A agenda de comandos depende do PC e a ordem dos testes pode ter influenciado o resultado. O par permite estimar a diferença nesta cena. Faltam repetições e outras cenas para avaliar a estabilidade.
+
+**Controle válido.** O processo 16107 completou o trecho entre os quadros 7.621 e 8.583. Em 11 dos 961 intervalos, a duração ficou dentro de 33,33 ms. A maior pausa teve 2.145,03 ms entre quadros prontos e 11,44 ms entre a prontidão e a exibição do último quadro. A bateria marcou de 43,2 a 43,8 °C, estado térmico 0. As frequências medianas das políticas 0, 4 e 7 foram 800, 2.300 e 2.300 MHz. O RSS mediano foi de 2.207 MiB. O executor usou 56,179 s de CPU em 61,935 s (90,71%) e esperou 468 ms na fila. A estimativa foi de 60,98 ms de CPU por intervalo exibido.
 
 **Com as 538 funções.** O processo 27019 ativou o perfil no quadro 7.200. Entre 7.645 e 8.712 foram consumidos 16 comandos. Só 13 dos 1.066 intervalos duraram até 33,33 ms. As 11 pausas acima de 200 ms somaram 4,38 s e terminaram até o segundo 34. Na maior delas, o intervalo entre quadros prontos foi de 1.965,00 ms. Após ficar pronto, o último quadro esperou 5,81 ms pela exibição. As leituras de cena e a contagem de blocos BC7 permaneceram estáveis. A captura posterior ao percurso mostrou Ori na encosta e uma notificação do sistema. Não foi possível determinar se a notificação coincidiu com a coleta.
 

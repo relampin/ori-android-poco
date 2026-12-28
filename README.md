@@ -1,6 +1,6 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**0.20.55 · Com as 538 funções, o Poco marcou 16,49 FPS em movimento em 720p.** O percurso de 16 comandos com blocos de 8 MiB teve 11 pausas acima de 200 ms. Em um teste separado com Ori parado, as 538 funções reduziram o tempo de CPU da lógica de 38,44 para 35,35 ms por quadro (8,04%). Acrescentar a rotina 330 levou a 33,20 ms. O quadro completo ainda levou 49,51 ms em média no diagnóstico mais rápido. O [relatório de desempenho](DESEMPENHO.md) explica o que cada teste mede e documenta a falha anterior no Mali.
+**0.20.55 · O Poco passou de 14,87 para 16,49 FPS em movimento em 720p com as 538 funções.** Foi um ganho de 10,9% em um par de percursos com blocos de 8 MiB. As pausas acima de 200 ms caíram de 15 para 11, com a maior ainda em 1,96 s. Em um teste separado com Ori parado, o lote reduziu o tempo de CPU da lógica de 38,44 para 35,35 ms por quadro (8,04%). Acrescentar a rotina 330 levou a 33,20 ms. A meta de 30 FPS ainda está aberta. O [relatório de desempenho](DESEMPENHO.md) explica as condições e os limites de cada teste.
 
 **0.20.53 · A variante do DXVK completou dois percursos em 720p no POCO X6 Pro, com média de 17,25 FPS e 40 pausas acima de 200 ms.** A queda durante a subida se repetiu nas versões 0.20.52 e 0.20.53 com o DXVK original. A transferência por buffer intermediário continua experimental. A meta de 30 FPS permanece aberta. O [relatório de desempenho](DESEMPENHO.md) separa a medição de FPS da investigação dos custos de CPU e texturas.
 
