@@ -231,6 +231,8 @@ dumpsys window | grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
         return phone("shell",f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I | "
                    "grep -E 'PlayStart |PlayActive |LogicCancel |Live |Surface 0 nonblack=0 '")
     if standalone:keys=play_keys(history(),pid,tid,unit,first,resumed=resumed)
+    if resources and keys != resources.get("expected_keys",keys):
+        raise ValueError("Input count changed while preparing the route")
     def check(n):
         log=history()
         event=state(log,pid,tid,unit,first,keys,n,resumed=resumed)

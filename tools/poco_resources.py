@@ -109,7 +109,22 @@ def join_logs(chunks):
     return "\n".join(merged) + "\n"
 
 
-def measure(prefix, pid, trial, route, launch=None, snapshots=()):
+def check_spawn_inputs(log, pid, expected):
+    """Reject movement before PlayStart even if the character later stops."""
+    if type(expected) is not int or expected < 0:
+        raise ValueError("Invalid initial input count")
+    seen = False
+    for _, msg in rows(log, pid, "OriNative"):
+        m = re.fullmatch(r"Live \d+ \d+ \d+ 299 \d+ (\d+) -?\d+", msg)
+        if m:
+            seen = True
+            if int(m[1]) != expected:
+                raise ValueError("Unexpected input before the route")
+    if not seen:
+        raise ValueError("Missing scene 299 input history")
+
+
+def measure(prefix, pid, trial, route, launch=None, snapshots=(), *, expected_keys=None):
     if pid <= 0 or route not in ("cycle", "hill", "climb"):
         raise ValueError("Invalid route or PID")
     phone, info = device()
@@ -129,6 +144,8 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=()):
         log = join_logs([Path(file).read_text(encoding="utf8") for file in snapshots] + [log])
     start = Path(launch).read_text(encoding="utf8") if launch else log
     unit = LOGIC_BATCHES[trial][1] if trial in LOGIC_BATCHES else 2471
+    if expected_keys is not None:
+        check_spawn_inputs(start, pid, expected_keys)
     tid, first = steady_start(start, pid, unit)
     details = validate(start, pid, tid, first, trial)
     if release in ("versionName=0.20.54","versionName=0.20.55") and details["mode"]=="base" and not details["staged_updates"]:
@@ -141,6 +158,8 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=()):
     if details["version"] == "0.20.55" and details["staged_updates"]:
         details["pool_mib"] = pool_size(start,pid)
     details["route"] = route
+    if expected_keys is not None:
+        details["expected_keys"] = expected_keys
     print(details, flush=True)
     # A burst of diagnostic packets can rotate logcat before the end of the
     # route. Keep only exactly overlapping snapshots. Leave clean runs alone.
@@ -175,5 +194,7 @@ if __name__ == "__main__":
     p.add_argument("--route", choices=("cycle", "hill", "climb"), default="cycle")
     p.add_argument("--launch-log", type=Path)
     p.add_argument("--history", type=Path, nargs="+", default=[])
+    p.add_argument("--expected-keys", type=int, help="Número de entradas do menu na execução de referência.")
     args = p.parse_args()
-    measure(args.prefix, args.pid, args.trial, args.route, args.launch_log, args.history)
+    measure(args.prefix, args.pid, args.trial, args.route, args.launch_log, args.history,
+            expected_keys=args.expected_keys)

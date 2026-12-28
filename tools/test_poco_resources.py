@@ -1,6 +1,6 @@
 """Resource comparisons must reject ambiguous or instrumented runs."""
 import unittest
-from poco_resources import validate, diagnostic, join_logs
+from poco_resources import validate, diagnostic, join_logs, check_spawn_inputs
 from poco_stream_report import activation
 
 
@@ -9,6 +9,16 @@ def record(message, tid=100):
 
 
 class ActivationTests(unittest.TestCase):
+    def test_reject_movement_during_warmup(self):
+        initial = record("Live 6886 47899 2573538 299 6626725 4 576")
+        changed = record("Live 6934 47899 2588713 299 6626725 5 576")
+        stopped = record("Live 7034 47899 2557490 299 6626725 13 576")
+        title = record("Live 5029 47874 2625605 8 5255927 0 576")
+        check_spawn_inputs(title+initial,99,4)
+        for log in (title,initial+changed,initial+changed+stopped*3,stopped*3):
+            with self.assertRaises(ValueError):
+                check_spawn_inputs(log,99,4)
+
     def test_reject_allocation_probe_for_fps(self):
         extra = record("VkAlloc sizeKiB=32768").replace("OriNative","OriTextures")
         line = record("ResourcesOn frame=7200 mode=0 reader=0 lanes=0 timing=0")

@@ -16,6 +16,8 @@ O [APK experimental](https://github.com/relampin/ori-android-poco/commit/04d1f78
 
 A bateria estava a 39,5 °C na abertura e entre 43,4 e 43,7 °C no percurso. O estado térmico foi zero. As frequências medianas das políticas 0, 4 e 7 foram de 700, 2.300 e 2.300 MHz. O RSS mediano foi de 2.250 MiB. Em 61,955 s de amostragem do escalonador, o executor utilizou 56,897 s de CPU e esperou 192 ms na fila. A proporção de uso de 91,84% equivale a aproximadamente 55,69 ms de CPU por intervalo exibido, com limites de coleta distintos dos do SurfaceFlinger. Os dados não bastam para 0,1% low. O tempo e a frequência da GPU não foram medidos.
 
+**Controle excluído antes do percurso.** O processo 12833 entrou na mesma cena, mas o contador subiu de quatro para treze antes de ativar o perfil 2471. Uma captura confirmou que a posição inicial de Ori havia mudado. A automação não iniciou os 16 comandos. A opção `--expected-keys 4` de `tools/poco_resources.py` confere o histórico de entradas da cena desde a abertura da partida e volta a conferir o contador antes do primeiro comando. O valor quatro corresponde ao menu utilizado neste par de testes. O verificador aceitou o histórico do processo 27019 e rejeitou o do 12833.
+
 #### Comparação de CPU com os controles em repouso
 
 **Resultado em repouso da [0.20.55 com blocos de 8 MiB](https://github.com/relampin/ori-android-poco/commit/04d1f78).** O Poco completou as seis janelas do diagnóstico em 1280 × 720. As 538 variantes economizaram **3,09 ms de CPU por quadro (8,04%)** na tarefa 0. Acrescentar a rotina 330 economizou mais 2,15 ms, totalizando 5,24 ms (13,64%) frente ao controle. O quadro completo ficou 4,47% e 9,64% mais curto, respectivamente, com os cronômetros ligados.
