@@ -1,12 +1,25 @@
 # 0.20.56 · Saves e diagnóstico de desempenho
 
-**Meta de engenharia de 60 FPS em 1080p quando possível.** A [0.20.55](estado-0.20.55.md) mediu 60,64 ms por quadro no percurso com 538 funções em 720p. Chegar a 16,67 ms nesse percurso exigiria reduzir o tempo médio em cerca de 72,5%, antes de aumentar a resolução. A 0.20.56 ainda não foi medida no aparelho.
+**Meta de engenharia de 60 FPS em 1080p quando possível.** A [0.20.55](estado-0.20.55.md) mediu 60,64 ms por quadro no percurso com 538 funções em 720p. Chegar a 16,67 ms nesse percurso exigiria reduzir o tempo médio em cerca de 72,5%, antes de aumentar a resolução.
 
 ## Perfil do jogador
 
 Em caso de falha antes da substituição do arquivo em disco, a criação de pasta, a exclusão, a alteração de atributos e a movimentação restauram os metadados e o indicador de alterações. A cópia reaproveita o mecanismo de recuperação de arquivos editados para preservar também o conteúdo do destino. O formato e as duas gerações do perfil continuam os mesmos.
 
 O [teste ARM64 no PC](../tools/test_profile.py) simula falhas de escrita e de sincronização em sete operações. Nos 14 casos o perfil anterior sobreviveu à gravação de um arquivo independente e à reabertura. A sincronização do diretório após uma renomeação bem-sucedida é um caso distinto, fora desta verificação.
+
+Em 30/12/2026 o [teste no POCO](../tools/poco_save_check.py) passou nas mesmas 14 combinações em armazenamento temporário. Cada caso executou o código de arquivos do port e o armazenamento de perfis do Android com dados sintéticos. Um processo separado releu o conteúdo e os atributos após a falha e uma gravação independente. O teste deixa intacto o diretório privado do aplicativo. Para repetir com o jogo fechado, execute `& $python -B tools/poco_save_check.py --device` depois de configurar o ambiente abaixo.
+
+### Partida existente no POCO em 30/12/2026
+
+| Etapa | Observação |
+| --- | --- |
+| Atualização sem desinstalar | A 0.20.56 abriu a geração 4.894, igual ao último registro da 0.20.55. |
+| Menu e partida | O slot 1 indicou Pântano Tinteiro, 0%, dificuldade Normal e 00:41:38. A cena 299 apresentou uma amostra com imagem no quadro 5.900. |
+| Gravação | O perfil registrou 39 gravações consecutivas bem-sucedidas, até a geração 4.933. Elas incluem as gravações da inicialização. |
+| Novo processo após a atualização do APK de treino | O perfil abriu na geração 4.933, sem recorrer à geração anterior. |
+
+O [verificador](../tools/poco_save_report.py) compara dois históricos completos do logcat em formato `threadtime`, incluindo as etiquetas `OriNative` e `OriProfile`. Ele rejeita gerações ausentes, falha de escrita ou reabertura em outro ponto. As gravações do perfil incluem configurações do jogo. Para comprovar avanço na campanha, ainda é preciso alcançar um novo ponto de salvamento e retornar a ele depois de reiniciar.
 
 ## Compilação e verificação no Windows
 
@@ -23,6 +36,7 @@ $python = '.local/venv/Scripts/python.exe'
 & $python -B tools/test_managed.py --check --variant apa
 & $python -B tools/apk.py --managed --mobile --profiled --pgo-train
 & $python -B tools/test_managed.py --check --variant pgo-train
+& $python -B tools/test_mobile_wide.py --variant pgo-train
 ```
 
 O parâmetro histórico `--profiled` seleciona os objetos pré-compilados do GameAssembly. O treinamento do LLVM exige a opção adicional `--pgo-train`. A biblioteca DXVK tem o mesmo hash da variante de 8 MiB da 0.20.55. A transferência intermediária e os blocos compactos só são selecionados no ensaio compatível.
@@ -35,17 +49,20 @@ Os marcadores `Ori/switch/*` indicam o início de uma fatia de lógica, renderiz
 
 ## LLVM PGO
 
-Com a variante `pgo-train` instalada e o jogo fechado, iniciar `tools/poco_reuse.py resources-wide`. Após a ativação do lote, movimentar o personagem na cena 299. O treinamento grava uma vez, no quadro elegível 1.200. Conferir `PGO write=0` no log OriNative do processo correto antes de recuperar o arquivo. Os comandos abaixo usam o PID da sessão e o serial USB selecionado.
+Com a variante `pgo-train` instalada e o jogo fechado, iniciar `tools/poco_reuse.py resources-wide`. Após a ativação do lote, movimentar o personagem na cena 299. O treinamento grava uma vez, no quadro elegível 1.200. Conferir `PGO write=0` no log OriNative do processo correto antes de recuperar o arquivo. Os comandos abaixo usam o PID da sessão informado por `poco_reuse.py`.
+
+O primeiro ensaio de 720p iniciou com a bateria a 41,2 °C. A coleta foi interrompida quando o sensor passou de 44,4 para 44,6 °C, antes da ativação do lote. Na segunda compilação, o treino explícito usa brilho de 6% somente na janela do jogo. O hash da biblioteca nativa permaneceu igual. O nome do CSV agora segue a versão numérica do manifesto. No primeiro ensaio o nome ainda indicava 0.20.55, então a identificação foi conferida pelo pacote instalado e pelo PID.
 
 ```powershell
-$raw = "ori-056-$gamePid.profraw"
-& .local/platform-tools/adb.exe -s $serial pull "/sdcard/Android/data/com.poiopro.orinative/files/$raw" "build/managed/$raw"
-& $python -B tools/ori_pgo.py "build/managed/$raw"
+& $python -B tools/ori_pgo.py --poco $gamePid
 & $python -B tools/apk.py --managed --mobile --profiled --pgo-use
 & $python -B tools/test_managed.py --check --variant pgo-use
+& $python -B tools/test_mobile_wide.py --variant pgo-use
 ```
 
 O [conversor](../tools/ori_pgo.py) usa o llvm-profdata do mesmo NDK. A compilação com `--pgo-use` aplica o perfil às variantes de funções recompiladas por `mobile_wide.py`. Verificar a seleção das 594 funções, a equivalência dos resultados e as instruções geradas antes de promover o experimento. O treino em 720p não valida o caminho de 1080p.
+
+Use `--poco` com um único Poco autorizado conectado, logo após a gravação, enquanto o processo aparece no logcat. O coletor verifica versão, PID, thread do lote, resultado da gravação e hash do arquivo transferido. O arquivo local `build/managed/ori-056.profile.json` registra os hashes dos perfis e a cobertura por módulo. Uma função com bloco executado conta uma vez, qualquer que seja o custo. A ferramenta de percurso aceita a variante de uso do perfil apenas nos modos `resources-wide` e `resources-wide330`. Ela rejeita as variantes de treino e APA para medições limpas.
 
 ## Critérios no Poco
 

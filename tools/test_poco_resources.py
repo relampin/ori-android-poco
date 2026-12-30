@@ -1,6 +1,6 @@
 """Resource comparisons must reject ambiguous or instrumented runs."""
 import unittest
-from poco_resources import validate, diagnostic, join_logs, check_spawn_inputs
+from poco_resources import validate, diagnostic, join_logs, check_spawn_inputs, clean_release
 from poco_stream_report import activation
 
 
@@ -9,6 +9,16 @@ def record(message, tid=100):
 
 
 class ActivationTests(unittest.TestCase):
+    def test_clean_pgo_release(self):
+        for mode in ("resources-wide", "resources-wide330"):
+            self.assertTrue(clean_release("versionName=0.20.56-pgo-use", mode))
+            for variant in ("pgo-train", "apa", "unknown"):
+                self.assertFalse(clean_release("versionName=0.20.56-"+variant, mode))
+        for mode in ("resources-wide-timing", "resources-base", "resources-both"):
+            self.assertFalse(clean_release("versionName=0.20.56-pgo-use", mode))
+        self.assertFalse(clean_release("versionName=0.20.53", "resources-wide"))
+        self.assertTrue(clean_release("versionName=0.20.56", "resources-wide"))
+
     def test_reject_movement_during_warmup(self):
         initial = record("Live 6886 47899 2573538 299 6626725 4 576")
         changed = record("Live 6934 47899 2588713 299 6626725 5 576")

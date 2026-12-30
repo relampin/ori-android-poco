@@ -14,6 +14,7 @@ import java.security.MessageDigest;
 import java.util.*;
 
 public final class MainActivity extends Activity {
+    private String release;
     static {
         // Align the application with the read-only CLI profile before DXVK is loaded.
         try {
@@ -148,7 +149,7 @@ public final class MainActivity extends Activity {
         File dir=getExternalFilesDir(null);
         if(dir==null)return;
         long start=SystemClock.elapsedRealtime();
-        String name="ori-progress-0.20.55-"+System.currentTimeMillis()+"-"+android.os.Process.myPid()+".csv";
+        String name="ori-progress-"+release.split("-",2)[0]+"-"+System.currentTimeMillis()+"-"+android.os.Process.myPid()+".csv";
         File file=new File(dir,name);
         try{
             if(!file.createNewFile())return;
@@ -242,6 +243,19 @@ public final class MainActivity extends Activity {
     }
     public void onCreate(Bundle state){
         super.onCreate(state);
+        try {
+            release=getPackageManager().getPackageInfo(getPackageName(),0).versionName;
+        } catch(android.content.pm.PackageManager.NameNotFoundException e){
+            throw new IllegalStateException(e);
+        }
+        // Only explicit PGO training sessions use a dim window. Leave Android settings alone.
+        if(release.endsWith("-pgo-train") && getIntent().getBooleanExtra("pgoTraining",false)
+                && getIntent().getBooleanExtra("autocheck",false)){
+            WindowManager.LayoutParams params=getWindow().getAttributes();
+            params.screenBrightness=0.06f;
+            getWindow().setAttributes(params);
+            Log.i(TAG,"PGO window brightness="+params.screenBrightness);
+        }
         int probeRun=getIntent().getIntExtra("collectpasses",0);
         if(probeRun>0){
             collectProbes(probeRun);
@@ -254,7 +268,7 @@ public final class MainActivity extends Activity {
         scroll=new ScrollView(this);scroll.setBackgroundColor(0xff08181f);
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(22),dp(34),dp(22),dp(26));scroll.addView(panel);
-        line("ANDROID ARM64   /   0.20.55",12,0xff79d7c6,10).setTypeface(Typeface.MONOSPACE);
+        line("ANDROID ARM64   /   "+release,12,0xff79d7c6,10).setTypeface(Typeface.MONOSPACE);
         line("Ori and the Will of the Wisps",23,Color.WHITE,10).setTypeface(Typeface.DEFAULT_BOLD);
         line("Saída do Unity   ·   Direct3D 11 → Vulkan",14,0xffbacfd4,16);
         video=new SurfaceView(this);

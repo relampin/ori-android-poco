@@ -1,4 +1,5 @@
 """Offline checks for the optional 0.20.56 diagnostic paths."""
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -39,14 +40,26 @@ class Diagnostics(unittest.TestCase):
             out=Path(tmp)/"managed"
             out.mkdir()
             raw=out/"synthetic.profraw"
-            raw.write_text(":ir\nori_wide_fixture\n123456\n2\n25\n10\n")
+            inventory=out/"unity-mobile/task0-pgo-train/audit.json"
+            inventory.parent.mkdir(parents=True)
+            table={f"F_{i:x}":["unity",1,i] for i in range(594)}
+            inventory.write_text(json.dumps(dict(selected=594,table=table,fingerprint="fixture")))
+            def sample(n):
+                return ":ir\n"+"".join(f"ori_wide_{name}\n123456\n2\n{n}\n0\n" for name in table)
+            raw.write_text(sample(25))
             ori_pgo.merge([raw])
             merged=out/"ori-056.profdata"
+            receipt=merged.with_suffix(".profile.json")
+            self.assertEqual(json.loads(receipt.read_text())["coverage"]["unity"]["executed"],594)
             before=merged.read_bytes()
             self.assertTrue(before)
             with self.assertRaises(ValueError):
                 ori_pgo.merge([raw,raw])
-            raw.write_text(":ir\nori_wide_fixture\n123456\n2\n0\n0\n")
+            duplicate=out/"copy.profraw"
+            duplicate.write_bytes(raw.read_bytes())
+            with self.assertRaises(ValueError):
+                ori_pgo.merge([raw,duplicate])
+            raw.write_text(sample(0))
             with self.assertRaises(ValueError):
                 ori_pgo.merge([raw])
             self.assertEqual(merged.read_bytes(),before)

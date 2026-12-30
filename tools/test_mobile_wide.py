@@ -1,4 +1,5 @@
 """Verify actual linked task-0 and task-11 routing in the ARM64 library, without a device."""
+import argparse
 import json
 import mmap
 import struct
@@ -56,8 +57,8 @@ def recovery(image):
 
 
 @contextmanager
-def library():
-    lib=WORK.parent.parent/"apk/libunityboot.so"
+def library(variant=""):
+    lib=WORK.parent.parent/("apk"+variant)/"libunityboot.so"
     with lib.open("rb") as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as data:
         assert data[:6]==b"\x7fELF\x02\x01" and data[18:20]==b"\xb7\x00"
         off=struct.unpack_from("<Q",data,40)[0]
@@ -79,8 +80,10 @@ def library():
         yield data,sec,symbols
 
 
-def check():
-    audit=json.loads((WORK/"audit.json").read_text())
+def check(variant=""):
+    if variant not in ("", "-pgo-train", "-pgo-use"):
+        raise ValueError("Unknown wide build")
+    audit=json.loads((WORK.with_name(WORK.name+variant)/"audit.json").read_text())
     assert audit["fingerprint"]==EXPECTED
     chosen={name:row for name,row in audit["table"].items() if audit["stats"][name][0]}
     masks=roles()
@@ -89,7 +92,7 @@ def check():
         special,owners=recovery(image)
         assert (special|owners).isdisjoint(chosen),image
         print(image,len(special),"recovery entries and",len(owners),"handler owners outside trial")
-    with library() as (data,sec,sym):
+    with library(variant) as (data,sec,sym):
         assert {n.removeprefix("ori_wide_") for n in sym if n.startswith("ori_wide_F_")}==set(chosen)
         text=sec[b".text"]
         u=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
@@ -165,4 +168,8 @@ def check():
               "RCpc loads,",len(refs),"distinct wrapped table targets verified")
 
 
-if __name__=="__main__":check()
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--variant", choices=["pgo-train","pgo-use"])
+    name=parser.parse_args().variant
+    check("-"+name if name else "")
