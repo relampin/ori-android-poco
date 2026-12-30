@@ -51,6 +51,9 @@ void F_1611caa80(CPU *c) {
 void ori_trial_frame(unsigned frame, int level, unsigned last_color) {
     static int initialized, run;
     static unsigned start;
+#if defined(ORI_PGO_TRAIN) || defined(ORI_PGO_USE)
+    static unsigned paired, colors, previous;
+#endif
     if (!initialized) {
         initialized = 1;
         const unsigned supported = !!(getauxval(AT_HWCAP) & HWCAP_LRCPC);
@@ -60,9 +63,15 @@ void ori_trial_frame(unsigned frame, int level, unsigned last_color) {
         }
         __android_log_print(ANDROID_LOG_INFO, "OriNative",
             "CopyTrial supported=%u run=%d", supported, run);
+#if defined(ORI_PGO_TRAIN) || defined(ORI_PGO_USE)
+        paired=run==2 && (getenv("ORI_PGO_COMPARE") || getenv("ORI_PGO_DIR"));
+#endif
     }
     if (!run) return;
     if (level != 299) {
+#if defined(ORI_PGO_TRAIN) || defined(ORI_PGO_USE)
+        colors=previous=0;
+#endif
         if (start) {
             atomic_store_explicit(&use_rcpc, 0, memory_order_relaxed);
             start = 0;
@@ -71,6 +80,12 @@ void ori_trial_frame(unsigned frame, int level, unsigned last_color) {
         }
         return;
     }
+    unsigned warmup=1200u;
+#if defined(ORI_PGO_TRAIN) || defined(ORI_PGO_USE)
+    // Bound startup heat only in explicit profiling/comparison sessions.
+    // Count distinct PixelCopy results from this visit, never menu samples.
+    if(paired)warmup=600u;
+#endif
     if (!start) {
         start = frame;
         if (run == 1)
@@ -78,15 +93,26 @@ void ori_trial_frame(unsigned frame, int level, unsigned last_color) {
                 "CopyTrial start=%u on=%u off=%u",start,start+1800,start+3000);
         else
             __android_log_print(ANDROID_LOG_INFO,"OriNative",
-                "CopyPlay start=%u earliest=%u",start,start+1200);
+                "CopyPlay start=%u earliest=%u",start,start+warmup);
     }
     // Keep the expensive transition on the reference for both paths.
     unsigned elapsed = frame - start;
-    if (elapsed < (run == 1 ? 1800u : 1200u)) return;
+#if defined(ORI_PGO_TRAIN) || defined(ORI_PGO_USE)
+    if(paired && !atomic_load_explicit(&use_rcpc,memory_order_relaxed)){
+        if(last_color<=start || last_color>frame || frame-last_color>120 || last_color<previous){
+            colors=previous=0;
+        }else if(last_color!=previous){
+            colors=previous && last_color-previous<=120 ? colors+1 : 1;
+            previous=last_color;
+        }
+        if(colors<3)return;
+    }
+#endif
+    if (elapsed < (run == 1 ? 1800u : warmup)) return;
     if (run == 2) {
         if (atomic_load_explicit(&use_rcpc,memory_order_relaxed)) return;
         // Require a positive sample requested after the warm-up, in this visit.
-        if (last_color < start + 1200u || last_color > frame) return;
+        if (last_color < start + warmup || last_color > frame) return;
         __android_log_print(ANDROID_LOG_INFO,"OriNative","CopyPlay color=%u",last_color);
     }
     unsigned next = run == 2 || elapsed < 3000;

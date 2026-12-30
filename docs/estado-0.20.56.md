@@ -70,6 +70,12 @@ O [conversor](../tools/ori_pgo.py) usa o llvm-profdata do mesmo NDK. A compilaç
 
 Use `--poco` com um único Poco autorizado conectado, logo após a gravação, enquanto o processo aparece no logcat. O coletor verifica versão, PID, thread do lote, resultado da gravação e hash do arquivo transferido. O arquivo local `build/managed/ori-056.profile.json` registra os hashes dos perfis e a cobertura por módulo. Uma função com bloco executado conta uma vez, qualquer que seja o custo. A ferramenta de percurso aceita a variante de uso do perfil apenas nos modos `resources-wide` e `resources-wide330`. Ela rejeita as variantes de treino e APA para medições limpas.
 
+## Aquecimento durante a coleta
+
+Nos dois treinos anteriores, a bateria chegou a 44,6 °C antes da gravação final. Na segunda tentativa o jogo avançou apenas 110 quadros depois de ativar a lógica em estudo. Para aproveitar a margem térmica, o treino explícito e a comparação pareada agora aguardam no mínimo 600 quadros na cena 299 e três amostras de imagem distintas, recentes e consecutivas. A última precisa ter sido solicitada após o aquecimento. A troca de cena zera a sequência. O lançamento normal continua exigindo 1.200 quadros antes da ativação.
+
+O treino completo ainda exige 1.200 quadros com o lote ativo. Os arquivos intermediários de 60, 360 e 720 quadros são cumulativos. Não os some entre si nem ao perfil final. A coleta no aparelho deve terminar se a bateria alcançar 44,5 °C ou se o estado térmico do Android chegar a 2.
+
 ## Comparação de FPS com e sem PGO
 
 A compilação `pgo-use` inclui as 594 funções recompiladas e uma cópia das funções da versão de controle, com nomes de entrada distintos. A medição alterna somente o código de lógica do lote 2540. A tarefa de renderização, as cópias 426 e 610, a transferência intermediária e o alocador de 8 MiB ficam iguais nos dois casos. As 538 funções de lógica podem ser chamadas conforme o trecho do jogo.
