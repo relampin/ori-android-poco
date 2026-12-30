@@ -461,8 +461,10 @@ K(CreateDirectoryW) {
     if(!root_path(G(path),0)) { guest_local.last_error=3; RET(0); return; }
     if(dir_count==24) { guest_local.last_error=8; RET(0); return; }
     path[begin-1]='\\';
+    unsigned dirty=profile_dirty;
     memcpy(dirs[dir_count++],path,sizeof path);
     profile_changed(c);
+    if(!c->rax){ memset(dirs[--dir_count],0,260);profile_dirty=dirty; }
 }
 // Diagnostic stream with an independent lifetime from volatile profile files.
 uint8_t engine_log[256*1024];
@@ -542,7 +544,12 @@ K(DeleteFileW) {
         if(!entry){guest_local.last_error=2;RET(0);return;}
         if(entry->attributes&1){guest_local.last_error=5;RET(0);return;}
         if(session_busy(entry)){guest_local.last_error=32;RET(0);return;}
-        entry->name[0]=0;profile_changed(c);return;
+        unsigned dirty=profile_dirty;
+        char first=entry->name[0];
+        entry->name[0]=0;
+        profile_changed(c);
+        if(!c->rax){entry->name[0]=first;profile_dirty=dirty;}
+        return;
     }
     if(!log_live || log_handles) { guest_local.last_error=log_handles?32:2; RET(0); return; }
     log_live=0; log_size=0; RET(1);

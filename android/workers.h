@@ -193,6 +193,11 @@ again:
         }
         ori_logic_switch(id);
 #endif
+#ifdef ORI_APA
+        // A marker denotes the start of a slice, not its duration.
+        extern void ori_trace_switch(unsigned);
+        ori_trace_switch(id);
+#endif
         guest_switch_to(id);
         swap_worker(old->saved,next->saved);
         return 1;

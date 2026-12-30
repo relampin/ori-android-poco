@@ -64,6 +64,7 @@ def interval_stats(deltas_ns):
     ms=sorted(delta/1e6 for delta in deltas_ns)
     stats=dict(intervals=len(ms),seconds=round(sum(ms)/1000,4),fps=round(1000/mean(ms),3),
                mean_ms=round(mean(ms),3),max_ms=round(ms[-1],3),
+               above_60fps_budget_percent=round(100*sum(x>1000/60 for x in ms)/len(ms),2),
                above_33ms_percent=round(100*sum(x>1000/30 for x in ms)/len(ms),2))
     for q in (50,90,95,99):
         stats[f"p{q}_ms"]=round(percentile(ms,q/100),3)

@@ -6,7 +6,7 @@ from phone_test import device
 PACKAGE="com.poiopro.orinative"
 
 
-VERSIONS={f"0.20.{n}":n for n in range(33,56) if n!=36}
+VERSIONS={f"0.20.{n}":n for n in range(33,57) if n!=36}
 LOGIC_BATCHES={f"resources-{batch}{suffix}":(batch,unit,bool(suffix))
                for batch,unit in (("wide",2540),("wide330",2541)) for suffix in ("","-timing")}
 RESOURCE_MODES={f"resources-{mode}{suffix}":(mode,bool(suffix))
@@ -37,11 +37,18 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False):
         raise SystemExit("Para iniciar, o aparelho precisa estar desbloqueado.")
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")
     version=version.strip().removeprefix("versionName=")
+    release=version
+    training=version=="0.20.56-pgo-train"
+    if training or version in ("0.20.56-apa","0.20.56-pgo-use"):
+        if mode not in ("resources-wide","resources-wide330"):
+            raise SystemExit("Use resources-wide or resources-wide330 for this diagnostic APK.")
+        version="0.20.56"
     if version not in VERSIONS:
-        raise SystemExit("Use uma das versões 0.20.33 a 0.20.35 ou 0.20.37 a 0.20.55 com reuso.")
+        raise SystemExit("Use uma das versões 0.20.33 a 0.20.35 ou 0.20.37 a 0.20.56 com reuso.")
     if phone("shell",f"pidof {PACKAGE} || true"):
         raise SystemExit("O jogo já está rodando. A execução atual foi preservada.")
     args=["--ez","autocheck","true","--ez","inspectpasses","false","--ez","inspectactor","false"]
+    if training:args+=["--ez","pgoTraining","true"]
     if log_big:
         if mode != "logic-compare":
             raise ValueError("Large allocation logs are diagnostic only")
@@ -52,7 +59,7 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False):
             raise SystemExit("Leitura antecipada requer a 0.20.50 ou superior e um ensaio compatível.")
         args+=["--ez","streamhints","true"]
     if mode == "logic-compare":
-        if VERSIONS[version]!=55:raise SystemExit("A comparação requer a 0.20.55.")
+        if VERSIONS[version]<55:raise SystemExit("A comparação requer a 0.20.56.")
         args+=["--es","nativejobs","logicsteady","--es","resources","base",
                "--es","logicbatch","compare","--ez","resourcetiming","true"]
     if mode in RESOURCE_MODES or mode in LOGIC_BATCHES:
@@ -71,16 +78,16 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False):
         args+=["--ez","reusepresent","true"]
     if mode in ("workers","textures"):
         if VERSIONS[version]<37:
-            raise SystemExit("O diagnóstico de tarefas e o teste de texturas requerem as versões 0.20.37 a 0.20.55.")
+            raise SystemExit("O diagnóstico de tarefas e o teste de texturas requerem as versões 0.20.37 a 0.20.56.")
         args+=["--ez","workercost" if mode=="workers" else "parallelbc7","true"]
     if mode in ("scheduler","pooltextures"):
-        if VERSIONS[version]<41:raise SystemExit("O escalonador requer a 0.20.41 a 0.20.55.")
+        if VERSIONS[version]<41:raise SystemExit("O escalonador requer a 0.20.41 a 0.20.56.")
         args+=["--es","nativejobs","copy" if mode=="scheduler" else "textures"]
     if mode in ("split","splitcost","splitorder"):
-        if VERSIONS[version]<44:raise SystemExit("O executor de desenho por lotes requer a 0.20.44 a 0.20.55.")
+        if VERSIONS[version]<44:raise SystemExit("O executor de desenho por lotes requer a 0.20.44 a 0.20.56.")
         args+=["--es","nativejobs",mode]
     if mode=="dual":
-        if VERSIONS[version]<42:raise SystemExit("O teste das tarefas 0 e 11 requer a 0.20.42 a 0.20.55.")
+        if VERSIONS[version]<42:raise SystemExit("O teste das tarefas 0 e 11 requer a 0.20.42 a 0.20.56.")
         args+=["--es","nativejobs","dual"]
     if mode in LOGIC_RELEASES:
         if VERSIONS[version]<LOGIC_RELEASES[mode]:
@@ -89,7 +96,7 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False):
         if mode.endswith("cost"):args+=["--ez","workercost","true"]
     if mode=="profile":
         if VERSIONS[version]<40:
-            raise SystemExit("O perfil de funções por tarefa requer a 0.20.40 a 0.20.55.")
+            raise SystemExit("O perfil de funções por tarefa requer a 0.20.40 a 0.20.56.")
         args+=["--ez","samplecpu","true"]
     if mode=="diagnose":
         args+=["--ez","presentprobe","true"]
@@ -97,7 +104,7 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False):
     pid=phone("shell",f"pidof {PACKAGE} || true")
     if "Status: ok" not in launch or not re.fullmatch(r"\d+",pid):
         raise SystemExit("O Android não confirmou a inicialização.")
-    print("POCO X6 Pro",version,mode,"720p","PID",pid)
+    print("POCO X6 Pro",release,mode,"720p","PID",pid)
     return int(pid)
 
 

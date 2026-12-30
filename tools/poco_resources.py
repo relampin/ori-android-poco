@@ -130,8 +130,8 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=(), *, expected_ke
     phone, info = device()
     release = phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()
     if (info["model"] != "2311DRK48I" or phone("shell", f"pidof {PACKAGE} || true") != str(pid)
-            or release not in ("versionName=0.20.52", "versionName=0.20.53", "versionName=0.20.54","versionName=0.20.55")
-            or (trial in LOGIC_BATCHES and release not in ("versionName=0.20.54","versionName=0.20.55"))):
+            or release not in ("versionName=0.20.52", "versionName=0.20.53", "versionName=0.20.54","versionName=0.20.55","versionName=0.20.56")
+            or (trial in LOGIC_BATCHES and release not in ("versionName=0.20.54","versionName=0.20.55","versionName=0.20.56"))):
         raise ValueError("Unexpected POCO process or release")
 
     def history():
@@ -148,14 +148,14 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=(), *, expected_ke
         check_spawn_inputs(start, pid, expected_keys)
     tid, first = steady_start(start, pid, unit)
     details = validate(start, pid, tid, first, trial)
-    if release in ("versionName=0.20.54","versionName=0.20.55") and details["mode"]=="base" and not details["staged_updates"]:
+    if release in ("versionName=0.20.54","versionName=0.20.55","versionName=0.20.56") and details["mode"]=="base" and not details["staged_updates"]:
         raise ValueError("Missing staged DXVK control")
     if launch:
         tid, first = resumed_steady_start(start, log, pid, unit)
         if "ResourcesOff " in log or "ResourcesOn " in log:
             raise ValueError("Unexpected change in resource mode")
     details["version"] = release.removeprefix("versionName=")
-    if details["version"] == "0.20.55" and details["staged_updates"]:
+    if details["version"] in ("0.20.55","0.20.56") and details["staged_updates"]:
         details["pool_mib"] = pool_size(start,pid)
     details["route"] = route
     if expected_keys is not None:

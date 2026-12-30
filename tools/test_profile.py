@@ -1,7 +1,7 @@
 """Run the ARM64 file/registry API and Android storage in fresh virtual CPUs.
 Only POSIX calls are substituted. Test files live under a new PC temporary directory.
 """
-import os,struct,subprocess,tempfile,sys
+import gc,os,struct,subprocess,tempfile,sys
 from pathlib import Path
 import lief
 from unicorn import Uc,UC_ARCH_ARM64,UC_MODE_ARM,UC_HOOK_CODE
@@ -35,19 +35,20 @@ int fstat(int f,struct stat *s){
 }
 int *__errno(void){static int err;return &err;}
 """
-apis="CreateDirectoryW RemoveDirectoryW GetFileAttributesW GetLongPathNameW CreateFileW WriteFile ReadFile SetFilePointer SetEndOfFile FlushFileBuffers CloseHandle MoveFileExW DeleteFileW GetLastError".split()
+apis="CreateDirectoryW RemoveDirectoryW GetFileAttributesW GetLongPathNameW CreateFileW WriteFile ReadFile SetFilePointer SetEndOfFile FlushFileBuffers CloseHandle MoveFileExW DeleteFileW SetFileAttributesW CopyFileW GetLastError".split()
 reg="RegCreateKeyW RegOpenKeyExW RegSetValueExA RegQueryValueExA RegCloseKey".split()
 symbols=["I_kernel32_dll_"+n for n in apis]+["I_advapi32_dll_"+n for n in reg]
 base=0x8000000
 ctx,wide,buf,wide2,rsp,stop,scratch=base,base+4096,base+8192,base+16384,base+32768,base+0xf0000,base+0x100000
 guest=r"C:\Users\Player\AppData\Local\VirtualGame"
 def build(where):
+    subprocess.run([*FLAGS,"-DPOCO_SCENE","-DAK_OFFLINE","-DLOAD_UNITY","-I",OUT/"dx-android/gen","-I",OUT/"coverage/unity","-c",SRC/"boot.c","-o",where/"audit-module.o"], check=True)
     exe=where/"storage"
     stub=where/"syscalls.c"
     stub.write_text(FIXTURE)
     subprocess.run([*FLAGS,"-static","-nostdlib","-DPROFILE_TEST","-Wl,--gc-sections,-e,profile_start",
         f"-Wl,--image-base={NATIVE_BASE:#x}",*["-Wl,-u,"+s for s in symbols],
-        OUT/"coverage/module-managed.o",SRC/"managed/profile_store.c",SRC/"offline.c",stub,"-o",exe],check=True)
+        where/"audit-module.o",SRC/"managed/profile_store.c",SRC/"offline.c",stub,"-o",exe],check=True)
     return lief.parse(str(exe))
 class Test:
     def __init__(self,root,elf):
@@ -151,10 +152,53 @@ class Test:
         assert not self.call("RegCloseKey",h)
         assert int.from_bytes(self.u.mem_read(buf,4),"little")==443
 
+def rollback_cases(where,elf):
+    for mode in ("fsync","write"):
+      for op in ("DeleteFileW","MoveFileExW","CopyFileW","SetFileAttributesW","CreateDirectoryW","RemoveDirectoryW","CloseHandle"):
+        root=where/(mode+op)
+        root.mkdir()
+        x=Test(root,elf)
+        assert x.status==0
+        x.u.mem_write(wide,(guest+"\0").encode("utf-16le"))
+        assert x.call("CreateDirectoryW",wide)
+        assert x.call("CloseHandle",x.write("slot.dat",b"OLD"))
+        assert x.call("CloseHandle",x.write("tmp.dat",b"NEW"))
+        assert x.call("CreateDirectoryW",x.patharg("empty"))
+        assert x.call("CloseHandle",x.write("fill.dat",b"x"*1200))
+        def read_disk():
+          y=Test(root,elf)
+          assert y.status==1,y.status
+          result=(y.read("slot.dat"),y.read("tmp.dat"),y.call("GetFileAttributesW",y.patharg("slot.dat")),y.call("GetFileAttributesW",y.patharg("folder")),y.call("GetFileAttributesW",y.patharg("empty")))
+          del y.u,y
+          gc.collect()
+          return result
+        before=read_disk()
+        x.fail=mode
+        if op=="DeleteFileW": ret=x.call(op,x.patharg("slot.dat"))
+        elif op in ("MoveFileExW","CopyFileW"):ret=x.call(op,x.patharg("tmp.dat"),x.patharg("slot.dat",wide2),int(op=="MoveFileExW"))
+        elif op=="SetFileAttributesW":ret=x.call(op,x.patharg("slot.dat"),2)
+        elif op=="CreateDirectoryW":ret=x.call(op,x.patharg("folder"))
+        elif op=="RemoveDirectoryW":ret=x.call(op,x.patharg("empty"))
+        elif op=="CloseHandle":ret=x.call(op,x.write("slot.dat",b"NEW"))
+        err=x.call("GetLastError")
+        assert not ret and err==112,(op,ret,err)
+        assert before==read_disk()
+        x.fail=None
+        assert x.call("CloseHandle",x.write("other.dat",b"independent"))
+        after=read_disk()
+        print(mode,op,err,"before/after unrelated save:",[(k,old,new) for k,old,new in zip(("slot","tmp","attrs","folder","empty"),before,after) if old!=new] or "unchanged")
+        assert before==after,(mode,op)
+        assert Test(root,elf).read("other.dat")==b"independent"
+        del x.u,x
+        gc.collect()
+
 with tempfile.TemporaryDirectory() as t:
     root=Path(t)
     elf=build(root)
+    rollback_cases(root,elf)
     def start(status=1):
+        # Unicorn hooks hold references back to the virtual CPU.
+        gc.collect()
         test=Test(root,elf)
         assert test.status==status,(test.status,status)
         return test
@@ -229,6 +273,7 @@ with tempfile.TemporaryDirectory() as t:
     assert all(f.read_bytes()==b"truncated" for f in files)
     print("CRC fallback to prior generation, deletion persisted and two damaged slots preserved")
     if "--stress" in sys.argv:
+        del first,saved,partial,after,run,another,recovered
         root=root/"stress"
         root.mkdir()
         a=start(0)

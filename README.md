@@ -1,5 +1,7 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
+**0.20.56 · [Proteção dos saves, LLVM PGO e Android Performance Analyzer](docs/estado-0.20.56.md)** · A nova meta é sustentar 60 FPS, de preferência em 1920 × 1080. O orçamento é de 16,67 ms por quadro. Os testes de recuperação passaram no PC. A versão ainda aguarda medições no Poco.
+
 **29/12/2026 · [Estado do port e revisão da auditoria de Clovis e Muse](docs/estado-0.20.55.md)** · O jogo abre e aceita comandos no Pântano Tinteiro. A meta de 30 FPS estáveis em 720p segue aberta. O teste com perfis fictícios confirmou um risco de perda de dados após falha de gravação. A [issue #2](https://github.com/relampin/ori-android-poco/issues/2) acompanha o plano de correções.
 
 **0.20.55 · O Poco passou de 14,87 para 16,49 FPS em movimento em 720p com as 538 funções.** Foi um ganho de 10,9% em um par de percursos com blocos de 8 MiB. As pausas acima de 200 ms caíram de 15 para 11, com a maior ainda em 1,96 s. Em um teste separado com Ori parado, o lote reduziu o tempo de CPU da lógica de 38,44 para 35,35 ms por quadro (8,04%). Acrescentar a rotina 330 levou a 33,20 ms. A meta de 30 FPS ainda está aberta. O [relatório de desempenho](DESEMPENHO.md) explica as condições e os limites de cada teste.

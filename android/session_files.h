@@ -119,7 +119,9 @@ K(SetEndOfFile){
 K(SetFileAttributesW){
     SessionFile *f=session_lookup(A0,1);
     if(!f){guest_local.last_error=2;RET(0);return;}
+    unsigned dirty=profile_dirty,old=f->attributes;
     f->attributes=0x20|(A1&7);profile_changed(c);
+    if(!c->rax){f->attributes=old;profile_dirty=dirty;}
 }
 static void transfer_session(CPU *c,int move){
     char name[260]={0};
@@ -130,18 +132,33 @@ static void transfer_session(CPU *c,int move){
     if(to && (move?!(A2&1):!!A2)){guest_local.last_error=move?183:80;RET(0);return;}
     if(to==from || (to && (to->attributes&1))){guest_local.last_error=5;RET(0);return;}
     if((to && session_busy(to)) || session_busy(from)){guest_local.last_error=32;RET(0);return;}
+    unsigned dirty=profile_dirty;
     if(move){
+        char old[260],first=to?to->name[0]:0;
+        memcpy(old,from->name,sizeof old);
         if(to)to->name[0]=0;
         memcpy(from->name,name,260);
+        profile_changed(c);
+        if(!c->rax){
+            memcpy(from->name,old,sizeof old);
+            if(to)to->name[0]=first;
+            profile_dirty=dirty;
+        }
     }else{
         if(!to)to=session_free();
         if(!to){guest_local.last_error=112;RET(0);return;}
+        // Reuse the existing closed-file rollback buffer, never a 2 MiB stack copy.
+        session_edit(to);
         memcpy(to->name,name,260);
         to->size=from->size;
         to->attributes=from->attributes;
         memcpy(to->data,from->data,from->size);
+        if(!session_flush(to,1)){
+            profile_dirty=dirty;
+            guest_local.last_error=112;RET(0);return;
+        }
+        RET(1);
     }
-    profile_changed(c);
 }
 K(MoveFileExW){transfer_session(c,1);}
 K(CopyFileW){transfer_session(c,0);}

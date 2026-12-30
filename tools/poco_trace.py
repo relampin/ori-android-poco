@@ -33,7 +33,10 @@ data_sources { config { name: "android.surfaceflinger.frametimeline" } }
 """
 
 
-def capture(serial,pid,path,seconds):
+def capture(serial,pid,path,seconds,*,apa=False):
+    config=CONFIG
+    if apa:
+        config=config.replace("ftrace_config {",'ftrace_config {\n  atrace_apps: "com.poiopro.orinative"\n  atrace_categories: "gfx"')
     if not 1<=seconds<=60:raise ValueError("Use a 1 to 60 second diagnostic")
     adb=[Path(__file__).resolve().parents[1]/".local/platform-tools/adb.exe","-s",serial]
     def check():
@@ -44,7 +47,7 @@ def capture(serial,pid,path,seconds):
     check()
     with path.open("xb") as f:
         subprocess.run([*adb,"shell","-T","perfetto","--txt","-c","-","-o","-"],
-                       input=(CONFIG%(seconds*1000)).encode(),stdout=f,check=True,timeout=seconds+30)
+                       input=(config%(seconds*1000)).encode(),stdout=f,check=True,timeout=seconds+30)
     check()
     # Some Windows adb versions expand every LF on the shell stream.
     data=path.read_bytes()
@@ -61,5 +64,6 @@ if __name__=="__main__":
     p.add_argument("pid",type=int)
     p.add_argument("--serial",required=True)
     p.add_argument("--seconds",type=int,default=24)
+    p.add_argument("--apa",action="store_true",help="Include app markers for Android Performance Analyzer")
     a=p.parse_args()
-    capture(a.serial,a.pid,a.path,a.seconds)
+    capture(a.serial,a.pid,a.path,a.seconds,apa=a.apa)

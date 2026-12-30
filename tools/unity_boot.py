@@ -30,7 +30,7 @@ def config_info():
         "static const unsigned char app_info[]={"+",".join(map(str,info))+"};\n"
         "static const unsigned char boot_config[]={"+",".join(map(str,data))+"};\n",encoding="ascii")
 
-def compile_module(output_name="module.o",*,dual=False,logic=False):
+def compile_module(output_name="module.o",*,dual=False,logic=False,apa=False):
     import dx_methods
     unity=B/"unity"
     config_info()
@@ -47,6 +47,7 @@ def compile_module(output_name="module.o",*,dual=False,logic=False):
         import ak_bridge
         ak_bridge.generate(unity)
         scene_flags.append("-DAK_OFFLINE")
+        if apa:scene_flags.append("-DORI_APA")
         if dual:scene_flags.extend(["-DORI_DUAL_TRIAL","-DORI_SPLIT_TRIAL"])
         if logic:scene_flags.append("-DORI_LOGIC_TRIAL")
     subprocess.run([*FLAGS,*scene_flags,"-DLOAD_UNITY","-I",dx_methods.dest,"-I",unity,"-c",SRC/"boot.c","-o",B/output_name],check=True)

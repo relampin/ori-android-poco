@@ -313,6 +313,31 @@ static void check_slow_frame(unsigned frame,int level){
     previous_frame=frame;
 }
 #endif
+#ifdef ORI_APA
+#include <android/trace.h>
+void ori_trace_switch(unsigned id){
+    if(!ATrace_isEnabled())return;
+    ATrace_beginSection(id==0?"Ori/switch/logic":id==11?"Ori/switch/render":"Ori/switch/other");
+    ATrace_endSection();
+}
+#endif
+#ifdef ORI_PGO_TRAIN
+#include <unistd.h>
+extern void __llvm_profile_set_filename(const char *);
+extern int __llvm_profile_write_file(void);
+static void train_frame(int level){
+    static unsigned frames;
+    if(level!=299 || !(ori_logic_mask&2048u) || ++frames!=1200)return;
+    const char *dir=getenv("ORI_PGO_DIR");
+    static char path[1024];
+    if(!dir)return;
+    int n=snprintf(path,sizeof path,"%s/ori-056-%d.profraw",dir,getpid());
+    if(n<=0 || (size_t)n>=sizeof path)return;
+    __llvm_profile_set_filename(path);
+    int rc=__llvm_profile_write_file();
+    __android_log_print(ANDROID_LOG_INFO,"OriNative","PGO write=%d pid=%d",rc,getpid());
+}
+#endif
 void inspect_frame(unsigned number){
 #ifdef MANAGED_EH
     extern void cpu_cost_frame(unsigned);
@@ -321,6 +346,12 @@ void inspect_frame(unsigned number){
     extern void ori_trial_frame(unsigned,int,unsigned);
     int level=atomic_load_explicit(&requested_level,memory_order_relaxed);
     unsigned color=atomic_load_explicit(&last_color,memory_order_relaxed);
+#ifdef ORI_PGO_TRAIN
+    train_frame(level);
+#endif
+#ifdef ORI_APA
+    ATrace_beginSection(level==299?"Ori/299/frame checks":"Ori/loading/frame checks");
+#endif
     ori_trial_frame(number,level,color);
 #ifdef ORI_NATIVE_JOBS
     ori_schedule_frame(number,level,color,ori_rcpc_enabled());
@@ -350,6 +381,9 @@ void inspect_frame(unsigned number){
         check_slow_frame(number,level);
         ori_worker_frame(number,level,color,report_worker_cost);
     }
+#ifdef ORI_APA
+    ATrace_endSection();
+#endif
 #endif
 #endif
     uint64_t total=0;

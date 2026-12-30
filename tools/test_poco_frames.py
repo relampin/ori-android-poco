@@ -16,6 +16,11 @@ def batch(start,end,keys=0,pid=5,scene=299,blank=0):
 
 
 class Tests(unittest.TestCase):
+    def test_60fps_budget(self):
+        from poco_frames import interval_stats
+        s=interval_stats([16_666_666,16_666_667,33_333_334,15_000_000])
+        self.assertEqual(s["above_60fps_budget_percent"],50)
+        self.assertEqual(s["above_33ms_percent"],25)
     def test_overlap(self):
         r=parse([batch(1,8),batch(5,10)],5,1,10)
         self.assertEqual((r["intervals"],r["fps"],r["mean_ms"]),(9,10,100))

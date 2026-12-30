@@ -106,8 +106,10 @@ if __name__ == "__main__":
     p.add_argument("log", type=Path)
     p.add_argument("pid", type=int)
     p.add_argument("--compact-pool", action="store_true")
+    p.add_argument("--version",choices=("0.20.55","0.20.56"),default="0.20.55")
     args = p.parse_args()
-    image, sha = verify_image(True, "0.20.55", compact=args.compact_pool)
+    if args.version=="0.20.56":args.compact_pool=True
+    image, sha = verify_image(True, args.version, compact=args.compact_pool)
     report = analyze(args.log.read_text(encoding="utf8"), args.pid, image,
                      pool_mib=8 if args.compact_pool else 16)
     report["apk_sha256"] = sha

@@ -31,6 +31,16 @@ class LaunchTests(unittest.TestCase):
         args=self.launch("resources-base",["showing=false","versionName=0.20.54","","Status: ok","2345"])[3].args
         self.assertNotIn("logicbatch",args)
 
+    def test_056_training_is_explicit(self):
+        for suffix in ("","-apa","-pgo-use","-pgo-train"):
+            version="versionName=0.20.56"+suffix
+            args=self.launch("resources-wide",["showing=false",version,"","Status: ok","2345"])[3].args
+            self.assertEqual("pgoTraining" in args,suffix=="-pgo-train")
+            self.assertEqual(args[args.index("logicbatch")+1],"wide")
+            if suffix:
+                with self.assertRaises(SystemExit):
+                    self.launch("reuse",["showing=false",version])
+
     def test_resource_variants(self):
         for name,(variant,timing) in poco_reuse.RESOURCE_MODES.items():
             with self.assertRaises(SystemExit):

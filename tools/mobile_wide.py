@@ -19,6 +19,8 @@ from hot_unity import hot, opts, source
 from mobile_unity import mobile, low, digest
 
 PROFILE = Path(__file__).with_name("logic_profile.json")
+pgo_flags=[]
+profile_key=""
 WORK = mobile / "task0"
 # Pin the bodies and both sets of import declarations, independently of
 # line endings. Fail closed if a translator changes the selected functions.
@@ -113,10 +115,10 @@ def compile_piece(arg):
     module,opt,index,part,seed=arg
     obj=WORK/f"{module}{opt}-{index}.o"
     meta=obj.with_suffix(".json")
-    cc=[*FLAGS,opt,*opts[1:],"-march=armv8-a+rcpc","-I",SRC,"-I",FOLDERS[module],
+    cc=[*FLAGS,*pgo_flags,opt,*opts[1:],"-march=armv8-a+rcpc","-I",SRC,"-I",FOLDERS[module],
         "-c","-x","c","-","-o",obj]
     code=emit(part)
-    key=hashlib.sha256((code+str(cc)+seed).encode()).hexdigest()
+    key=hashlib.sha256((code+str(cc)+seed+profile_key).encode()).hexdigest()
     if not (obj.is_file() and meta.is_file() and json.loads(meta.read_text())==[key,digest(obj)]):
         subprocess.run(cc,input=code,check=True,text=True,**low)
         meta.write_text(json.dumps([key,digest(obj)]))

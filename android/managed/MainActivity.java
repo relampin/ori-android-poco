@@ -504,6 +504,10 @@ public final class MainActivity extends Activity {
                         File folder=getExternalFilesDir(null);
                         if(folder!=null)android.system.Os.setenv("ORI_TARGET_DIR",folder.getAbsolutePath(),true);
                     }
+                    if(getIntent().getBooleanExtra("pgoTraining",false)){
+                        File training=getExternalFilesDir(null);
+                        if(training!=null)android.system.Os.setenv("ORI_PGO_DIR",training.getAbsolutePath(),true);
+                    }
                     File cache=getCacheDir();
                     if(cache!=null && cache.getUsableSpace()>(8L<<30)){
                         android.system.Os.setenv("ORI_SHADER_CACHE_DIR",cache.getAbsolutePath(),true);

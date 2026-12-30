@@ -7,12 +7,16 @@ from xml.etree.ElementTree import parse
 BT=LOCAL/"android-15"
 JAR=LOCAL/"android-35/android.jar"
 managed="--managed" in sys.argv
+variants=[v for v in ("apa","pgo-train","pgo-use") if "--"+v in sys.argv]
+if len(variants)>1 or (variants and not (managed and "--mobile" in sys.argv and "--profiled" in sys.argv)):
+    raise SystemExit("Choose one diagnostic mode with --managed --mobile --profiled")
+variant=variants[0] if variants else ""
 source=SRC/"managed" if managed else SRC
 basis=B
 dx=OUT/"dx-android"
 if managed:
     if B!=OUT/"coverage": raise SystemExit("Use ORI_COVERAGE=1")
-    B=OUT/"managed/apk"
+    B=OUT/"managed"/("apk-"+variant if variant else "apk")
     # Only this library implements the opt-in swapchain reuse and its guards.
     # The detailed counters still require the separate presentprobe intent.
     dx=dx/("probe-present" if "--mobile" in sys.argv or "--probe-present" in sys.argv else "trial")
@@ -20,7 +24,12 @@ if managed:
         dx=OUT/"dx-android/render-lanes"
         # 0.20.54 uses the same verified optional transfer branch as the
         # .53 trial. Only ORI_RESOURCES=base selects it, never the launcher.
-        if parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"] in ("0.20.54","0.20.55"):
+        if parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]=="0.20.56":
+            import hashlib
+            dx=OUT/"dx-android/compact-pool"
+            if hashlib.sha256((dx/"libdxandroid.so").read_bytes()).hexdigest()!="94201de2e3473b54d1fe334b258df3e48b5880e61b5c0b6b0da433652efaffa6":
+                raise RuntimeError("Unexpected compact DXVK library")
+        elif parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"] in ("0.20.54","0.20.55"):
             import hashlib
             dx=OUT/"dx-android/stage-updates"
             if hashlib.sha256((dx/"libdxandroid.so").read_bytes()).hexdigest()!="310102c10bcfb9b0994afd949dc1f0628eed2827e5609185956bfd95ccc343f2":
@@ -30,6 +39,14 @@ if managed:
 classes=B/"classes"
 classes.mkdir(parents=True,exist_ok=True)
 version=parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]
+manifest=source/"AndroidManifest.xml"
+if variant:
+    version+="-"+variant
+    xml=manifest.read_text(encoding="utf8").replace('0.20.56"',version+'"')
+    if variant=="apa":
+        xml=xml.replace("<activity ", '<profileable android:shell="true"/>\n        <activity ')
+    manifest=B/"AndroidManifest.xml"
+    manifest.write_text(xml,encoding="utf8")
 apk=OUT/f"Ori-Diagnostico-{version}.apk"
 if "--staged" in sys.argv:
     apk=B/apk.name
@@ -64,7 +81,7 @@ if managed:
     generate(B)
     import mobile_mips
     mobile_mips.generate(B)
-    compile_module("module-managed.o",dual="--mobile" in sys.argv,logic="--mobile" in sys.argv)
+    compile_module("module-managed.o",dual="--mobile" in sys.argv,logic="--mobile" in sys.argv,apa=variant=="apa")
     module=basis/"module-managed.o"
     assembly=OUT/"managed/assembly.o"
     if "--profiled" in sys.argv:
@@ -93,6 +110,17 @@ if managed:
         if "--profiled" in sys.argv:
             extra_native.append("-DORI_RENDER_LANES")
             import mobile_wide
+            if variant=="pgo-train":
+                mobile_wide.pgo_flags=["-fprofile-generate"]
+                extra_native.extend(["-fprofile-generate","-DORI_PGO_TRAIN"])
+            elif variant=="pgo-use":
+                profile=OUT/"managed/ori-056.profdata"
+                mobile_wide.pgo_flags=["-fprofile-use="+str(profile),"-Werror=profile-instr-out-of-date"]
+                mobile_wide.profile_key=hashlib.sha256(profile.read_bytes()).hexdigest()
+            elif variant=="apa":
+                extra_native.append("-DORI_APA")
+            if mobile_wide.pgo_flags:
+                mobile_wide.WORK=mobile_wide.WORK.with_name("task0-"+variant)
             extra_native.extend(mobile_wide.build())
 shaders=LOCAL/"android-ndk-r27d/shader-tools/windows-x86_64"
 with (B/"monitor.h").open("w",encoding="ascii") as f:
@@ -109,7 +137,7 @@ if "--link-only" in sys.argv: raise SystemExit(0)
 run("javac","-encoding","UTF-8","--release","8","-classpath",JAR,"-d",classes,source/"MainActivity.java",*extra_java)
 run("java","-cp",BT/"lib/d8.jar","com.android.tools.r8.D8","--min-api","28","--lib",JAR,
     "--output",B,*classes.rglob("*.class"))
-run(BT/"aapt2.exe","link","-I",JAR,"--manifest",source/"AndroidManifest.xml","-o",B/"base.apk")
+run(BT/"aapt2.exe","link","-I",JAR,"--manifest",manifest,"-o",B/"base.apk")
 with zipfile.ZipFile(B/"base.apk","a",zipfile.ZIP_DEFLATED,compresslevel=1 if managed else 6) as z:
     z.write(B/"classes.dex","classes.dex")
     if managed and "--mobile" in sys.argv:

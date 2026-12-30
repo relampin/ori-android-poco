@@ -16,6 +16,15 @@ def digest(path):
 def main():
     version=parse(Path(__file__).resolve().parents[1]/"android/managed/AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]
     release=tuple(map(int,version.split(".")))
+    variant=""
+    if "--variant" in sys.argv:
+        i=sys.argv.index("--variant")
+        variant=sys.argv[i+1]
+        del sys.argv[i:i+2]
+        if variant not in ("apa","pgo-train","pgo-use") or sys.argv[1:] not in (["--check"],["--install-only"]):
+            raise SystemExit("Use --variant apa|pgo-train|pgo-use with --check or --install-only")
+        version+="-"+variant
+    built=OUT/"managed"/("apk-"+variant if variant else "apk")
     apk=OUT/f"Ori-Diagnostico-{version}.apk"
     subprocess.run(["java","-jar",LOCAL/"android-15/lib/apksigner.jar","verify",apk],check=True)
     dx="probe-present" if release>=(0,20,37) else "trial"
@@ -27,17 +36,21 @@ def main():
         dx="stage-updates"
         if digest(OUT/"dx-android"/dx/"libdxandroid.so")!="310102c10bcfb9b0994afd949dc1f0628eed2827e5609185956bfd95ccc343f2":
             raise SystemExit("DXVK diferente do usado no percurso da 0.20.53.")
-    expected={"lib/arm64-v8a/libboot.so":OUT/"managed/apk/libunityboot.so",
+    if release==(0,20,56):
+        dx="compact-pool"
+        if digest(OUT/"dx-android"/dx/"libdxandroid.so")!="94201de2e3473b54d1fe334b258df3e48b5880e61b5c0b6b0da433652efaffa6":
+            raise SystemExit("DXVK compact pool mismatch")
+    expected={"lib/arm64-v8a/libboot.so":built/"libunityboot.so",
               "lib/arm64-v8a/libdxandroid.so":OUT/"dx-android"/dx/"libdxandroid.so"}
     with zipfile.ZipFile(apk) as z:
         if release>=(0,20,37) and b"ORI_PRESENT_REUSE" not in z.read("lib/arm64-v8a/libdxandroid.so"):
             raise SystemExit("A biblioteca DXVK não inclui o controle de reutilização.")
         with z.open("classes.dex") as code:
-            if sha(code)!=digest(OUT/"managed/apk/classes.dex"):
+            if sha(code)!=digest(built/"classes.dex"):
                 raise SystemExit("Código Android diferente da compilação atual.")
         if release >= (0,16,0):
             from managed_inputs import check_compiled_inputs
-            try:check_compiled_inputs(OUT/"managed/apk")
+            try:check_compiled_inputs(built)
             except RuntimeError as error:raise SystemExit(str(error))
         if release >= (0,15,5):
             if z.read("assets/licenses/bcdec.txt")!=(Path(__file__).resolve().parents[1]/"android/third_party/bcdec/LICENSE").read_bytes():
@@ -94,6 +107,8 @@ def main():
             raise SystemExit("Instalação não confirmada.")
     receipt=dict(report,package=pkg,version=version,apk_sha256=want,
         scene_inputs=[Path(p).name for p in scene_paths if p!="-"],effect_preview=preview,installed_verified=True)
+    if release==(0,20,56):
+        receipt.update(pool_trial_mib=8,dx_sha256=digest(expected["lib/arm64-v8a/libdxandroid.so"]))
     (OUT/"managed"/f"apk-{version}-install.json").write_text(json.dumps(receipt,indent=2),encoding="utf8")
     print("Instalação verificada no Poco.",flush=True)
     if sys.argv[1:]==["--install-only"]:return
