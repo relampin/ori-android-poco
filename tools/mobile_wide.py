@@ -156,31 +156,53 @@ def compile_all():
     return objects,selected
 
 
-def gate_source(selected):
+def gate_source(selected, paired=False):
     lines=['#include "cpu.h"', '#include "managed/logic_trial.h"']
     masks=roles()
     for name,row in selected.items():
         mask=masks[row]
         bit={2048:"1u" if row[0]=="unity" else "2u",4096:"4u",6144:"(active & 4096u ? 4u : 1u)"}[mask]
+        dispatch = (f"""unsigned seen=ori_wide_seen;
+        ori_wide_seen=seen|{bit};
+        if(seen&8u) ori_control_{name}(c);
+        else ori_wide_{name}(c);""" if paired else f"""ori_wide_seen |= {bit};
+        ori_wide_{name}(c);""")
+        if paired:lines.append(f"extern void ori_control_{name}(CPU *);")
         lines.append(f"""
 extern void __real_{name}(CPU *);
 extern void ori_wide_{name}(CPU *);
 void __wrap_{name}(CPU *c) {{
     unsigned active=ori_logic_active;
     if (__builtin_expect((active & {mask}u)!=0,0)) {{
-        ori_wide_seen |= {bit};
-        ori_wide_{name}(c);
+        {dispatch}
     }} else __real_{name}(c);
 }}""")
     return "\n".join(lines)+"\n"
 
 
-def build():
+def control_objects(control, selected):
+    # Preserve the actual baseline object code, including its direct calls
+    # through the task dispatcher. Only the alternative entry names change.
+    objects, names=control
+    if names!=selected:raise ValueError("Mismatched control inventory")
+    mapping=WORK/"control-symbols.txt"
+    mapping.write_bytes("".join(f"ori_wide_{n} ori_control_{n}\n" for n in names).encode("ascii"))
+    result=[]
+    for obj in objects:
+        dest=WORK/("control-"+obj.name)
+        subprocess.run([BIN/"llvm-objcopy.exe","--redefine-syms="+str(mapping),obj,dest],check=True)
+        result.append(dest)
+    return result
+
+
+def build(control=None):
     objects,selected=compile_all()
     if len(selected)!=594:raise ValueError("Expected 594 RCpc variants")
+    if control is not None:
+        objects.extend(control_objects(control,selected))
     gate=WORK/"gates.o"
     rsp=WORK/"wrap.rsp"
     subprocess.run([*FLAGS,"-I",SRC,"-x","c","-c","-","-o",gate],
-                   input=gate_source(selected),text=True,check=True,**low)
+                   input=gate_source(selected,control is not None),text=True,check=True,**low)
     rsp.write_text("".join("--wrap="+n+"\n" for n in selected),encoding="ascii")
     return [*objects,gate,"-Wl,@"+str(rsp)]

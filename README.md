@@ -1,6 +1,6 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
-**0.20.56 · [Proteção dos saves, LLVM PGO e Android Performance Analyzer](docs/estado-0.20.56.md)** · A nova meta é sustentar 60 FPS, de preferência em 1920 × 1080. O orçamento é de 16,67 ms por quadro. Os testes de recuperação passaram no PC. A versão ainda aguarda medições no Poco.
+**0.20.56 · [Proteção dos saves, LLVM PGO e Android Performance Analyzer](docs/estado-0.20.56.md)** · Os 14 testes isolados de recuperação passaram no PC e no POCO. O jogo reabriu o perfil na geração 4.933 e exibiu Ori no Pântano Tinteiro. As duas primeiras tentativas de treino pararam por temperatura. O teste de FPS compara o código com e sem PGO na mesma cena em cada resolução. A meta é sustentar 60 FPS, de preferência em 1920 × 1080, com 16,67 ms por quadro.
 
 **29/12/2026 · [Estado do port e revisão da auditoria de Clovis e Muse](docs/estado-0.20.55.md)** · O jogo abre e aceita comandos no Pântano Tinteiro. A meta de 30 FPS estáveis em 720p segue aberta. O teste com perfis fictícios confirmou um risco de perda de dados após falha de gravação. A [issue #2](https://github.com/relampin/ori-android-poco/issues/2) acompanha o plano de correções.
 

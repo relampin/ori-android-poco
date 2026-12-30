@@ -1,0 +1,182 @@
+"""SurfaceFlinger A/B measurement for the explicit 0.20.56 PGO comparison."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import re
+from threading import Event
+import time
+
+from phone_test import device
+from poco_buffers import capture
+from poco_frames import collect, interval_stats, PACKAGE, PENDING
+from poco_resources import pool_size, validate
+from poco_route import guard
+from poco_workers import rows
+
+ORDER = (1, 0, 1, 1, 0, 1, 0, 0, 1)  # one warm-up, ABBA, BAAB
+SIZES = {720: "1280x720", 1080: "1920x1080"}
+
+
+def activation(log, pid, height):
+    jobs = list(rows(log, pid, "OriJobs"))
+    start = [(t, s) for t, s in jobs if s.startswith("PlayStart ")]
+    if len(start) != 1 or any(s.startswith(("LogicCancel", "LogicWindow", "MainWindow")) for _,s in jobs):
+        raise ValueError("Missing, repeated or cancelled activation")
+    tid, msg = start[0]
+    m = re.fullmatch(r"PlayStart frame=(\d+) unit=2540", msg)
+    if not m or not int(m[1]) or int(m[1]) % 120:
+        raise ValueError("Unexpected activation frame or unit")
+    first = int(m[1])
+    native = list(rows(log, pid, "OriNative"))
+    for expected in ("GuestSurface request="+SIZES[height], "CopyTrial supported=1 run=2"):
+        if [(t,s) for t,s in native if s.startswith(expected.split()[0]+" ")] != [(tid,expected)]:
+            raise ValueError("Wrong resolution or RCpc mode")
+    if (pool_size(log,pid) != 8 or any(rows(log,pid,"OriPerf")) or
+            any(s.startswith(("PGO write=", "PGO snapshot=")) for _,s in native) or
+            any(s.startswith(("PresentProbe ", "ActorMesh ")) or "inspect=1" in s
+                for _,s in rows(log,pid,"OriTextures"))):
+        raise ValueError("Unexpected pool, training or instrumentation")
+    validate(log, pid, tid, first, "resources-wide")
+    return tid, first
+
+
+def boundaries(log, pid, tid, first):
+    found = []
+    ready = []
+    for line in log.splitlines():
+        m = re.search(r"(\d+\.\d+)\s+(\d+)\s+(\d+) I OriJobs\s*:\s*(.*)$", line)
+        if not m or not m[4].startswith(("PlayActive ", "PgoWindow ", "LogicCancel ")):
+            continue
+        if int(m[2]) != pid or int(m[3]) != tid or m[4].startswith("LogicCancel "):
+            raise ValueError("Changed process, worker or batch")
+        if m[4].startswith("PlayActive "):
+            ready.append(m[4])
+            continue
+        index = len(found)
+        frame = first + (index+1)*120
+        if (index >= len(ORDER) or m[4] != f"PgoWindow frame={frame} index={index} trained={ORDER[index]}"
+                or not ready or ready[-1] != f"PlayActive frame={frame} unit=2540"):
+            raise ValueError("Unexpected comparison window order or missing active batch")
+        stamp = round(float(m[1])*1e9)
+        if found and stamp <= found[-1]:
+            raise ValueError("Unordered timestamp")
+        found.append(stamp)
+    return found
+
+
+def analyze(events, edges, buffers, height, pid, tid, first, keys=4):
+    if len(edges) not in (5,9):
+        raise ValueError("Need at least one complete balanced comparison")
+    if len(buffers)<2 or {b[2] for row in buffers for b in row["buffers"]} != {SIZES[height]}:
+        raise ValueError("Unverified display resolution")
+    layers = {r["layer"] for r in buffers}
+    stamps, previous = set(), set()
+    live = {}
+    thermals = []
+    for row in events:
+        if (row["pid"],row["tid"]) != (pid,tid) or layers != {row["layer"].split()[0]}:
+            raise ValueError("Surface or process changed")
+        prefix, data = row["data"].replace("\r","").split("\nTimes\n")
+        times, task = data.split("\nTask\n")
+        current = {int(x) for x in re.findall(r"(?m)^\d+\s+(\d+)\s+\d+$", times) if 0<int(x)<PENDING}
+        if not current:
+            continue
+        if previous and previous.isdisjoint(current) and max(previous)<edges[-1] and min(current)>edges[0]:
+            raise ValueError("Missed SurfaceFlinger samples")
+        previous = current
+        stamps.update(current)
+        for frame,scene,n in re.findall(r"Live (\d+) \d+ \d+ (-?\d+) \d+ (\d+)",prefix):
+            f = int(frame)
+            if first <= f <= first+120*len(edges):
+                live[f] = (int(scene),int(n))
+        if any(first<=int(f)<=first+120*len(edges) for f in re.findall(r"Surface 0 nonblack=0 frame=(\d+)",prefix)):
+            raise ValueError("Black frame during trial")
+        thermals.extend(int(x)/10 for x in re.findall(r"temperature: (\d+)",task))
+    if (not live or set(live.values()) != {(299,keys)} or min(live)>first+120
+            or max(live)<first+120*(len(edges)-1) or not thermals):
+        raise ValueError("Changed controls, scene or incomplete telemetry")
+    if not stamps or min(stamps)>edges[0] or max(stamps)<edges[-1]:
+        raise ValueError("Incomplete presentation coverage")
+    samples = [[],[]]
+    windows = []
+    for index,(left,right) in enumerate(zip(edges,edges[1:]),1):
+        shown = sorted(t for t in stamps if left<=t<right)
+        if abs(len(shown)-120)>4:
+            raise ValueError(f"Window {index} has {len(shown)} presentations, expected about 120")
+        # Delay between the CPU and scanout can put the preceding queue's
+        # buffers at the start of the window. Trim both ends symmetrically.
+        inside = shown[4:-4]
+        deltas = [b-a for a,b in zip(inside,inside[1:])]
+        samples[ORDER[index]].extend(deltas)
+        windows.append(dict(index=index,trained=bool(ORDER[index]),presentations=len(shown),
+                            **interval_stats(deltas)))
+    control,pgo = map(interval_stats,samples)
+    return dict(pid=pid,tid=tid,scene=299,keys=keys,size=SIZES[height],windows=windows,
+                battery_c=[min(thermals),max(thermals)],control=control,pgo=pgo,
+                delta_fps=round(pgo["fps"]-control["fps"],3),
+                percent=round(100*(pgo["fps"]/control["fps"]-1),2))
+
+
+def measure(prefix, pid, height, launch, *, check=None):
+    phone, info = device()
+    if info["model"]!="2311DRK48I" or phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()!="versionName=0.20.56-pgo-use":
+        raise ValueError("Unexpected device or APK")
+    tid,first=activation(launch,pid,height)
+    serial=phone("get-serialno")
+    def verify():
+        if check:
+            check()
+        guard(phone("shell",f"""pidof {PACKAGE}
+dumpsys window policy |grep showing=|head -1
+dumpsys battery |grep temperature:
+dumpsys thermalservice |grep 'Thermal Status:'|head -1
+dumpsys window |grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
+    verify()
+    data=Path(prefix+"pair.jsonl")
+    sizes=Path(prefix+"buffers.json")
+    history=Path(prefix+"windows.log")
+    stop=Event()
+    capture(serial,pid,2,sizes)
+    buffers=json.loads(sizes.read_text())
+    if {b[2] for r in buffers for b in r["buffers"]}!={SIZES[height]}:
+        raise ValueError("Unexpected active buffers")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        active=pool.submit(collect,serial,pid,tid,data,235,2.0,stop=stop)
+        try:
+            end=time.monotonic()+220
+            count=0
+            while time.monotonic()<end:
+                verify()
+                log=phone("shell",f"logcat --pid={pid} -d -v monotonic -s OriJobs:I")
+                history.write_text(log,encoding="utf8")
+                edges=boundaries(log,pid,tid,first)
+                if len(edges)!=count:
+                    count=len(edges)
+                    print("PGO windows",count,flush=True)
+                if count==9:
+                    time.sleep(2.7)
+                    verify()
+                    break
+                if active.done():
+                    active.result()
+                    raise ValueError("Display capture interrupted")
+                time.sleep(1)
+        finally:
+            stop.set()
+        active.result()
+    n=9 if len(edges)==9 else 5
+    report=analyze([json.loads(s) for s in data.read_text().splitlines()],edges[:n],buffers,height,pid,tid,first)
+    Path(prefix+"pair.json").write_text(json.dumps(report,indent=2),encoding="utf8")
+    print(report["control"],report["pgo"],report["percent"],flush=True)
+    return report
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("prefix")
+    parser.add_argument("pid",type=int)
+    parser.add_argument("height",type=int,choices=SIZES)
+    parser.add_argument("launch",type=Path)
+    args=parser.parse_args()
+    measure(args.prefix,args.pid,args.height,args.launch.read_text(encoding="utf8"))

@@ -94,6 +94,12 @@ def check(variant=""):
         print(image,len(special),"recovery entries and",len(owners),"handler owners outside trial")
     with library(variant) as (data,sec,sym):
         assert {n.removeprefix("ori_wide_") for n in sym if n.startswith("ori_wide_F_")}==set(chosen)
+        paired=variant=="-pgo-use"
+        controls={n.removeprefix("ori_control_") for n in sym if n.startswith("ori_control_F_")}
+        assert controls==(set(chosen) if paired else set())
+        if paired:
+            baseline=json.loads((WORK/"audit.json").read_text())
+            assert baseline["table"]==audit["table"] and baseline["fingerprint"]==EXPECTED
         text=sec[b".text"]
         u=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         def page(uc,kind,addr,size,val,ctx):
@@ -134,12 +140,19 @@ def check(variant=""):
                       struct.iter_unpack("<I",data[offset:offset+n]))
             assert count==audit["stats"][name][0]>0,name
             loads+=count
-            for mask in (0,16,64,1088,3136,2048,4112,4096):
+            if paired:
+                ctrl,length=sym["ori_control_"+name]
+                assert ctrl not in (base,gate,alt)
+                address=ctrl+text[4]-text[3]
+                ctrl_loads=sum((op&0x3ffffc00)==0x38bfc000 for op, in
+                               struct.iter_unpack("<I",data[address:address+length]))
+                assert ctrl_loads==baseline["stats"][name][0]>0,name
+            for i,mask in enumerate((0,16,64,1088,3136,2048,4112,4096)*(2 if paired else 1)):
                 fast=bool(mask&mask_bits)
                 bit=4 if mask&4096 else 1 if row[0]=='unity' else 2
-                target=alt if fast else base
+                target=(ctrl if i>=8 else alt) if fast else base
                 u.mem_write(active,struct.pack("<I",mask))
-                prior=7-bit if mask in (2048,4096) else 0
+                prior=(7-bit if mask in (2048,4096) else 0) | (8 if i>=8 else 0)
                 if seen is not None:u.mem_write(seen,struct.pack("<I",prior))
                 reads.clear()
                 writes.clear()
@@ -164,7 +177,7 @@ def check(variant=""):
             _,ty,entry=struct.unpack_from("<QQq",data,i)
             if ty==1027 and entry in targets:refs.add(entry)
         assert refs==gated,(len(refs&gated),len(refs&original))
-        print(len(chosen),"linked gates,",len(chosen)*8,"ARM64 paths,",loads,
+        print(len(chosen),"linked gates,",len(chosen)*(16 if paired else 8),"ARM64 paths,",loads,
               "RCpc loads,",len(refs),"distinct wrapped table targets verified")
 
 

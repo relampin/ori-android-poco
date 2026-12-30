@@ -20,6 +20,12 @@ static int steady(void){return wanted==2471 || wanted==2540 || wanted==2541 || w
 // the diagnostic timer. The final window returns to the control.
 static const unsigned batch_units[]={2471,2471,2540,2541,2541,2540,2471};
 static unsigned batch_window;
+#ifdef ORI_PGO_USE
+// A set bit in the existing per-window flags selects the unprofiled copy.
+// One warm-up, then ABBA + BAAB. No changes to the renderer or the copy path.
+static const unsigned pgo_controls[]={0,8,0,0,8,0,8,8,0};
+static unsigned pgo_pair, pgo_window;
+#endif
 static unsigned batch_bits(unsigned unit){
     return unit==2541 ? 3072u : unit==2540 ? 2048u : 0u;
 }
@@ -82,6 +88,9 @@ static void disable(void){
     ori_prep_forget();
     ori_main_ran=ori_wide_seen=0;
     batch_window=0;
+#ifdef ORI_PGO_USE
+    pgo_window=pgo_pair=0;
+#endif
     if(wanted==1330 || wanted==2463)ori_copy_mode=0;
     wanted=ori_logic_selected=ori_logic_fast=ori_logic_active=ori_logic_mask=0;
     ori_logic_counts=(LogicCounts){0};
@@ -144,6 +153,10 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
         const char *meter=getenv("ORI_WORKER_COST");
         ori_logic_details=meter && !strcmp(meter,"1");
         if((combined() || steady() || play_after) && ori_logic_details)disable();
+#ifdef ORI_PGO_USE
+        const char *pair=getenv("ORI_PGO_COMPARE");
+        pgo_pair=wanted==2540 && pair && !strcmp(pair,"1") && !getenv("ORI_RESOURCE_TIMING");
+#endif
     }
     if(!wanted)return;
     // The stage logger runs after this callback. Drain the final interval
@@ -197,6 +210,12 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
                 ori_logic_mask=16u|64u|batch_bits(batch_units[batch_window]);
                 ori_logic_switch(slot);
             }
+#ifdef ORI_PGO_USE
+            if(pgo_pair){
+                if(ori_wide_seen!=(pgo_controls[pgo_window]|3u))goto cancel;
+                ori_wide_seen&=~8u;
+            }
+#endif
             if(!ori_pair_counts.ran || !ori_prep_counts.ran ||
                (wanted==2463 && !ori_block_counts.ran) ||
                (wanted==2470 && !ori_main_ran) ||
@@ -206,8 +225,17 @@ void ori_logic_frame(unsigned frame,int scene,unsigned color,unsigned rcpc,uint6
                (wanted==2490 && (!ori_main_ran || ori_wide_seen!=7)) ||
                (wanted==2510 && (!ori_main_ran || ori_wide_seen!=7 || ori_pair_counts.ran!=2)))goto cancel;
             LOGIC("PlayActive frame=%u unit=%u",frame,wanted);
+#ifdef ORI_PGO_USE
+            if(pgo_pair){
+                LOGIC("PgoWindow frame=%u index=%u trained=%u",frame,pgo_window,!pgo_controls[pgo_window]);
+                if(++pgo_window==sizeof(pgo_controls)/sizeof(*pgo_controls))pgo_pair=0;
+            }
+#endif
         }
         ori_wide_seen=ori_main_ran=ori_pair_counts.ran=ori_prep_counts.ran=ori_block_counts.ran=0;
+#ifdef ORI_PGO_USE
+        if(pgo_pair)ori_wide_seen=pgo_controls[pgo_window];
+#endif
         return;
     }
     if(!ori_logic_selected){

@@ -1,5 +1,5 @@
 #pragma once
-// Part of surface.c. Run only in an explicit 720p trial after the validated
+// Part of surface.c. Run only in an explicit trial after the validated
 // 426 + 610 play path has started. Keep startup and the launcher unchanged.
 #include "scene_cache.h"
 #include "scheduler.h"

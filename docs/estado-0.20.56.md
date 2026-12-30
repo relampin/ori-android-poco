@@ -70,6 +70,14 @@ O [conversor](../tools/ori_pgo.py) usa o llvm-profdata do mesmo NDK. A compilaç
 
 Use `--poco` com um único Poco autorizado conectado, logo após a gravação, enquanto o processo aparece no logcat. O coletor verifica versão, PID, thread do lote, resultado da gravação e hash do arquivo transferido. O arquivo local `build/managed/ori-056.profile.json` registra os hashes dos perfis e a cobertura por módulo. Uma função com bloco executado conta uma vez, qualquer que seja o custo. A ferramenta de percurso aceita a variante de uso do perfil apenas nos modos `resources-wide` e `resources-wide330`. Ela rejeita as variantes de treino e APA para medições limpas.
 
+## Comparação de FPS com e sem PGO
+
+A compilação `pgo-use` inclui as 594 funções recompiladas e uma cópia das funções da versão de controle, com nomes de entrada distintos. A medição alterna somente o código de lógica do lote 2540. A tarefa de renderização, as cópias 426 e 610, a transferência intermediária e o alocador de 8 MiB ficam iguais nos dois casos. As 538 funções de lógica podem ser chamadas conforme o trecho do jogo.
+
+Use uma sessão independente por resolução. Com o APK de uso instalado, inicie `& $python -B tools/poco_reuse.py resources-wide --paired 720` ou troque o último argumento por `1080`. O modo Full HD exige esse caminho explícito no APK de uso. A opção pelo ícone permanece em 720p. Deixe o personagem parado na cena 299. Colete o histórico desde a abertura, em formato logcat threadtime, com as etiquetas OriNative, OriJobs, OriTextures e OriPerf. Assim que aparecerem PlayStart e ResourcesOn, invoque `& $python -B tools/poco_pgo_bench.py PREFIXO PID ALTURA HISTORICO`.
+
+O [medidor](../tools/poco_pgo_bench.py) confere as dimensões solicitadas e os buffers do SurfaceFlinger. Descarta a primeira janela de aquecimento. Alterna janelas de 120 quadros na ordem controle, PGO, PGO, controle e depois na ordem inversa. A camada de exibição, a cena, o PID, a thread e o contador de entrada precisam permanecer constantes. O cálculo usa os instantes de apresentação e retira quatro buffers em cada extremidade para reduzir a influência da fila de apresentação na troca. O relatório separa as janelas, as médias e os percentis. Comparações com o personagem parado não estimam os FPS em movimento ou durante uma transição.
+
 ## Critérios no Poco
 
 1. Verificar o save com um perfil de teste, reabrir e conferir o progresso. Preservar o save pessoal.

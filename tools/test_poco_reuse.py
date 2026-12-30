@@ -6,6 +6,22 @@ import poco_reuse
 
 
 class LaunchTests(unittest.TestCase):
+    def test_paired_resolution(self):
+        for height in (720,1080):
+            phone=Mock(side_effect=["showing=false","versionName=0.20.56-pgo-use","","Status: ok","2345"])
+            pair=(phone,{"model":"2311DRK48I"})
+            poco_reuse.start("resources-wide",connected=pair,paired=height)
+            args=phone.call_args_list[3].args
+            self.assertIn("pgoCompare",args)
+            for flag in ("fullhd","pool8"):
+                self.assertEqual(flag in args,height==1080)
+            self.assertNotIn("pgoTraining",args)
+        for mode,suffix in (("resources-wide","-pgo-train"),("resources-base","-pgo-use"),
+                            ("resources-wide",""),("resources-wide-timing","-pgo-use")):
+            phone=Mock(side_effect=["showing=false","versionName=0.20.56"+suffix])
+            with self.assertRaises(ValueError):
+                poco_reuse.start(mode,connected=(phone,{"model":"2311DRK48I"}),paired=1080)
+
     def launch(self,mode,answers):
         phone=Mock(side_effect=answers)
         with patch.object(poco_reuse,"device",return_value=(phone,{"model":"2311DRK48I"})):

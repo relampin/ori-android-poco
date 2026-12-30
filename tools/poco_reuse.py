@@ -28,7 +28,7 @@ LOGIC_RELEASES={
 }
 
 
-def start(mode,*,connected=None,stream_hints=False,log_big=False):
+def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None):
     phone,info=connected if connected is not None else device()
     if info["model"]!="2311DRK48I":
         raise SystemExit("Modelo diferente do POCO testado.")
@@ -38,6 +38,9 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False):
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")
     version=version.strip().removeprefix("versionName=")
     release=version
+    if paired is not None and (release!="0.20.56-pgo-use" or paired not in (720,1080)
+                               or mode!="resources-wide" or log_big or stream_hints):
+        raise ValueError("Paired FPS requires the 0.20.56 PGO-use APK and clean resources-wide")
     training=version=="0.20.56-pgo-train"
     if training or version in ("0.20.56-apa","0.20.56-pgo-use"):
         if mode not in ("resources-wide","resources-wide330"):
@@ -49,6 +52,10 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False):
         raise SystemExit("O jogo já está rodando. A execução atual foi preservada.")
     args=["--ez","autocheck","true","--ez","inspectpasses","false","--ez","inspectactor","false"]
     if training:args+=["--ez","pgoTraining","true"]
+    if paired is not None:
+        args+=["--ez","pgoCompare","true"]
+        if paired==1080:
+            args+=["--ez","fullhd","true","--ez","pool8","true"]
     if log_big:
         if mode != "logic-compare":
             raise ValueError("Large allocation logs are diagnostic only")
@@ -104,11 +111,13 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False):
     pid=phone("shell",f"pidof {PACKAGE} || true")
     if "Status: ok" not in launch or not re.fullmatch(r"\d+",pid):
         raise SystemExit("O Android não confirmou a inicialização.")
-    print("POCO X6 Pro",release,mode,"720p","PID",pid)
+    print("POCO X6 Pro",release,mode,f"{paired or 720}p","PID",pid)
     return int(pid)
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode",choices=("compare","diagnose","reuse","workers","textures","profile","scheduler","pooltextures","dual","split","splitorder","splitcost","logic-compare",*LOGIC_RELEASES,*RESOURCE_MODES,*LOGIC_BATCHES))
-    start(parser.parse_args().mode)
+    parser.add_argument("--paired", type=int, choices=(720,1080))
+    args=parser.parse_args()
+    start(args.mode,paired=args.paired)

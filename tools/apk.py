@@ -110,18 +110,25 @@ if managed:
         if "--profiled" in sys.argv:
             extra_native.append("-DORI_RENDER_LANES")
             import mobile_wide
+            control=None
             if variant=="pgo-train":
                 mobile_wide.pgo_flags=["-fprofile-generate"]
                 extra_native.extend(["-fprofile-generate","-DORI_PGO_TRAIN"])
             elif variant=="pgo-use":
                 profile=OUT/"managed/ori-056.profdata"
+                receipt=json.loads(profile.with_suffix(".profile.json").read_text())
+                if (receipt["profile_sha256"]!=hashlib.sha256(profile.read_bytes()).hexdigest()
+                    or receipt["fingerprint"]!=mobile_wide.EXPECTED):
+                    raise ValueError("PGO profile receipt mismatch")
+                extra_native.append("-DORI_PGO_USE")
+                control=mobile_wide.compile_all()
                 mobile_wide.pgo_flags=["-fprofile-use="+str(profile),"-Werror=profile-instr-out-of-date"]
                 mobile_wide.profile_key=hashlib.sha256(profile.read_bytes()).hexdigest()
             elif variant=="apa":
                 extra_native.append("-DORI_APA")
             if mobile_wide.pgo_flags:
                 mobile_wide.WORK=mobile_wide.WORK.with_name("task0-"+variant)
-            extra_native.extend(mobile_wide.build())
+            extra_native.extend(mobile_wide.build(control))
 shaders=LOCAL/"android-ndk-r27d/shader-tools/windows-x86_64"
 with (B/"monitor.h").open("w",encoding="ascii") as f:
     for stage in ("vert","frag"):

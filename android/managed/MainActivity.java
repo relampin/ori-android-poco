@@ -249,8 +249,9 @@ public final class MainActivity extends Activity {
             throw new IllegalStateException(e);
         }
         // Only explicit PGO training sessions use a dim window. Leave Android settings alone.
-        if(release.endsWith("-pgo-train") && getIntent().getBooleanExtra("pgoTraining",false)
-                && getIntent().getBooleanExtra("autocheck",false)){
+        if(getIntent().getBooleanExtra("autocheck",false) &&
+                ((release.endsWith("-pgo-train") && getIntent().getBooleanExtra("pgoTraining",false))
+                || (release.endsWith("-pgo-use") && getIntent().getBooleanExtra("pgoCompare",false)))){
             WindowManager.LayoutParams params=getWindow().getAttributes();
             params.screenBrightness=0.06f;
             getWindow().setAttributes(params);
@@ -432,6 +433,22 @@ public final class MainActivity extends Activity {
                     else if(testedPoco && getIntent().getBooleanExtra("rcpcplay",true))
                         android.system.Os.setenv("ORI_RCPC_PLAY","1",true);
                     String nativeJobs=steady?"logicsteady":getIntent().getStringExtra("nativejobs");
+                    // Explicit, uninstrumented task-0 crossover. The normal launcher
+                    // and the other experimental modes stay restricted to 720p.
+                    boolean paired = testedPoco && release.equals("0.20.56-pgo-use")
+                            && getIntent().getBooleanExtra("pgoCompare",false)
+                            && getIntent().getBooleanExtra("autocheck",false)
+                            && "logicsteady".equals(nativeJobs) && reuse
+                            && "base".equals(getIntent().getStringExtra("resources"))
+                            && "wide".equals(getIntent().getStringExtra("logicbatch"))
+                            && getIntent().getBooleanExtra("pool16",true)
+                            && (!fullHD || getIntent().getBooleanExtra("pool8",false))
+                            && !getIntent().getBooleanExtra("workercost",false)
+                            && !getIntent().getBooleanExtra("resourcetiming",false)
+                            && !getIntent().getBooleanExtra("streamhints",false)
+                            && !getIntent().getBooleanExtra("logbig",false)
+                            && !getIntent().getBooleanExtra("pgoTraining",false);
+                    android.system.Os.unsetenv("ORI_PGO_COMPARE");
                     android.system.Os.unsetenv("ORI_STREAM_HINTS");
                     android.system.Os.unsetenv("ORI_RESOURCES");
                     android.system.Os.unsetenv("ORI_RESOURCE_TIMING");
@@ -455,7 +472,7 @@ public final class MainActivity extends Activity {
                             && !getIntent().getBooleanExtra("presentprobe",false)
                             && !getIntent().getBooleanExtra("rcpcbench",false))
                         android.system.Os.setenv("ORI_SPLIT",nativeJobs,true);
-                    else if(testedPoco && !fullHD && ("logic330".equals(nativeJobs) || "logic426".equals(nativeJobs)
+                    else if(testedPoco && (!fullHD || paired) && ("logic330".equals(nativeJobs) || "logic426".equals(nativeJobs)
                             || (("logic610".equals(nativeJobs) || "logicpair".equals(nativeJobs)
                                 || "logicblock".equals(nativeJobs) || "logicscan".equals(nativeJobs)
                                 || "logicduo".equals(nativeJobs)
@@ -475,6 +492,7 @@ public final class MainActivity extends Activity {
                             && !getIntent().getBooleanExtra("presentprobe",false)
                             && !getIntent().getBooleanExtra("rcpcbench",false)){
                         android.system.Os.setenv("ORI_LOGIC",nativeJobs,true);
+                        if(paired)android.system.Os.setenv("ORI_PGO_COMPARE","1",true);
                         String resources=getIntent().getStringExtra("resources");
                         if("logicsteady".equals(nativeJobs) && getIntent().getBooleanExtra("autocheck",false)
                                 && !getIntent().getBooleanExtra("workercost",false)
