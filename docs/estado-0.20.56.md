@@ -84,6 +84,10 @@ Use uma sessão independente por resolução. Com o APK de uso instalado, inicie
 
 O [medidor](../tools/poco_pgo_bench.py) confere as dimensões solicitadas e os buffers do SurfaceFlinger. Descarta a primeira janela de aquecimento. Alterna janelas de 120 quadros na ordem controle, PGO, PGO, controle e depois na ordem inversa. A camada de exibição, a cena, o PID, a thread e o contador de entrada precisam permanecer constantes. O cálculo usa os instantes de apresentação e retira quatro buffers em cada extremidade para reduzir a influência da fila de apresentação na troca. O relatório separa as janelas, as médias e os percentis. Comparações com o personagem parado não estimam os FPS em movimento ou durante uma transição.
 
+### Recuperação da medição no PC
+
+Com os arquivos locais `windows.log`, `buffers.json`, `pair.jsonl` e o histórico de abertura da mesma execução, repita o comando do medidor com `--replay`. Ele não acessa o celular. A análise completa exige os dois blocos de comparação e gera `pair.json`. Se a coleta parar durante o segundo bloco, use `--replay --first-round` para verificar o primeiro bloco completo, conservando o resultado separado em `pair-first-round.json`. Uma única rodada tem menos amostras. A faixa de temperatura corresponde a toda a coleta disponível. Não há estimativa de FPS para janelas sem cobertura de apresentação.
+
 ## Critérios no Poco
 
 1. Verificar o save com um perfil de teste, reabrir e conferir o progresso. Preservar o save pessoal.

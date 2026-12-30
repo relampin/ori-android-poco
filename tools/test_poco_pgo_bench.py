@@ -1,6 +1,12 @@
 import copy
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
-from poco_pgo_bench import ORDER, activation, analyze, boundaries
+from unittest.mock import patch
+from poco_pgo_bench import ORDER, activation, analyze, boundaries, replay
 
 
 def fixtures():
@@ -24,7 +30,55 @@ def fixtures():
     return events,edges,buffers
 
 
+def start_log(size):
+    def msg(tag,text):
+        return f"12-30 19:07:50.125 10 20 I {tag}: {text}\n"
+    return (msg("OriNative","GuestSurface request="+size)
+            +msg("OriNative","CopyTrial supported=1 run=2")
+            +msg("OriNative","CopyTrial frame=6901 rcpc=1")
+            +msg("OriNative","StagedUpdates enabled=1 limit=4096")
+            +msg("OriTextures","Pool chunkMiB=8")
+            +msg("OriJobs","PlayStart frame=7200 unit=2540")
+            +msg("OriNative","ResourcesOn frame=7200 mode=0 reader=0 lanes=0 timing=0"))
+
+
 class PairTests(unittest.TestCase):
+    @patch("poco_pgo_bench.device", side_effect=AssertionError("offline replay used ADB"))
+    def test_replay_after_interruption(self, _):
+        events,edges,buffers=fixtures()
+        launch=start_log("1280x720")
+        # Simulate losing USB part-way through BAAB. Four endpoints are not
+        # enough for ABBA and dropped presentation data must not be guessed.
+        logs=[]
+        for i,t in enumerate(edges):
+            frame=7320+120*i
+            row=f"{t/1e9:.6f} 10 20 I OriJobs : "
+            logs.append(row+f"PlayActive frame={frame} unit=2540\n"
+                        +row+f"PgoWindow frame={frame} index={i} trained={ORDER[i]}\n")
+        with TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            prefix=str(Path(tmp)/"test-")
+            Path(prefix+"buffers.json").write_text(json.dumps(buffers))
+            data=Path(prefix+"pair.jsonl")
+            history=Path(prefix+"windows.log")
+            data.write_text("\n".join(map(json.dumps,events[:10])))
+            history.write_text("".join(logs[:4]))
+            with self.assertRaises(ValueError):
+                replay(prefix,10,720,launch,first_round=True)
+            history.write_text("".join(logs[:6]))
+            with self.assertRaises(ValueError):
+                replay(prefix,10,720,launch)
+            report=replay(prefix,10,720,launch,first_round=True)
+            self.assertEqual((report["rounds"],report["control"]["intervals"]),(1,222))
+            self.assertTrue(Path(prefix+"pair-first-round.json").exists())
+            self.assertFalse(Path(prefix+"pair.json").exists())
+            data.write_text("\n".join(map(json.dumps,events[:4])))
+            with self.assertRaises(ValueError):
+                replay(prefix,10,720,launch,first_round=True)
+            history.write_text("".join(logs))
+            data.write_text("\n".join(map(json.dumps,events)))
+            self.assertEqual(replay(prefix,10,720,launch)["rounds"],2)
+            self.assertTrue(Path(prefix+"pair.json").exists())
+
     def test_checked_timestamps(self):
         events,edges,buffers=fixtures()
         for n in (5,9):
@@ -60,21 +114,13 @@ class PairTests(unittest.TestCase):
             boundaries(log,10,22,7200)
 
     def test_activation(self):
-        def msg(tag,text):
-            return f"12-30 19:07:50.125 10 20 I {tag}: {text}\n"
-        log=(msg("OriNative","GuestSurface request=1920x1080")
-             +msg("OriNative","CopyTrial supported=1 run=2")
-             +msg("OriNative","CopyTrial frame=6901 rcpc=1")
-             +msg("OriNative","StagedUpdates enabled=1 limit=4096")
-             +msg("OriTextures","Pool chunkMiB=8")
-             +msg("OriJobs","PlayStart frame=7200 unit=2540")
-             +msg("OriNative","ResourcesOn frame=7200 mode=0 reader=0 lanes=0 timing=0"))
+        log=start_log("1920x1080")
         self.assertEqual(activation(log,10,1080),(20,7200))
         for wrong in (log.replace("1920x1080","1280x720"),log.replace("chunkMiB=8","chunkMiB=16"),
                       log.replace("rcpc=1","rcpc=0"),log.replace("6901","7201"),
                       log.replace("CopyTrial frame","Other frame"),
-                      log+msg("OriNative","CopyTrial exit"),
+                      log+"12-30 19:07:51.125 10 20 I OriNative: CopyTrial exit\n",
                       log.replace("20 I OriNative: CopyTrial frame","21 I OriNative: CopyTrial frame"),
-                      log+msg("OriPerf","Probe"), log.replace("unit=2540","unit=2471")):
+                      log+"12-30 19:07:51.125 10 20 I OriPerf: Probe\n", log.replace("unit=2540","unit=2471")):
             with self.assertRaises(ValueError):
                 activation(wrong,10,1080)

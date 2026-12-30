@@ -127,6 +127,25 @@ def analyze(events, edges, buffers, height, pid, tid, first, keys=4):
                 percent=round(100*(pgo["fps"]/control["fps"]-1),2))
 
 
+def replay(prefix, pid, height, launch, *, first_round=False):
+    """Recover a complete, balanced round without restarting or touching the device."""
+    tid, first = activation(launch, pid, height)
+    history = Path(prefix+"windows.log").read_text(encoding="utf8")
+    edges = boundaries(history,pid,tid,first)
+    if first_round:
+        edges = edges[:5]
+    elif len(edges) != 9:
+        raise ValueError("Incomplete second round. Use --first-round only for a complete ABBA block")
+    events = [json.loads(s) for s in Path(prefix+"pair.jsonl").read_text(encoding="utf8").splitlines()]
+    buffers = json.loads(Path(prefix+"buffers.json").read_text(encoding="utf8"))
+    report = analyze(events,edges,buffers,height,pid,tid,first)
+    report["rounds"] = (len(edges)-1)//4
+    name = "pair-first-round.json" if first_round else "pair.json"
+    Path(prefix+name).write_text(json.dumps(report,indent=2),encoding="utf8")
+    print(report["control"],report["pgo"],report["percent"],flush=True)
+    return report
+
+
 def measure(prefix, pid, height, launch, *, check=None):
     phone, info = device()
     if info["model"]!="2311DRK48I" or phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()!="versionName=0.20.56-pgo-use":
@@ -174,11 +193,7 @@ dumpsys window |grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
         finally:
             stop.set()
         active.result()
-    n=9 if len(edges)==9 else 5
-    report=analyze([json.loads(s) for s in data.read_text().splitlines()],edges[:n],buffers,height,pid,tid,first)
-    Path(prefix+"pair.json").write_text(json.dumps(report,indent=2),encoding="utf8")
-    print(report["control"],report["pgo"],report["percent"],flush=True)
-    return report
+    return replay(prefix,pid,height,launch,first_round=len(edges)<9)
 
 
 if __name__=="__main__":
@@ -187,5 +202,13 @@ if __name__=="__main__":
     parser.add_argument("pid",type=int)
     parser.add_argument("height",type=int,choices=SIZES)
     parser.add_argument("launch",type=Path)
+    parser.add_argument("--replay",action="store_true",help="Analyze saved files without ADB")
+    parser.add_argument("--first-round",action="store_true",help="Recover only a complete first ABBA round")
     args=parser.parse_args()
-    measure(args.prefix,args.pid,args.height,args.launch.read_text(encoding="utf8"))
+    if args.first_round and not args.replay:
+        parser.error("--first-round requires --replay")
+    launch = args.launch.read_text(encoding="utf8")
+    if args.replay:
+        replay(args.prefix,args.pid,args.height,launch,first_round=args.first_round)
+    else:
+        measure(args.prefix,args.pid,args.height,launch)
