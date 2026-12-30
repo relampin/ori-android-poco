@@ -29,9 +29,18 @@ def activation(log, pid, height):
         raise ValueError("Unexpected activation frame or unit")
     first = int(m[1])
     native = list(rows(log, pid, "OriNative"))
-    for expected in ("GuestSurface request="+SIZES[height], "CopyTrial supported=1 run=2"):
-        if [(t,s) for t,s in native if s.startswith(expected.split()[0]+" ")] != [(tid,expected)]:
-            raise ValueError("Wrong resolution or RCpc mode")
+    if [(t,s) for t,s in native if s.startswith("GuestSurface ")] != [
+            (tid, "GuestSurface request="+SIZES[height])]:
+        raise ValueError("Wrong resolution")
+    # The first CopyTrial event reports capability. A separate event records
+    # the actual transition to RCpc once the scene shows an image.
+    trial = [(t,s) for t,s in native if s.startswith("CopyTrial ")]
+    if (len(trial) != 2 or trial[0] != (tid, "CopyTrial supported=1 run=2")
+            or trial[1][0] != tid):
+        raise ValueError("Missing or repeated RCpc activation")
+    switch = re.fullmatch(r"CopyTrial frame=(\d+) rcpc=1", trial[1][1])
+    if not switch or not 0 < int(switch[1]) <= first:
+        raise ValueError("Invalid RCpc switch")
     if (pool_size(log,pid) != 8 or any(rows(log,pid,"OriPerf")) or
             any(s.startswith(("PGO write=", "PGO snapshot=")) for _,s in native) or
             any(s.startswith(("PresentProbe ", "ActorMesh ")) or "inspect=1" in s

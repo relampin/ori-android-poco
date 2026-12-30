@@ -64,12 +64,17 @@ class PairTests(unittest.TestCase):
             return f"12-30 19:07:50.125 10 20 I {tag}: {text}\n"
         log=(msg("OriNative","GuestSurface request=1920x1080")
              +msg("OriNative","CopyTrial supported=1 run=2")
+             +msg("OriNative","CopyTrial frame=6901 rcpc=1")
              +msg("OriNative","StagedUpdates enabled=1 limit=4096")
              +msg("OriTextures","Pool chunkMiB=8")
              +msg("OriJobs","PlayStart frame=7200 unit=2540")
              +msg("OriNative","ResourcesOn frame=7200 mode=0 reader=0 lanes=0 timing=0"))
         self.assertEqual(activation(log,10,1080),(20,7200))
         for wrong in (log.replace("1920x1080","1280x720"),log.replace("chunkMiB=8","chunkMiB=16"),
+                      log.replace("rcpc=1","rcpc=0"),log.replace("6901","7201"),
+                      log.replace("CopyTrial frame","Other frame"),
+                      log+msg("OriNative","CopyTrial exit"),
+                      log.replace("20 I OriNative: CopyTrial frame","21 I OriNative: CopyTrial frame"),
                       log+msg("OriPerf","Probe"), log.replace("unit=2540","unit=2471")):
             with self.assertRaises(ValueError):
                 activation(wrong,10,1080)
