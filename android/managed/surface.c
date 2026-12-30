@@ -327,15 +327,23 @@ extern void __llvm_profile_set_filename(const char *);
 extern int __llvm_profile_write_file(void);
 static void train_frame(int level){
     static unsigned frames;
-    if(level!=299 || !(ori_logic_mask&2048u) || ++frames!=1200)return;
+    if(level!=299 || !(ori_logic_mask&2048u) || frames>=1200)return;
+    ++frames;
+    if(frames!=60 && frames!=360 && frames!=720 && frames!=1200)return;
     const char *dir=getenv("ORI_PGO_DIR");
-    static char path[1024];
+    // LLVM counters accumulate. Each snapshot needs a distinct stable filename.
+    static char paths[4][1024];
+    char *path=paths[frames==60?0:frames==360?1:frames==720?2:3];
     if(!dir)return;
-    int n=snprintf(path,sizeof path,"%s/ori-056-%d.profraw",dir,getpid());
-    if(n<=0 || (size_t)n>=sizeof path)return;
+    int n=frames==1200 ? snprintf(path,sizeof paths[0],"%s/ori-056-%d.profraw",dir,getpid())
+        : snprintf(path,sizeof paths[0],"%s/ori-056-%d.partial-%u.profraw",dir,getpid(),frames);
+    if(n<=0 || (size_t)n>=sizeof paths[0])return;
     __llvm_profile_set_filename(path);
     int rc=__llvm_profile_write_file();
-    __android_log_print(ANDROID_LOG_INFO,"OriNative","PGO write=%d pid=%d",rc,getpid());
+    if(frames==1200)
+        __android_log_print(ANDROID_LOG_INFO,"OriNative","PGO write=%d pid=%d",rc,getpid());
+    else
+        __android_log_print(ANDROID_LOG_INFO,"OriNative","PGO snapshot=%u rc=%d pid=%d",frames,rc,getpid());
 }
 #endif
 void inspect_frame(unsigned number){

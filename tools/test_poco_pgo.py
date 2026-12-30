@@ -8,6 +8,12 @@ class PgoTests(unittest.TestCase):
         active = "12-30 18:02:03.000 10 15 I OriJobs : PlayActive frame=8280 unit=2540\n"
         write = "12-30 18:02:09.000 10 15 I OriNative: PGO write=0 pid=10\n"
         check_write(active + write, 10)
+        partial = active.replace("PlayActive", "PlayStart") + write.replace("write=", "snapshot=60 rc=")
+        check_write(partial, 10, 60)
+        with self.assertRaises(ValueError):
+            check_write(partial, 10)
+        with self.assertRaises(ValueError):
+            check_write(partial, 10, 360)
         for bad in (write, active, active + write * 2, active + write.replace("write=0", "write=1"),
                     active + write.replace("pid=10", "pid=11"), active + write.replace("10 15", "10 16"),
                     active.replace("2540", "2471") + write, active.replace("10 15", "11 15") + write):

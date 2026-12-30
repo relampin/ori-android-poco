@@ -49,9 +49,15 @@ Os marcadores `Ori/switch/*` indicam o início de uma fatia de lógica, renderiz
 
 ## LLVM PGO
 
-Com a variante `pgo-train` instalada e o jogo fechado, iniciar `tools/poco_reuse.py resources-wide`. Após a ativação do lote, movimentar o personagem na cena 299. O treinamento grava uma vez, no quadro elegível 1.200. Conferir `PGO write=0` no log OriNative do processo correto antes de recuperar o arquivo. Os comandos abaixo usam o PID da sessão informado por `poco_reuse.py`.
+Com a variante `pgo-train` instalada e o jogo fechado, iniciar `tools/poco_reuse.py resources-wide`. Após a ativação do lote, movimentar o personagem na cena 299. O treinamento grava o perfil completo no quadro elegível 1.200. Conferir `PGO write=0` no log OriNative do processo correto antes de recuperar o arquivo. Os comandos abaixo usam o PID da sessão informado por `poco_reuse.py`.
 
 O primeiro ensaio de 720p iniciou com a bateria a 41,2 °C. A coleta foi interrompida quando o sensor passou de 44,4 para 44,6 °C, antes da ativação do lote. Na segunda compilação, o treino explícito usa brilho de 6% somente na janela do jogo. O hash da biblioteca nativa permaneceu igual. O nome do CSV agora segue a versão numérica do manifesto. No primeiro ensaio o nome ainda indicava 0.20.55, então a identificação foi conferida pelo pacote instalado e pelo PID.
+
+Na segunda tentativa a bateria iniciou a 39,6 °C. A geração 4.933 foi lida novamente e a partida mostrou Ori no Pântano Tinteiro. O perfil chegou à geração 4.972. O lote 2540 ativou no quadro 7.080. A última amostra do jogo foi no quadro 7.190 e o teste parou a 44,6 °C sem gravar o perfil. As duas sessões foram de treinamento em 720p e não fornecem uma medição limpa de FPS.
+
+A terceira compilação de treino também grava amostras parciais aos 60, 360 e 720 quadros elegíveis. Para analisar uma amostra disponível, execute por exemplo `& $python -B tools/ori_pgo.py --poco $gamePid --snapshot 360`. Cada amostra contém os contadores acumulados desde o início. O conversor grava um arquivo de diagnóstico separado por PID e duração, recusa misturar amostras sobrepostas e preserva o perfil de 1.200 quadros usado para recompilar.
+
+Um teste ARM64 isolado no POCO executou a mesma rotina de gravação com uma função sintética. O LLVM leu exatamente 60, 360, 720 e 1.200 chamadas. Os perfis sintéticos foram descartados após a verificação.
 
 ```powershell
 & $python -B tools/ori_pgo.py --poco $gamePid

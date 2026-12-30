@@ -53,6 +53,13 @@ class Diagnostics(unittest.TestCase):
             self.assertEqual(json.loads(receipt.read_text())["coverage"]["unity"]["executed"],594)
             before=merged.read_bytes()
             self.assertTrue(before)
+            snapshot=out/"ori-056-10.partial-60.profraw"
+            snapshot.write_text(sample(3))
+            ori_pgo.merge([snapshot])
+            self.assertTrue(snapshot.with_suffix(".profdata").is_file())
+            self.assertEqual(merged.read_bytes(),before)
+            with self.assertRaises(ValueError):
+                ori_pgo.merge([snapshot,raw])
             with self.assertRaises(ValueError):
                 ori_pgo.merge([raw,raw])
             duplicate=out/"copy.profraw"
