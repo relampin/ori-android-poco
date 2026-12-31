@@ -346,6 +346,42 @@ static void train_frame(int level){
         __android_log_print(ANDROID_LOG_INFO,"OriNative","PGO snapshot=%u rc=%d pid=%d",frames,rc,getpid());
 }
 #endif
+#if defined(ORI_PGO_TRAIN) || defined(ORI_PGO_USE)
+// One bounded rest before loading the save. Only the Unity worker waits.
+// The Activity continues to sample the battery and service the UI thread.
+static _Atomic int title_rest;
+JNIEXPORT jboolean JNICALL Java_com_poiopro_orinative_MainActivity_pgoTitleWaiting(JNIEnv *env,jclass cls){
+    return atomic_load(&title_rest)==-1;
+}
+JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_resumePgoTitle(JNIEnv *env,jclass cls,jint tenths){
+    int waiting=-1;
+    if(tenths>0 && tenths<=389)atomic_compare_exchange_strong(&title_rest,&waiting,tenths);
+}
+static void cool_title(unsigned frame,unsigned color){
+    static unsigned arrival;
+    static int done;
+    if(done)return;
+    if(!arrival){
+        if(!getenv("ORI_PGO_COOL_TITLE") || !(getenv("ORI_PGO_DIR") || getenv("ORI_PGO_COMPARE"))){
+            done=1;
+            return;
+        }
+        arrival=frame;
+    }
+    if(frame-arrival<100 || color<=arrival || color>frame || frame-color>120)return;
+    done=1;
+    atomic_store(&title_rest,-1);
+    __android_log_print(ANDROID_LOG_INFO,"OriNative","PgoRest begin frame=%u",frame);
+    const struct timespec tick={0,250000000};
+    unsigned n=0;
+    while(n<2880 && atomic_load(&title_rest)==-1){
+        nanosleep(&tick,NULL);
+        ++n;
+    }
+    int tenths=atomic_exchange(&title_rest,0);
+    __android_log_print(ANDROID_LOG_INFO,"OriNative","PgoRest end frame=%u ticks=%u battery=%d",frame,n,tenths);
+}
+#endif
 void inspect_frame(unsigned number){
 #ifdef MANAGED_EH
     extern void cpu_cost_frame(unsigned);
@@ -354,6 +390,9 @@ void inspect_frame(unsigned number){
     extern void ori_trial_frame(unsigned,int,unsigned);
     int level=atomic_load_explicit(&requested_level,memory_order_relaxed);
     unsigned color=atomic_load_explicit(&last_color,memory_order_relaxed);
+#if defined(ORI_PGO_TRAIN) || defined(ORI_PGO_USE)
+    if(level==8)cool_title(number,color);
+#endif
 #ifdef ORI_PGO_TRAIN
     train_frame(level);
 #endif

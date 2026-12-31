@@ -6,6 +6,19 @@ import poco_reuse
 
 
 class LaunchTests(unittest.TestCase):
+    def test_explicit_title_cooldown(self):
+        for suffix, height in (("-pgo-train",None),("-pgo-use",720),("-pgo-use",1080),
+                               ("",None),("-apa",None),("-pgo-use",None)):
+            phone=Mock(side_effect=["showing=false","versionName=0.20.56"+suffix,"","Status: ok","2345"])
+            pair=(phone,{"model":"2311DRK48I"})
+            if suffix=="-pgo-train" or height:
+                poco_reuse.start("resources-wide",connected=pair,paired=height,cool_title=True)
+                self.assertIn("pgoCoolTitle",phone.call_args_list[3].args)
+            else:
+                with self.assertRaises(ValueError):
+                    poco_reuse.start("resources-wide",connected=pair,cool_title=True)
+                self.assertEqual(phone.call_count,3)
+
     def test_paired_resolution(self):
         for height in (720,1080):
             phone=Mock(side_effect=["showing=false","versionName=0.20.56-pgo-use","","Status: ok","2345"])
@@ -13,6 +26,7 @@ class LaunchTests(unittest.TestCase):
             poco_reuse.start("resources-wide",connected=pair,paired=height)
             args=phone.call_args_list[3].args
             self.assertIn("pgoCompare",args)
+            self.assertNotIn("pgoCoolTitle",args)
             for flag in ("fullhd","pool8"):
                 self.assertEqual(flag in args,height==1080)
             self.assertNotIn("pgoTraining",args)

@@ -139,6 +139,9 @@ public final class MainActivity extends Activity {
     private static native long[] graphicsMemory();
     private static native boolean previewReady();
     private static native void previewDone(boolean hasColor);
+    private static native boolean pgoTitleWaiting();
+    private static native void resumePgoTitle(int tenths);
+    private boolean coolTitle;
     private static boolean started;
     private static final StartupDisplay<MainActivity> displays=new StartupDisplay<>();
     private static volatile String summary;
@@ -253,7 +256,8 @@ public final class MainActivity extends Activity {
                 ((release.endsWith("-pgo-train") && getIntent().getBooleanExtra("pgoTraining",false))
                 || (release.endsWith("-pgo-use") && getIntent().getBooleanExtra("pgoCompare",false)))){
             WindowManager.LayoutParams params=getWindow().getAttributes();
-            params.screenBrightness=0.06f;
+            coolTitle=getIntent().getBooleanExtra("pgoCoolTitle",false);
+            params.screenBrightness=coolTitle ? 0.015f : 0.06f;
             getWindow().setAttributes(params);
             Log.i(TAG,"PGO window brightness="+params.screenBrightness);
         }
@@ -540,6 +544,7 @@ public final class MainActivity extends Activity {
                         File training=getExternalFilesDir(null);
                         if(training!=null)android.system.Os.setenv("ORI_PGO_DIR",training.getAbsolutePath(),true);
                     }
+                    if(coolTitle)android.system.Os.setenv("ORI_PGO_COOL_TITLE","1",true);
                     File cache=getCacheDir();
                     if(cache!=null && cache.getUsableSpace()>(8L<<30)){
                         android.system.Os.setenv("ORI_SHADER_CACHE_DIR",cache.getAbsolutePath(),true);
@@ -629,7 +634,12 @@ public final class MainActivity extends Activity {
         if(summary!=null || isDestroyed())return;
         long snapshot=loadingProgress();
         long frames=snapshot&0xffffffffL,shaders=snapshot>>>32;
-        if(profileStatus()<0)pad.progress("Erro ao gravar o perfil");
+        if(coolTitle && pgoTitleWaiting()){
+            Intent battery=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            int tenths=battery==null ? -1 : battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);
+            pad.progress("Resfriando antes do teste PGO");
+            if(tenths>0 && tenths<=389)resumePgoTitle(tenths);
+        }else if(profileStatus()<0)pad.progress("Erro ao gravar o perfil");
         else if(maxPixels>0)pad.progress("");
         else if(frames==0)pad.progress("Iniciando o Unity…");
         else pad.progress(frames+" quadros   ·   "+shaders+" shaders");

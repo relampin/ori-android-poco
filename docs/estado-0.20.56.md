@@ -29,6 +29,7 @@ Usar o ambiente já preparado do projeto, na raiz do repositório. Executar as c
 $env:ORI_COVERAGE = '1'
 $python = '.local/venv/Scripts/python.exe'
 & $python -B tools/test_profile.py --stress
+& $python -B tools/test_pgo_rest.py
 & $python -B -m unittest discover -s tools -p 'test_poco*.py'
 & $python -B tools/apk.py --managed --mobile --profiled
 & $python -B tools/test_managed.py --check
@@ -75,6 +76,10 @@ Use `--poco` com um único Poco autorizado conectado, logo após a gravação, e
 Nos dois treinos anteriores, a bateria chegou a 44,6 °C antes da gravação final. Na segunda tentativa o jogo avançou apenas 110 quadros depois de ativar a lógica em estudo. Para aproveitar a margem térmica, o treino explícito e a comparação pareada agora aguardam no mínimo 600 quadros na cena 299 e três amostras de imagem distintas, recentes e consecutivas. A última precisa ter sido solicitada após o aquecimento. A troca de cena zera a sequência. O lançamento normal continua exigindo 1.200 quadros antes da ativação.
 
 O treino completo ainda exige 1.200 quadros com o lote ativo. Os arquivos intermediários de 60, 360 e 720 quadros são cumulativos. Não os some entre si nem ao perfil final. A coleta no aparelho deve terminar se a bateria alcançar 44,5 °C ou se o estado térmico do Android chegar a 2.
+
+Na tentativa de 31/12/2026, o aparelho iniciou a 38,5 °C e chegou à tela de título por volta de 41,4 °C. A partida reabriu a geração 4.972 e gravou 39 vezes até a geração 5.011. A cena 299 foi solicitada no quadro 5.444. As nove amostras seguintes ficaram pretas e o contador passou de 6.339 a 6.342 em cerca de 40 segundos. O monitor encerrou o processo ao detectar 44,6 °C. Nenhum lote de treino foi ativado. Os 239 pipelines prontos e zero falhas no quadro 6.000 não explicam por si só o atraso na transição.
+
+Para separar o calor da inicialização do teste de jogo, acrescente `--cool-title` ao comando de treino ou comparação. Essa opção aguarda uma amostra recente com imagem na cena 8, pausa a execução do Unity uma vez e reduz o brilho só na janela do teste. A interface Android segue ativa e consulta a temperatura da bateria a cada quatro segundos. Aguarde `PgoRest end` com `battery` entre 1 e 389 antes de prosseguir no menu. A espera termina após até 2.880 intervalos de 250 ms. Um valor negativo indica que a pausa expirou sem a leitura solicitada. Não inicie a partida nesse caso. O monitor térmico externo permanece necessário durante toda a sessão.
 
 ## Comparação de FPS com e sem PGO
 

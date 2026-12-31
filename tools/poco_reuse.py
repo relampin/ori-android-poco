@@ -28,7 +28,7 @@ LOGIC_RELEASES={
 }
 
 
-def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None):
+def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,cool_title=False):
     phone,info=connected if connected is not None else device()
     if info["model"]!="2311DRK48I":
         raise SystemExit("Modelo diferente do POCO testado.")
@@ -52,6 +52,10 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None):
         raise SystemExit("O jogo já está rodando. A execução atual foi preservada.")
     args=["--ez","autocheck","true","--ez","inspectpasses","false","--ez","inspectactor","false"]
     if training:args+=["--ez","pgoTraining","true"]
+    if cool_title:
+        if mode!="resources-wide" or not (training or paired is not None):
+            raise ValueError("Title cooldown requires explicit training or a paired PGO session")
+        args+=["--ez","pgoCoolTitle","true"]
     if paired is not None:
         args+=["--ez","pgoCompare","true"]
         if paired==1080:
@@ -119,5 +123,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode",choices=("compare","diagnose","reuse","workers","textures","profile","scheduler","pooltextures","dual","split","splitorder","splitcost","logic-compare",*LOGIC_RELEASES,*RESOURCE_MODES,*LOGIC_BATCHES))
     parser.add_argument("--paired", type=int, choices=(720,1080))
+    parser.add_argument("--cool-title", action="store_true")
     args=parser.parse_args()
-    start(args.mode,paired=args.paired)
+    start(args.mode,paired=args.paired,cool_title=args.cool_title)
