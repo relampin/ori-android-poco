@@ -142,6 +142,9 @@ public final class MainActivity extends Activity {
     private static native boolean pgoTitleWaiting();
     private static native void resumePgoTitle(int tenths);
     private boolean coolTitle;
+    private boolean screenRest;
+    private long restGeneration;
+    private boolean restSurfaceLost;
     private static boolean started;
     private static final StartupDisplay<MainActivity> displays=new StartupDisplay<>();
     private static volatile String summary;
@@ -281,6 +284,12 @@ public final class MainActivity extends Activity {
         fullHD = getIntent().getBooleanExtra("fullhd",false)
                 && "duchamp".equals(android.os.Build.DEVICE)
                 && "2311DRK48I".equals(android.os.Build.MODEL);
+        screenRest=Build.VERSION.SDK_INT>=34 && fullHD && coolTitle
+                && "0.20.57-pgo-use".equals(release)
+                && getIntent().getBooleanExtra("pgoScreenRest",false)
+                && !getIntent().getBooleanExtra("startupPresent",false);
+        if(screenRest)
+            video.setSurfaceLifecycle(SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT);
         video.getHolder().setFixedSize(fullHD ? 1920 : 1280,fullHD ? 1080 : 720);
         root.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
             int width=r-l,height=b-t;
@@ -308,6 +317,10 @@ public final class MainActivity extends Activity {
         video.getHolder().addCallback(new SurfaceHolder.Callback(){
             public void surfaceCreated(SurfaceHolder h){displays.created(MainActivity.this);}
             public void surfaceDestroyed(SurfaceHolder h){
+                if(screenRest && restGeneration!=0){
+                    restSurfaceLost=true;
+                    Log.w(TAG,"ScreenRest surface lost");
+                }
                 displays.destroyed(MainActivity.this);
                 pad.release();ready=false;run.setEnabled(false);
             }
@@ -453,6 +466,8 @@ public final class MainActivity extends Activity {
                             && !getIntent().getBooleanExtra("logbig",false)
                             && !getIntent().getBooleanExtra("pgoTraining",false);
                     android.system.Os.unsetenv("ORI_PGO_COMPARE");
+                    android.system.Os.unsetenv("ORI_PGO_SCREEN_REST");
+                    android.system.Os.unsetenv("ORI_STARTUP_PRESENT");
                     android.system.Os.unsetenv("ORI_STREAM_HINTS");
                     android.system.Os.unsetenv("ORI_RESOURCES");
                     android.system.Os.unsetenv("ORI_RESOURCE_TIMING");
@@ -498,6 +513,7 @@ public final class MainActivity extends Activity {
                         android.system.Os.setenv("ORI_LOGIC",nativeJobs,true);
                         if(paired){
                             android.system.Os.setenv("ORI_PGO_COMPARE","1",true);
+                            if(screenRest)android.system.Os.setenv("ORI_PGO_SCREEN_REST","1",true);
                             if(fullHD && coolTitle && getIntent().getBooleanExtra("startupPresent",false))
                                 android.system.Os.setenv("ORI_STARTUP_PRESENT","1",true);
                         }
@@ -634,6 +650,30 @@ public final class MainActivity extends Activity {
         detail.setText(summary);
     }
     private long previousSnapshot;
+    private boolean restCanResume(int tenths){
+        if(!screenRest)return true;
+        Surface surface=video.getHolder().getSurface();
+        if(restSurfaceLost || !ready || !surface.isValid())return false;
+        if(restGeneration==0){
+            long ticket=displays.ticket(this);
+            if(ticket<=0)return false;
+            restGeneration=ticket;
+            Log.i(TAG,"ScreenRest armed surface="+restGeneration);
+        }
+        if(!displays.valid(this,restGeneration)){
+            restSurfaceLost=true;
+            Log.w(TAG,"ScreenRest surface changed");
+            return false;
+        }
+        if(tenths<=0 || tenths>389 || !hasWindowFocus() || !video.isShown()
+                || !getSystemService(PowerManager.class).isInteractive()
+                || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()
+                || getSystemService(PowerManager.class).getCurrentThermalStatus()!=PowerManager.THERMAL_STATUS_NONE)
+            return false;
+        Log.i(TAG,"ScreenRest resumed surface="+restGeneration+" battery="+tenths);
+        restGeneration=0;
+        return true;
+    }
     private void showProgress(){
         if(summary!=null || isDestroyed())return;
         long snapshot=loadingProgress();
@@ -642,7 +682,7 @@ public final class MainActivity extends Activity {
             Intent battery=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             int tenths=battery==null ? -1 : battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);
             pad.progress("Resfriando antes do teste PGO");
-            if(tenths>0 && tenths<=389)resumePgoTitle(tenths);
+            if(restCanResume(tenths) && tenths>0 && tenths<=389)resumePgoTitle(tenths);
         }else if(profileStatus()<0)pad.progress("Erro ao gravar o perfil");
         else if(maxPixels>0)pad.progress("");
         else if(frames==0)pad.progress("Iniciando o Unity…");

@@ -58,6 +58,24 @@ class LaunchTests(unittest.TestCase):
             for key in ("fullhd","pool8","pgoCompare","pgoCoolTitle","reusepresent"):
                 self.assertIn(key,flags)
 
+    def test_screen_rest_is_separate_and_needs_api_34(self):
+        for height, cool, present, sdk in ((720,True,False,36),(1080,False,False,36),
+                                          (1080,True,True,36),(1080,True,False,33),
+                                          (1080,True,False,34)):
+            phone=Mock(side_effect=["showing=false","versionName=0.20.57-pgo-use",
+                                    str(sdk),"","Status: ok","2345"])
+            kwargs=dict(connected=(phone,{"model":"2311DRK48I"}),paired=height,
+                        cool_title=cool,screen_rest=True,startup_present=present)
+            if sdk<34 or height!=1080 or not cool or present:
+                with self.assertRaises(ValueError):
+                    poco_reuse.start("resources-wide",**kwargs)
+                self.assertLessEqual(phone.call_count,3)
+                continue
+            poco_reuse.start("resources-wide",**kwargs)
+            flags=phone.call_args_list[4].args
+            self.assertIn("pgoScreenRest",flags)
+            self.assertNotIn("startupPresent",flags)
+
     def launch(self,mode,answers):
         phone=Mock(side_effect=answers)
         with patch.object(poco_reuse,"device",return_value=(phone,{"model":"2311DRK48I"})):

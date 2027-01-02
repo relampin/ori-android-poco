@@ -30,7 +30,7 @@ LOGIC_RELEASES={
 
 
 def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,cool_title=False,
-          startup_present=False):
+          startup_present=False,screen_rest=False):
     phone,info=connected if connected is not None else device()
     if info["model"]!="2311DRK48I":
         raise SystemExit("Modelo diferente do POCO testado.")
@@ -40,6 +40,11 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,coo
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")
     version=version.strip().removeprefix("versionName=")
     release=version
+    if screen_rest:
+        if release!="0.20.57-pgo-use" or paired!=1080 or not cool_title or startup_present:
+            raise ValueError("Screen rest requires a separate 0.20.57-pgo-use Full HD title trial")
+        if int(phone("shell","getprop ro.build.version.sdk"))<34:
+            raise ValueError("Screen rest requires API 34 or newer")
     if startup_present and (release!="0.20.57-pgo-use" or paired!=1080 or not cool_title):
         raise ValueError("Startup presentation requires 0.20.57-pgo-use, --paired 1080 and --cool-title")
     if paired is not None and (release not in {v+"-pgo-use" for v in PGO_VERSIONS} or paired not in (720,1080)
@@ -64,6 +69,7 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,coo
     if paired is not None:
         args+=["--ez","pgoCompare","true"]
         if startup_present:args+=["--ez","startupPresent","true"]
+        if screen_rest:args+=["--ez","pgoScreenRest","true"]
         if paired==1080:
             args+=["--ez","fullhd","true","--ez","pool8","true"]
     if log_big:
@@ -131,5 +137,7 @@ if __name__=="__main__":
     parser.add_argument("--paired", type=int, choices=(720,1080))
     parser.add_argument("--cool-title", action="store_true")
     parser.add_argument("--startup-present", action="store_true")
+    parser.add_argument("--screen-rest", action="store_true")
     args=parser.parse_args()
-    start(args.mode,paired=args.paired,cool_title=args.cool_title,startup_present=args.startup_present)
+    start(args.mode,paired=args.paired,cool_title=args.cool_title,
+          startup_present=args.startup_present,screen_rest=args.screen_rest)

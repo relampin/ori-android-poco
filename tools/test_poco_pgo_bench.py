@@ -6,7 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from poco_pgo_bench import ORDER, activation, analyze, boundaries, replay, menu_keys, startup_summary
+from poco_pgo_bench import (ORDER, activation, analyze, boundaries, replay, menu_keys,
+                            startup_summary, screen_summary)
 
 
 def fixtures(*, reverse_second=False):
@@ -46,6 +47,20 @@ def start_log(size):
 
 
 class PairTests(unittest.TestCase):
+    def test_screen_rest_requires_same_surface_and_cool_foreground(self):
+        begin = (20, "PgoRest begin frame=5150")
+        armed = (10, "ScreenRest armed surface=3")
+        ready = (10, "ScreenRest resumed surface=3 battery=389")
+        end = (20, "PgoRest end frame=5150 ticks=1000 battery=389")
+        rows = [begin, armed, ready, end]
+        self.assertEqual(screen_summary(rows, 10, 20, 1080)["resume_c"], 38.9)
+        for invalid in (rows[:3], [armed, begin, ready, end], [begin, armed, end, ready],
+                        [begin, armed, (10, ready[1].replace("=3 ", "=4 ")), end],
+                        [begin, armed, (10, ready[1].replace("389", "390")), end],
+                        [*rows, (20, "StartupPresent scene=307")]):
+            with self.assertRaises(ValueError):
+                screen_summary(invalid, 10, 20, 1080)
+
     def test_startup_present(self):
         begin = (20, "StartupPresent scene=307 shown=39 shaders=100 tests=1 done=0")
         end = (20, "StartupPresent scene=305 shown=99 shaders=220 tests=60 done=1")

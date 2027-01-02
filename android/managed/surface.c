@@ -395,10 +395,14 @@ static void cool_title(unsigned frame,unsigned color){
     const struct timespec tick={0,250000000};
     // Full HD heats up more during startup. Extend only the opt-in paired
     // title wait, preserving the same early-resume temperature and workload.
-    const unsigned max_ticks = getenv("ORI_PGO_COMPARE") && getenv("ORI_FHD_POOL8")
-        ? 24u * 60 * 4 : 12u * 60 * 4;
+    const int pair1080=getenv("ORI_PGO_COMPARE") && getenv("ORI_FHD_POOL8");
+    const unsigned max_ticks = pair1080 ? 24u * 60 * 4 : 12u * 60 * 4;
+    // A manually locked screen must never resume on a timer. The explicit
+    // screen-rest trial requires a foreground, unlocked, valid surface and
+    // cool battery. The host cancels the trial if the user does not return.
+    const int screen_rest=pair1080 && getenv("ORI_PGO_SCREEN_REST");
     unsigned n=0;
-    while(n<max_ticks && atomic_load(&title_rest)==-1){
+    while((n<max_ticks || screen_rest) && atomic_load(&title_rest)==-1){
         nanosleep(&tick,NULL);
         ++n;
     }

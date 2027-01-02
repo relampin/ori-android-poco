@@ -75,6 +75,26 @@ def startup_summary(native, tid, height, *, required=False):
     return dict(first_shown=begin[1], end_shown=end[1], exit_scene=end[0], tests=end[3])
 
 
+def screen_summary(native, pid, tid, height):
+    events = [(i, t, s) for i, (t, s) in enumerate(native) if s.startswith("ScreenRest ")]
+    if not events:
+        return None
+    pauses = [(i, t, s) for i, (t, s) in enumerate(native) if s.startswith("PgoRest ")]
+    if (len(events) != 2 or len(pauses) != 2 or height != 1080
+            or not pauses[0][0] < events[0][0] < events[1][0] < pauses[1][0]
+            or any(t != pid for _, t, _ in events) or any(t != tid for _, t, _ in pauses)
+            or any(s.startswith("StartupPresent ") for _, s in native)):
+        raise ValueError("Changed or mixed screen-rest session")
+    armed = re.fullmatch(r"ScreenRest armed surface=(\d+)", events[0][2])
+    ready = re.fullmatch(r"ScreenRest resumed surface=(\d+) battery=(\d+)", events[1][2])
+    if (not armed or not ready or not int(armed[1]) or armed[1] != ready[1]
+            or not 0 < int(ready[2]) <= 389 or not pauses[0][2].startswith("PgoRest begin ")
+            or not pauses[1][2].startswith("PgoRest end ")
+            or not pauses[1][2].endswith(" battery="+ready[2])):
+        raise ValueError("Surface or battery changed during screen rest")
+    return dict(surface=int(armed[1]), resume_c=int(ready[2])/10)
+
+
 def activation(log, pid, height):
     jobs = list(rows(log, pid, "OriJobs"))
     start = [(t, s) for t, s in jobs if s.startswith("PlayStart ")]
@@ -87,6 +107,7 @@ def activation(log, pid, height):
     first = int(m[1])
     native = list(rows(log, pid, "OriNative"))
     startup_summary(native, tid, height)
+    screen_summary(native, pid, tid, height)
     if [(t,s) for t,s in native if s.startswith("GuestSurface ")] != [
             (tid, "GuestSurface request="+SIZES[height])]:
         raise ValueError("Wrong resolution")
@@ -214,6 +235,9 @@ def replay(prefix, pid, height, launch, *, first_round=False, at_menu=False):
     startup = startup_summary(list(rows(launch, pid, "OriNative")), tid, height)
     if startup:
         report["startup_present"] = startup
+    screen = screen_summary(list(rows(launch, pid, "OriNative")), pid, tid, height)
+    if screen:
+        report["screen_rest"] = screen
     report["start_screen"] = "menu" if at_menu else "title"
     name = "pair-first-round.json" if first_round else "pair.json"
     Path(prefix+name).write_text(json.dumps(report,indent=2),encoding="utf8")
