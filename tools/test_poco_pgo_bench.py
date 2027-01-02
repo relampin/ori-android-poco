@@ -61,6 +61,20 @@ class PairTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 screen_summary(invalid, 10, 20, 1080)
 
+    def test_replacement_requires_complete_transfer_on_correct_threads(self):
+        native = [(20, "PgoRest begin frame=5150"), (10, "ScreenRest armed surface=1"),
+                  (10, "ScreenSwap lost surface=1"), (10, "ScreenSwap queued old=1 new=3"),
+                  (10, "ScreenRest resumed surface=3 battery=385"),
+                  (20, "PgoRest end frame=5150 ticks=3500 battery=385"),
+                  (20, "ScreenSwap ready width=1920 height=1080")]
+        self.assertEqual(screen_summary(native, 10, 20, 1080)["resumed_surface"], 3)
+        for broken in (native[:-1], [*native, native[-1]], native[:2]+native[3:],
+                       native[:4]+native[-1:]+native[4:6],
+                       [*native[:-1], (10,native[-1][1])],
+                       [*native[:-1], (20,native[-1][1].replace("1920","1280"))]):
+            with self.assertRaises(ValueError):
+                screen_summary(broken, 10, 20, 1080)
+
     def test_startup_present(self):
         begin = (20, "StartupPresent scene=307 shown=39 shaders=100 tests=1 done=0")
         end = (20, "StartupPresent scene=305 shown=99 shaders=220 tests=60 done=1")

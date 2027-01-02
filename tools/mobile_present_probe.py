@@ -42,6 +42,39 @@ namespace {
 '''
 
 
+def resume_wsi(src):
+    win="return reinterpret_cast<ANativeWindow*>(w);"
+    if src.count(win)!=1:
+        raise ValueError("Unexpected Android window mapping")
+    return ('extern "C" void* ori_active_window(void*);\n'+
+            src.replace(win,"return static_cast<ANativeWindow*>(ori_active_window(w));"))
+
+
+def resume_presenter(src):
+    """Replace only the presentation target. Keep the guest back buffer."""
+    marker="    if (m_presenter == nullptr)\n      CreatePresenter();"
+    if src.count(marker)!=1:
+        raise ValueError("Unexpected DXVK presenter initialization")
+    update=r"""
+    HWND activeWindow = reinterpret_cast<HWND>(ori_active_window(m_window));
+    if (activeWindow != m_window) {
+      m_device->waitForSubmission(&m_presentStatus);
+      m_device->waitForIdle();
+      if (m_device->getDeviceStatus() != VK_SUCCESS)
+        return DXGI_ERROR_DEVICE_RESET;
+      m_imageViews.clear();
+      m_presenter = nullptr;
+      m_presentStatus.result = VK_SUCCESS;
+      m_window = activeWindow;
+      CreatePresenter();
+      m_dirty = m_vsync;
+      __android_log_print(ANDROID_LOG_INFO, "OriNative",
+        "ScreenSwap ready width=%u height=%u", m_desc.Width, m_desc.Height);
+    }
+"""
+    return ('extern "C" void* ori_active_window(void*);\n'+src.replace(marker,update+marker))
+
+
 def generate(src):
     if hashlib.sha256(src.encode()).hexdigest() != "6db5413e377e28d995daea281b0c21d5f79a1e907cd23d4d57d4b054a6084fb7":
         raise ValueError("Unexpected DXVK swapchain source")

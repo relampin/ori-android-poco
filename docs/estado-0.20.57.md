@@ -65,3 +65,22 @@ Use `--screen-rest` no lugar de `--startup-present` com o segundo APK da 0.20.57
 Nesse modo, o temporizador não retoma a renderização com o celular bloqueado. A pausa depende do retorno do usuário ao app com a mesma superfície válida, tela interativa, foco, Android desbloqueado, estado térmico zero e bateria de até 38,9 °C. O monitor local encerra uma espera sem retorno após 22 minutos no título estável. Se estiver usando só o iniciador da linha de comando, é necessário encerrar manualmente um teste que fique aguardando. A análise da partida exige que a mesma geração da superfície apareça ao pausar e ao retomar.
 
 O segundo APK, de SHA-256 `e74ed7cf721b21d22c9cd90b7f5826f86419b93eb8945b8eab06027bf9cf250a`, passou em 144 testes Python, 128 casos de pausa ARM64 e na verificação de 9.504 caminhos do executor.
+
+No aparelho, esse APK reabriu a geração 5.356 e gravou até 5.394. Com a apresentação normal, chegou ao título em 261,01 s, com 47.874 shaders. O maior sensor subiu de 37,8 para 41,0 °C. Ao apagar a tela, o Android informou a perda da superfície e a desconexão da fila BLAST. O monitor encerrou a sessão no título. A política de ciclo de vida sozinha foi insuficiente nesse dispositivo.
+
+## Recriar a saída de vídeo após o desbloqueio
+
+O terceiro APK `e8d040f60c038dded5a584c23bbb2a7560bf5c134ad9a9340f7ad8b79051bf94` aceita uma única destruição seguida de criação no mesmo proprietário durante a pausa. A janela substituta precisa ter 1920 × 1080. O código retém uma referência à janela nova, aguarda o fim das submissões e o dispositivo ocioso, libera as vistas antigas e cria outro apresentador. O buffer usado pelo jogo permanece no dispositivo. Os demais ensaios continuam com a opção desligada.
+
+Para reproduzir essa variante, use a mesma preparação da comparação com PGO e adicione a opção de janela ao compilar e verificar.
+
+```powershell
+& $python -B tools/dx_android.py --trial --probe-present --lanes --stage-updates --compact-pool --title-window
+& $python -B tools/apk.py --managed --mobile --profiled --pgo-use --title-window
+& $python -B tools/test_managed.py --variant pgo-use --title-window --check
+& $python -B tools/test_title_window.py
+& $python -B tools/test_presenter.py
+& $python -B tools/poco_reuse.py resources-wide --paired 1080 --cool-title --screen-rest
+```
+
+A opção de janela cria uma biblioteca separada do DXVK com o mesmo bloco de 8 MiB. O ensaio no PC validou a propriedade das referências em ARM64 com janelas simuladas, a rejeição de resoluções divergentes e o descarte repetido. Após uma perda de superfície, o analisador exige uma sequência única de perda, substituição e confirmação na thread de apresentação. O roteiro local verifica pixels visíveis antes de acionar os menus.

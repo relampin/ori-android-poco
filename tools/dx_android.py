@@ -6,6 +6,9 @@ from pathlib import Path
 repo=LOCAL/"dxvk-native"
 build=OUT/"dx-android"
 compact="--compact-pool" in sys.argv
+resume="--title-window" in sys.argv
+if resume and not compact:
+    raise SystemExit("Title window requires the compact pool")
 if compact and "--stage-updates" not in sys.argv:
     raise SystemExit("Compact pool requires the staged DXVK trial")
 build.mkdir(exist_ok=True,parents=True)
@@ -140,6 +143,15 @@ if "--probe-present" in sys.argv:
     original=src/"d3d11/d3d11_swapchain.cpp"
     trial=gen/"d3d11_present_probe.cpp"
     data=mobile_present_probe.generate(original.read_text(encoding="utf8"))
+    if resume:
+        from mobile_present_probe import resume_presenter, resume_wsi
+        trial=gen/"d3d11_title_presenter.cpp"
+        data=resume_presenter(data)
+        wsi=ROOT/"android/android_wsi.cpp"
+        updated=gen/"android_title_wsi.cpp"
+        updated.write_text(resume_wsi(wsi.read_text(encoding="utf8")),encoding="utf8")
+        files.remove(wsi)
+        files.update((updated,ROOT/"android/dx/title_window.cpp"))
     if not trial.exists() or trial.read_text(encoding="utf8")!=data:
         trial.write_text(data,encoding="utf8")
     files.remove(original)
@@ -187,6 +199,7 @@ if "--probe-present" in sys.argv:target=build/"probe-present"
 if "--lanes" in sys.argv:target=build/"render-lanes"
 if "--stage-updates" in sys.argv:target=build/"stage-updates"
 if compact:target=build/"compact-pool"
+if resume:target=build/"title-window"
 target.mkdir(exist_ok=True)
 link=[BIN/"clang++.exe","--target=aarch64-linux-android28","-static-libstdc++","-Wl,-z,max-page-size=16384","-Wl,--no-undefined","-Wl,--gc-sections","-Wl,--strip-all"]
 rsp=(target if "--probe-present" in sys.argv else build)/"objects.rsp"

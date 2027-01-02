@@ -367,7 +367,7 @@ static void train_frame(int level){
 }
 #endif
 #if defined(ORI_PGO_TRAIN) || defined(ORI_PGO_USE)
-// One bounded rest before loading the save. Only the Unity worker waits.
+// One title rest before loading the save. Only the Unity worker waits.
 // The Activity continues to sample the battery and service the UI thread.
 static _Atomic int title_rest;
 JNIEXPORT jboolean JNICALL Java_com_poiopro_orinative_MainActivity_pgoTitleWaiting(JNIEnv *env,jclass cls){
@@ -376,6 +376,22 @@ JNIEXPORT jboolean JNICALL Java_com_poiopro_orinative_MainActivity_pgoTitleWaiti
 JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_resumePgoTitle(JNIEnv *env,jclass cls,jint tenths){
     int waiting=-1;
     if(tenths>0 && tenths<=389)atomic_compare_exchange_strong(&title_rest,&waiting,tenths);
+}
+JNIEXPORT jboolean JNICALL Java_com_poiopro_orinative_MainActivity_replacePgoSurface(
+        JNIEnv *env,jclass cls,jobject next){
+#ifdef ORI_TITLE_WINDOW
+    extern int ori_resume_window(ANativeWindow*,ANativeWindow*);
+    if(!next || !screen || atomic_load(&title_rest)!=-1 ||
+       !getenv("ORI_PGO_SCREEN_REST") || !getenv("ORI_FHD_POOL8"))return JNI_FALSE;
+    ANativeWindow *target=ANativeWindow_fromSurface(env,next);
+    if(!target)return JNI_FALSE;
+    int ok=!ANativeWindow_setBuffersGeometry(target,1920,1080,0) &&
+           ori_resume_window(screen,target);
+    ANativeWindow_release(target);
+    return ok?JNI_TRUE:JNI_FALSE;
+#else
+    return JNI_FALSE;
+#endif
 }
 static void cool_title(unsigned frame,unsigned color){
     static unsigned arrival;
@@ -541,6 +557,10 @@ JNIEXPORT void JNICALL Java_com_poiopro_orinative_MainActivity_closeDisplay(JNIE
         memset(windows_by_scene+i,0,sizeof(SceneWindow));
     }
     atomic_store(&preview_enabled,0);
+#ifdef ORI_TITLE_WINDOW
+    extern void ori_release_window(void);
+    ori_release_window();
+#endif
     if(screen) ANativeWindow_release(screen);
     screen=NULL;
 }

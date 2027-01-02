@@ -17,6 +17,8 @@ def main():
     version=parse(Path(__file__).resolve().parents[1]/"android/managed/AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]
     release=tuple(map(int,version.split(".")))
     variant=""
+    title_window="--title-window" in sys.argv
+    if title_window:sys.argv.remove("--title-window")
     if "--variant" in sys.argv:
         i=sys.argv.index("--variant")
         variant=sys.argv[i+1]
@@ -40,6 +42,12 @@ def main():
         dx="compact-pool"
         if digest(OUT/"dx-android"/dx/"libdxandroid.so")!="94201de2e3473b54d1fe334b258df3e48b5880e61b5c0b6b0da433652efaffa6":
             raise SystemExit("DXVK compact pool mismatch")
+    if title_window:
+        if version!="0.20.57-pgo-use":
+            raise SystemExit("Unexpected title-window variant")
+        dx="title-window"
+        if digest(OUT/"dx-android"/dx/"libdxandroid.so")!="f9cd74a7440ab575edf204124e354a71f5e027e85553d924037cc011ddf0d665":
+            raise SystemExit("DXVK title window mismatch")
     expected={"lib/arm64-v8a/libboot.so":built/"libunityboot.so",
               "lib/arm64-v8a/libdxandroid.so":OUT/"dx-android"/dx/"libdxandroid.so"}
     with zipfile.ZipFile(apk) as z:

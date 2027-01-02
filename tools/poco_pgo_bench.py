@@ -77,7 +77,8 @@ def startup_summary(native, tid, height, *, required=False):
 
 def screen_summary(native, pid, tid, height):
     events = [(i, t, s) for i, (t, s) in enumerate(native) if s.startswith("ScreenRest ")]
-    if not events:
+    swaps = [(i, t, s) for i, (t, s) in enumerate(native) if s.startswith("ScreenSwap ")]
+    if not events and not swaps:
         return None
     pauses = [(i, t, s) for i, (t, s) in enumerate(native) if s.startswith("PgoRest ")]
     if (len(events) != 2 or len(pauses) != 2 or height != 1080
@@ -87,12 +88,21 @@ def screen_summary(native, pid, tid, height):
         raise ValueError("Changed or mixed screen-rest session")
     armed = re.fullmatch(r"ScreenRest armed surface=(\d+)", events[0][2])
     ready = re.fullmatch(r"ScreenRest resumed surface=(\d+) battery=(\d+)", events[1][2])
-    if (not armed or not ready or not int(armed[1]) or armed[1] != ready[1]
+    if (not armed or not ready or not int(armed[1])
             or not 0 < int(ready[2]) <= 389 or not pauses[0][2].startswith("PgoRest begin ")
             or not pauses[1][2].startswith("PgoRest end ")
             or not pauses[1][2].endswith(" battery="+ready[2])):
         raise ValueError("Surface or battery changed during screen rest")
-    return dict(surface=int(armed[1]), resume_c=int(ready[2])/10)
+    old, new = int(armed[1]), int(ready[1])
+    if swaps or old != new:
+        expected = [(pid, f"ScreenSwap lost surface={old}"),
+                    (pid, f"ScreenSwap queued old={old} new={new}"),
+                    (tid, "ScreenSwap ready width=1920 height=1080")]
+        if (new != old+2 or [(t, s) for _, t, s in swaps] != expected
+                or not events[0][0] < swaps[0][0] < swaps[1][0] < events[1][0]
+                or swaps[2][0] <= pauses[1][0]):
+            raise ValueError("Missing or invalid presentation surface replacement")
+    return dict(surface=old, resumed_surface=new, resume_c=int(ready[2])/10)
 
 
 def activation(log, pid, height):

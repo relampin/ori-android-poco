@@ -13,6 +13,9 @@ variants=[v for v in ("apa","pgo-train","pgo-use") if "--"+v in sys.argv]
 if len(variants)>1 or (variants and not (managed and "--mobile" in sys.argv and "--profiled" in sys.argv)):
     raise SystemExit("Choose one diagnostic mode with --managed --mobile --profiled")
 variant=variants[0] if variants else ""
+title_window="--title-window" in sys.argv
+if title_window and variant!="pgo-use":
+    raise SystemExit("Title window requires --pgo-use")
 source=SRC/"managed" if managed else SRC
 basis=B
 dx=OUT/"dx-android"
@@ -36,6 +39,11 @@ if managed:
             dx=OUT/"dx-android/stage-updates"
             if hashlib.sha256((dx/"libdxandroid.so").read_bytes()).hexdigest()!="310102c10bcfb9b0994afd949dc1f0628eed2827e5609185956bfd95ccc343f2":
                 raise RuntimeError("Unexpected staged DXVK library")
+    if title_window:
+        import hashlib
+        dx=OUT/"dx-android/title-window"
+        if hashlib.sha256((dx/"libdxandroid.so").read_bytes()).hexdigest()!="f9cd74a7440ab575edf204124e354a71f5e027e85553d924037cc011ddf0d665":
+            raise RuntimeError("Unexpected title window DXVK library")
     if "--mobile" in sys.argv and b"ORI_PRESENT_REUSE" not in (dx/"libdxandroid.so").read_bytes():
         raise SystemExit("Rebuild DXVK with dx_android.py --trial --probe-present")
 classes=B/"classes"
@@ -99,6 +107,7 @@ if managed:
     # module-managed.o is compiled with AK_OFFLINE. Only its one-shot
     # Wwise posts use the offline entry in boot.c.
     extra_native=[source/"surface.c",source/"profile_store.c",source/"android_sound.c","-laaudio","-llog","-DMANAGED_EH","-Wl,--wrap=F_164712800",*["-Wl,--wrap="+f for f in frames]]
+    if title_window:extra_native.append("-DORI_TITLE_WINDOW")
     import mobile_continuations
     extra_native.extend(mobile_continuations.build(B))
     if "--mobile" in sys.argv:

@@ -141,6 +141,7 @@ public final class MainActivity extends Activity {
     private static native void previewDone(boolean hasColor);
     private static native boolean pgoTitleWaiting();
     private static native void resumePgoTitle(int tenths);
+    private static native boolean replacePgoSurface(Surface next);
     private boolean coolTitle;
     private boolean screenRest;
     private long restGeneration;
@@ -319,7 +320,7 @@ public final class MainActivity extends Activity {
             public void surfaceDestroyed(SurfaceHolder h){
                 if(screenRest && restGeneration!=0){
                     restSurfaceLost=true;
-                    Log.w(TAG,"ScreenRest surface lost");
+                    Log.i(TAG,"ScreenSwap lost surface="+restGeneration);
                 }
                 displays.destroyed(MainActivity.this);
                 pad.release();ready=false;run.setEnabled(false);
@@ -653,23 +654,28 @@ public final class MainActivity extends Activity {
     private boolean restCanResume(int tenths){
         if(!screenRest)return true;
         Surface surface=video.getHolder().getSurface();
-        if(restSurfaceLost || !ready || !surface.isValid())return false;
+        if(!ready || !surface.isValid())return false;
         if(restGeneration==0){
             long ticket=displays.ticket(this);
             if(ticket<=0)return false;
             restGeneration=ticket;
             Log.i(TAG,"ScreenRest armed surface="+restGeneration);
         }
-        if(!displays.valid(this,restGeneration)){
-            restSurfaceLost=true;
-            Log.w(TAG,"ScreenRest surface changed");
-            return false;
-        }
         if(tenths<=0 || tenths>389 || !hasWindowFocus() || !video.isShown()
                 || !getSystemService(PowerManager.class).isInteractive()
                 || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()
                 || getSystemService(PowerManager.class).getCurrentThermalStatus()!=PowerManager.THERMAL_STATUS_NONE)
             return false;
+        if(restSurfaceLost || !displays.valid(this,restGeneration)){
+            long next=displays.ticket(this);
+            if(!restSurfaceLost || next!=restGeneration+2 || !replacePgoSurface(surface)){
+                Log.w(TAG,"ScreenSwap rejected");
+                return false;
+            }
+            Log.i(TAG,"ScreenSwap queued old="+restGeneration+" new="+next);
+            restGeneration=next;
+            restSurfaceLost=false;
+        }
         Log.i(TAG,"ScreenRest resumed surface="+restGeneration+" battery="+tenths);
         restGeneration=0;
         return true;
