@@ -373,8 +373,12 @@ static void cool_title(unsigned frame,unsigned color){
     atomic_store(&title_rest,-1);
     __android_log_print(ANDROID_LOG_INFO,"OriNative","PgoRest begin frame=%u",frame);
     const struct timespec tick={0,250000000};
+    // Full HD heats up more during startup. Extend only the opt-in paired
+    // title wait, preserving the same early-resume temperature and workload.
+    const unsigned max_ticks = getenv("ORI_PGO_COMPARE") && getenv("ORI_FHD_POOL8")
+        ? 24u * 60 * 4 : 12u * 60 * 4;
     unsigned n=0;
-    while(n<2880 && atomic_load(&title_rest)==-1){
+    while(n<max_ticks && atomic_load(&title_rest)==-1){
         nanosleep(&tick,NULL);
         ++n;
     }

@@ -17,6 +17,7 @@ test=r"""
 static int flags;
 static unsigned slept;
 static char *setting(const char *key){
+    if(key[4]=='F')return (flags&16)?"1":0;
     if(key[8]=='D')return (flags&2)?"1":0;
     if(key[9]=='O' && key[10]=='M')return (flags&4)?"1":0;
     return (flags&1)?"1":0;
@@ -34,6 +35,7 @@ static int pretend_sleep(const struct timespec *tick,struct timespec *unused){
     if(slept==1)resume(-1);
     if(slept==2)resume(390);
     if(slept==3 && !(flags&8))resume(389);
+    if(slept==3000 && (flags&32))resume(389);
     return 0;
 }
 int check(int mode){
@@ -56,7 +58,7 @@ with TemporaryDirectory() as tmp:
                     "-Wl,--image-base=0x4000000","-x","c","-","-o",binary],
                    input=test,text=True,check=True)
     elf=lief.parse(str(binary))
-    for mode in range(16):
+    for mode in range(64):
         cpu=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
         cpu.mem_map(0x4000000,0x200000)
         for segment in elf.segments:
@@ -69,6 +71,8 @@ with TemporaryDirectory() as tmp:
         cpu.emu_start(elf.get_symbol("check").value,stop,count=500000)
         assert cpu.reg_read(UC_ARM64_REG_PC)==stop
         actual=cpu.reg_read(UC_ARM64_REG_X0)
-        expected=(2880 if mode&8 else 3) if mode&1 and mode&6 else 0
+        fullhd_pair = bool(mode&4 and mode&16)
+        timeout = (3000 if mode&32 else 5760) if fullhd_pair else 2880
+        expected=(timeout if mode&8 else 3) if mode&1 and mode&6 else 0
         assert actual==expected,(mode,actual,expected)
-    print("16 ARM64 title cooldown cases passed, including opt-in, stale color and timeout")
+    print("64 ARM64 title cooldown cases passed, including opt-in, stale color, late resume and timeout")
