@@ -1,6 +1,8 @@
 """Package the ARM64 diagnostic APK using a separate local test key."""
 from build import LOCAL,ROOT,OUT
 from boot import B,SRC,CC
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import re, subprocess, zipfile, struct, secrets, sys
 from xml.etree.ElementTree import parse
 
@@ -144,23 +146,26 @@ if "--link-only" in sys.argv: raise SystemExit(0)
 run("javac","-encoding","UTF-8","--release","8","-classpath",JAR,"-d",classes,source/"MainActivity.java",*extra_java)
 run("java","-cp",BT/"lib/d8.jar","com.android.tools.r8.D8","--min-api","28","--lib",JAR,
     "--output",B,*classes.rglob("*.class"))
-run(BT/"aapt2.exe","link","-I",JAR,"--manifest",manifest,"-o",B/"base.apk")
-with zipfile.ZipFile(B/"base.apk","a",zipfile.ZIP_DEFLATED,compresslevel=1 if managed else 6) as z:
-    z.write(B/"classes.dex","classes.dex")
-    if managed and "--mobile" in sys.argv:
-        z.write(SRC/"third_party/bcdec/LICENSE","assets/licenses/bcdec.txt")
-    z.write(dx/"libdxandroid.so","lib/arm64-v8a/libdxandroid.so")
-    z.write(LOCAL/"dxvk-native"/"LICENSE","assets/licenses/DXVK-Native.txt")
-    z.writestr("assets/licenses/Android-port.txt","Based on DXVK Native 1.9.2b, modified for Android ARM64. Android WSI, NEON, combined DXGI/D3D11 and a limited RGBA test path.")
-    z.write(B/"libunityboot.so","lib/arm64-v8a/libboot.so")
-run(BT/"zipalign.exe","-f","-P","16","4",B/"base.apk",B/"aligned.apk")
 if not key.exists():
     if not secret.exists():
         secret.write_text(secrets.token_hex(24),encoding="ascii")
     run("keytool","-genkeypair","-keystore",key,"-storepass:file",secret,"-keypass:file",secret,
         "-alias","ori-local","-keyalg","RSA","-keysize","3072","-validity","3650","-dname","CN=Android Local Test")
 signer=BT/"lib/apksigner.jar"
-run("java","-jar",signer,"sign","--ks",key,"--ks-pass","file:"+str(secret),"--out",apk,B/"aligned.apk")
+# Keep only the signed APK and its verification inputs, even on a failed build.
+with TemporaryDirectory(dir=B, prefix="package-") as work:
+    raw,aligned=Path(work)/"base.apk",Path(work)/"aligned.apk"
+    run(BT/"aapt2.exe","link","-I",JAR,"--manifest",manifest,"-o",raw)
+    with zipfile.ZipFile(raw,"a",zipfile.ZIP_DEFLATED,compresslevel=1 if managed else 6) as z:
+        z.write(B/"classes.dex","classes.dex")
+        if managed and "--mobile" in sys.argv:
+            z.write(SRC/"third_party/bcdec/LICENSE","assets/licenses/bcdec.txt")
+        z.write(dx/"libdxandroid.so","lib/arm64-v8a/libdxandroid.so")
+        z.write(LOCAL/"dxvk-native"/"LICENSE","assets/licenses/DXVK-Native.txt")
+        z.writestr("assets/licenses/Android-port.txt","Based on DXVK Native 1.9.2b, modified for Android ARM64. Android WSI, NEON, combined DXGI/D3D11 and a limited RGBA test path.")
+        z.write(B/"libunityboot.so","lib/arm64-v8a/libboot.so")
+    run(BT/"zipalign.exe","-f","-P","16","4",raw,aligned)
+    run("java","-jar",signer,"sign","--ks",key,"--ks-pass","file:"+str(secret),"--out",apk,aligned)
 run("java","-jar",signer,"verify","--verbose",apk)
 print(apk)
 
