@@ -439,7 +439,7 @@ public final class MainActivity extends Activity {
                     String nativeJobs=steady?"logicsteady":getIntent().getStringExtra("nativejobs");
                     // Explicit, uninstrumented task-0 crossover. The normal launcher
                     // and the other experimental modes stay restricted to 720p.
-                    boolean paired = testedPoco && release.equals("0.20.56-pgo-use")
+                    boolean paired = testedPoco && release.equals("0.20.57-pgo-use")
                             && getIntent().getBooleanExtra("pgoCompare",false)
                             && getIntent().getBooleanExtra("autocheck",false)
                             && "logicsteady".equals(nativeJobs) && reuse
@@ -496,7 +496,11 @@ public final class MainActivity extends Activity {
                             && !getIntent().getBooleanExtra("presentprobe",false)
                             && !getIntent().getBooleanExtra("rcpcbench",false)){
                         android.system.Os.setenv("ORI_LOGIC",nativeJobs,true);
-                        if(paired)android.system.Os.setenv("ORI_PGO_COMPARE","1",true);
+                        if(paired){
+                            android.system.Os.setenv("ORI_PGO_COMPARE","1",true);
+                            if(fullHD && coolTitle && getIntent().getBooleanExtra("startupPresent",false))
+                                android.system.Os.setenv("ORI_STARTUP_PRESENT","1",true);
+                        }
                         String resources=getIntent().getStringExtra("resources");
                         if("logicsteady".equals(nativeJobs) && getIntent().getBooleanExtra("autocheck",false)
                                 && !getIntent().getBooleanExtra("workercost",false)

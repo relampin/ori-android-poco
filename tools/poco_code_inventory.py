@@ -1,10 +1,11 @@
-"""Count mapped entry points in the signed 0.20.56 PGO-use Android library."""
+"""Count mapped entry points in the signed PGO-use Android library."""
 import hashlib
 import json
 import re
 import zipfile
 
-from build import OUT
+from build import OUT, ROOT
+from xml.etree.ElementTree import parse
 from test_mobile_wide import library
 
 HEADERS = {
@@ -21,8 +22,11 @@ def digest(stream):
     return h.hexdigest()
 
 
+VERSION = parse(ROOT/"android/managed/AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]
+
+
 def inventory():
-    apk = OUT/"Ori-Diagnostico-0.20.56-pgo-use.apk"
+    apk = OUT/f"Ori-Diagnostico-{VERSION}-pgo-use.apk"
     with apk.open("rb") as src:
         report = dict(apk_sha256=digest(src), abi="arm64-v8a", modules={})
     with zipfile.ZipFile(apk) as package:
@@ -53,6 +57,6 @@ def inventory():
 
 if __name__ == "__main__":
     result = inventory()
-    path = OUT/"managed/coverage-0.20.56-pgo-use.json"
+    path = OUT/f"managed/coverage-{VERSION}-pgo-use.json"
     path.write_text(json.dumps(result,indent=2),encoding="utf8")
     print(result)

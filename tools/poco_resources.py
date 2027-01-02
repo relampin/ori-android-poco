@@ -126,11 +126,11 @@ def check_spawn_inputs(log, pid, expected):
 
 def clean_release(release, trial):
     """Only the final PGO binary can join the two clean wide comparisons."""
-    if release == "versionName=0.20.56-pgo-use":
+    if release in ("versionName=0.20.56-pgo-use","versionName=0.20.57-pgo-use"):
         return trial in ("resources-wide", "resources-wide330")
     if release in ("versionName=0.20.52", "versionName=0.20.53"):
         return trial in RESOURCE_MODES
-    return (release in ("versionName=0.20.54", "versionName=0.20.55", "versionName=0.20.56")
+    return (release in ("versionName=0.20.54", "versionName=0.20.55", "versionName=0.20.56", "versionName=0.20.57")
             and (trial in RESOURCE_MODES or trial in LOGIC_BATCHES))
 
 
@@ -157,16 +157,16 @@ def measure(prefix, pid, trial, route, launch=None, snapshots=(), *, expected_ke
         check_spawn_inputs(start, pid, expected_keys)
     tid, first = steady_start(start, pid, unit)
     details = validate(start, pid, tid, first, trial)
-    if release in ("versionName=0.20.54","versionName=0.20.55","versionName=0.20.56","versionName=0.20.56-pgo-use") and details["mode"]=="base" and not details["staged_updates"]:
+    if release in ("versionName=0.20.54","versionName=0.20.55","versionName=0.20.56","versionName=0.20.57","versionName=0.20.56-pgo-use","versionName=0.20.57-pgo-use") and details["mode"]=="base" and not details["staged_updates"]:
         raise ValueError("Missing staged DXVK control")
     if launch:
         tid, first = resumed_steady_start(start, log, pid, unit)
         if "ResourcesOff " in log or "ResourcesOn " in log:
             raise ValueError("Unexpected change in resource mode")
     details["version"] = release.removeprefix("versionName=")
-    if details["version"] in ("0.20.55","0.20.56","0.20.56-pgo-use") and details["staged_updates"]:
+    if details["version"] in ("0.20.55","0.20.56","0.20.57","0.20.56-pgo-use","0.20.57-pgo-use") and details["staged_updates"]:
         details["pool_mib"] = pool_size(start,pid)
-        if details["version"] == "0.20.56-pgo-use" and details["pool_mib"] != 8:
+        if details["version"] in ("0.20.56-pgo-use","0.20.57-pgo-use") and details["pool_mib"] != 8:
             raise ValueError("Unexpected DXVK pool for PGO comparison")
     details["route"] = route
     if expected_keys is not None:

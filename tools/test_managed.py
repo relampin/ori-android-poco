@@ -36,7 +36,7 @@ def main():
         dx="stage-updates"
         if digest(OUT/"dx-android"/dx/"libdxandroid.so")!="310102c10bcfb9b0994afd949dc1f0628eed2827e5609185956bfd95ccc343f2":
             raise SystemExit("DXVK diferente do usado no percurso da 0.20.53.")
-    if release==(0,20,56):
+    if release in ((0,20,56),(0,20,57)):
         dx="compact-pool"
         if digest(OUT/"dx-android"/dx/"libdxandroid.so")!="94201de2e3473b54d1fe334b258df3e48b5880e61b5c0b6b0da433652efaffa6":
             raise SystemExit("DXVK compact pool mismatch")
@@ -107,7 +107,7 @@ def main():
             raise SystemExit("Instalação não confirmada.")
     receipt=dict(report,package=pkg,version=version,apk_sha256=want,
         scene_inputs=[Path(p).name for p in scene_paths if p!="-"],effect_preview=preview,installed_verified=True)
-    if release==(0,20,56):
+    if release in ((0,20,56),(0,20,57)):
         receipt.update(pool_trial_mib=8,dx_sha256=digest(expected["lib/arm64-v8a/libdxandroid.so"]))
     (OUT/"managed"/f"apk-{version}-install.json").write_text(json.dumps(receipt,indent=2),encoding="utf8")
     print("Instalação verificada no Poco.",flush=True)

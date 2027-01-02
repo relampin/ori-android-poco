@@ -1,4 +1,4 @@
-"""SurfaceFlinger A/B measurement for the explicit 0.20.56 PGO comparison."""
+"""SurfaceFlinger A/B measurement for the explicit PGO comparison."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -52,6 +52,29 @@ def menu_keys(log, pid, *, at_menu=False):
     return before+4
 
 
+def startup_summary(native, tid, height, *, required=False):
+    """Verify that any skipped presentation is confined to early loading."""
+    markers = [(i, t, msg) for i, (t, msg) in enumerate(native)
+               if msg.startswith("StartupPresent ")]
+    if not markers and not required:
+        return None
+    rest = [i for i, (t, msg) in enumerate(native)
+            if t == tid and msg.startswith("PgoRest begin ")]
+    if (height != 1080 or len(markers) != 2 or len(rest) != 1
+            or markers[-1][0] >= rest[0] or any(t != tid for _, t, _ in markers)):
+        raise ValueError("Missing or misplaced startup presentation evidence")
+    pattern = r"StartupPresent scene=(-?\d+) shown=(\d+) shaders=(\d+) tests=(\d+) done=([01])"
+    parsed = [re.fullmatch(pattern, msg) for _, _, msg in markers]
+    if not all(parsed):
+        raise ValueError("Malformed startup presentation evidence")
+    begin, end = [tuple(map(int, m.groups())) for m in parsed]
+    if (begin[0] != 307 or min(begin[1:3]) < 1 or begin[3:] != (1, 0)
+            or end[0] == 307 or end[4] != 1 or end[2] < begin[2]
+            or not 1 <= end[3] <= end[1]-begin[1]+1):
+        raise ValueError("Inconsistent startup presentation evidence")
+    return dict(first_shown=begin[1], end_shown=end[1], exit_scene=end[0], tests=end[3])
+
+
 def activation(log, pid, height):
     jobs = list(rows(log, pid, "OriJobs"))
     start = [(t, s) for t, s in jobs if s.startswith("PlayStart ")]
@@ -63,6 +86,7 @@ def activation(log, pid, height):
         raise ValueError("Unexpected activation frame or unit")
     first = int(m[1])
     native = list(rows(log, pid, "OriNative"))
+    startup_summary(native, tid, height)
     if [(t,s) for t,s in native if s.startswith("GuestSurface ")] != [
             (tid, "GuestSurface request="+SIZES[height])]:
         raise ValueError("Wrong resolution")
@@ -187,6 +211,9 @@ def replay(prefix, pid, height, launch, *, first_round=False, at_menu=False):
     check_spawn_inputs(launch,pid,keys)
     report = analyze(events,edges,buffers,height,pid,tid,first,keys)
     report["rounds"] = len(report["by_round"])
+    startup = startup_summary(list(rows(launch, pid, "OriNative")), tid, height)
+    if startup:
+        report["startup_present"] = startup
     report["start_screen"] = "menu" if at_menu else "title"
     name = "pair-first-round.json" if first_round else "pair.json"
     Path(prefix+name).write_text(json.dumps(report,indent=2),encoding="utf8")
@@ -196,7 +223,7 @@ def replay(prefix, pid, height, launch, *, first_round=False, at_menu=False):
 
 def measure(prefix, pid, height, launch, *, check=None, at_menu=False):
     phone, info = device()
-    if info["model"]!="2311DRK48I" or phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()!="versionName=0.20.56-pgo-use":
+    if info["model"]!="2311DRK48I" or phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip() not in ("versionName=0.20.56-pgo-use","versionName=0.20.57-pgo-use"):
         raise ValueError("Unexpected device or APK")
     tid,first=activation(launch,pid,height)
     check_spawn_inputs(launch,pid,menu_keys(launch,pid,at_menu=at_menu))

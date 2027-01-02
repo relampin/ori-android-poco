@@ -1,0 +1,32 @@
+# 0.20.57 · Inicialização em 1080p no POCO X6 Pro
+
+## Hipótese
+
+Na [0.20.56](estado-0.20.56.md#preparação-do-teste-em-1080p) a bateria chegou ao fim da pausa no título acima do limite de 40,2 °C em três sessões. Na tentativa iniciada a 37,2 °C, a janela do Android levou 262,1 s até a pausa. Em quatro blocos de 120 quadros da cena 307, o tempo médio da chamada de apresentação ficou entre 22 e 25 ms, com cerca de 0,3 ms de CPU na thread por chamada. Esse tempo inclui espera. A hipótese é que apresentar menos imagens durante essa etapa reduza o tempo total de abertura ou a subida de temperatura.
+
+## Experimento
+
+O [controle de apresentação](../android/managed/startup_present.h) funciona no APK de comparação com o perfil da 0.20.56, DXVK com blocos de 8 MiB e pedido de 1920 × 1080. O caminho de abertura pelo ícone continua em 720p.
+
+* Na cena 307, é preciso haver avanço do contador de shaders, uma amostra com imagem nos últimos 120 quadros e uma chamada sem sincronização nem sinalizadores especiais.
+* A ponte pode trocar uma apresentação por `DXGI_PRESENT_TEST`. Ela devolve o resultado do DXVK, mantém a preparação da cena e aguarda uma apresentação real bem-sucedida para autorizar outro teste. As sondagens ficam fora da contagem de apresentações.
+* A primeira saída da cena ou entrada de controle desativa a intervenção até o fim do processo. O analisador verifica os dois eventos `StartupPresent` antes da pausa no título.
+* O teste usa o mesmo perfil do LLVM nas duas resoluções. Na cena 299, o executor alterna a lógica com e sem PGO na mesma sessão. O SurfaceFlinger fornece as apresentações efetivas. A comparação exige buffers da resolução solicitada e pelo menos uma rodada completa ABBA após o aquecimento.
+
+## Reproduzir
+
+Com a variante `0.20.57-pgo-use` instalada, use o ambiente Python local conforme as [instruções da 0.20.56](estado-0.20.56.md). Para o controle de abertura, retire somente `--startup-present`.
+
+```powershell
+& $python -B tools/poco_reuse.py resources-wide --paired 1080 --cool-title --startup-present
+& $python -B tools/poco_startup.py HISTORICO TERMICO_JSONL PID --require-startup-present
+& $python -B tools/poco_pgo_bench.py PREFIXO PID 1080 HISTORICO_DA_PARTIDA
+```
+
+O primeiro comando abre o app. Os demais dependem de evidência externa. Guarde o logcat em formato `threadtime` desde a abertura, inclusive as tags OriNative, OriTextures, OriJobs e OriPerf. Registre no arquivo térmico uma linha JSON por leitura com `[epoch_em_segundos, [temperaturas_de_bateria_em_C], estado_termico]`. O analisador aceita a diferença de relógio PC menos celular em segundos com `--clock-offset`. Use a mesma zona horária. A faixa no título considera o maior sensor de cada leitura até dez segundos antes ou depois da pausa. A temperatura com o USB conectado não permite concluir o consumo em watts.
+
+O monitor local permite retomar a pausa até 38,9 °C. Ao expirar, exige três leituras recentes de até 40,2 °C e estado térmico zero. O ensaio é interrompido com qualquer leitura de bateria a partir de 44,5 °C ou estado térmico a partir de 2. Faça a coleta da partida assim que aparecerem `PlayStart` e `ResourcesOn`. Para reanalisar medições salvas, acrescente `--replay` ao último comando.
+
+## Verificações de 02/01/2027
+
+O APK assinado `8c77d2f1808a72b1d3ad8a333e990256377f077e23f29d157433784199b0e5bf` foi instalado por atualização no POCO. O PC verificou 9.504 caminhos ARM64, o teste de apresentação com 4.000 ciclos sintéticos, 64 casos de pausa e 142 testes Python. A compilação preservou a biblioteca DXVK da comparação anterior.

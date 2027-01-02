@@ -47,12 +47,12 @@ def main():
     args = p.parse_args()
     phone, info = device()
     version = phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1").strip().removeprefix("versionName=")
-    if (version not in ("0.20.53","0.20.54","0.20.55","0.20.56") or (version=="0.20.53" and args.mode in LOGIC_BATCHES)
-            or (args.mode=="logic-compare" and version not in ("0.20.55","0.20.56"))):
+    if (version not in ("0.20.53","0.20.54","0.20.55","0.20.56","0.20.57") or (version=="0.20.53" and args.mode in LOGIC_BATCHES)
+            or (args.mode=="logic-compare" and version not in ("0.20.55","0.20.56","0.20.57"))):
         raise SystemExit("Versão incompatível com o teste solicitado.")
     folder = Path(__file__).resolve().parents[1]/"build"
     record = folder/"managed"/f"apk-{version}-install.json"
-    if version=="0.20.56":
+    if version in ("0.20.56","0.20.57"):
         args.compact_pool=True
     elif args.compact_pool:
         if version!="0.20.55":

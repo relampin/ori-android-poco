@@ -26,7 +26,7 @@ if managed:
         dx=OUT/"dx-android/render-lanes"
         # 0.20.54 uses the same verified optional transfer branch as the
         # .53 trial. Only ORI_RESOURCES=base selects it, never the launcher.
-        if parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]=="0.20.56":
+        if parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"] in ("0.20.56","0.20.57"):
             import hashlib
             dx=OUT/"dx-android/compact-pool"
             if hashlib.sha256((dx/"libdxandroid.so").read_bytes()).hexdigest()!="94201de2e3473b54d1fe334b258df3e48b5880e61b5c0b6b0da433652efaffa6":
@@ -43,8 +43,9 @@ classes.mkdir(parents=True,exist_ok=True)
 version=parse(source/"AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"]
 manifest=source/"AndroidManifest.xml"
 if variant:
+    base_version=version
     version+="-"+variant
-    xml=manifest.read_text(encoding="utf8").replace('0.20.56"',version+'"')
+    xml=manifest.read_text(encoding="utf8").replace('android:versionName="'+base_version+'"','android:versionName="'+version+'"',1)
     if variant=="apa":
         xml=xml.replace("<activity ", '<profileable android:shell="true"/>\n        <activity ')
     manifest=B/"AndroidManifest.xml"

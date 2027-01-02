@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from poco_pgo_bench import ORDER, activation, analyze, boundaries, replay, menu_keys
+from poco_pgo_bench import ORDER, activation, analyze, boundaries, replay, menu_keys, startup_summary
 
 
 def fixtures(*, reverse_second=False):
@@ -46,6 +46,24 @@ def start_log(size):
 
 
 class PairTests(unittest.TestCase):
+    def test_startup_present(self):
+        begin = (20, "StartupPresent scene=307 shown=39 shaders=100 tests=1 done=0")
+        end = (20, "StartupPresent scene=305 shown=99 shaders=220 tests=60 done=1")
+        rest = (20, "PgoRest begin frame=110")
+        self.assertEqual(startup_summary([begin, end, rest], 20, 1080)["tests"], 60)
+        self.assertIsNone(startup_summary([rest], 20, 1080))
+        with self.assertRaises(ValueError):
+            startup_summary([rest], 20, 1080, required=True)
+        for native in ([begin, rest], [begin, rest, end], [end, begin, rest],
+                       [begin, (22, end[1]), rest], [begin, end, end, rest],
+                       [begin, (20, end[1].replace("60 ", "62 ")), rest],
+                       [begin, (20, end[1].replace("305", "307")), rest],
+                       [begin, (20, end[1]+" extra"), rest]):
+            with self.subTest(native=native), self.assertRaises(ValueError):
+                startup_summary(native, 20, 1080)
+        with self.assertRaises(ValueError):
+            startup_summary([begin, end, rest], 20, 720)
+
     def test_title_input_baseline(self):
         prefix="01-02 01:21:39.345 10 20 I OriNative: "
         begin=prefix+"PgoRest begin frame=4859\n"

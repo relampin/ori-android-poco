@@ -1,5 +1,7 @@
 # Ori and the Will of the Wisps no Poco X6 Pro
 
+**0.20.57 · [Abertura em 1080p e teste de PGO](docs/estado-0.20.57.md)** · O APK de comparação permite reduzir as apresentações na tela durante o carregamento da cena 307. O experimento exige ativação explícita e fica desligado pelo ícone. A medição de FPS usa a cena 299.
+
 **0.20.56 · [Proteção dos saves, LLVM PGO e Android Performance Analyzer](docs/estado-0.20.56.md)** · Os 14 testes isolados de recuperação passaram no PC e no POCO. Em 02/01/2027 o LLVM gravou o primeiro perfil completo de 1.200 quadros no Pântano Tinteiro. A versão recompilada com esse perfil foi instalada e reabriu a geração 5.127 do jogador. A comparação com e sem PGO usa a mesma cena em cada resolução. A meta é sustentar 60 FPS, de preferência em 1920 × 1080, com 16,67 ms por quadro.
 
 **Resultado do PGO em 720p.** Com Ori parado na cena 299, a média foi de 21,79 FPS sem PGO e 21,60 FPS com PGO. As duas rodadas deram resultados em direções opostas. [Medições de 02/01/2027](docs/estado-0.20.56.md).

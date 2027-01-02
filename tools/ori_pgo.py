@@ -1,4 +1,4 @@
-"""Merge local 0.20.56 ARM64 training profiles with the project's NDK."""
+"""Merge local ARM64 training profiles with the project's NDK."""
 import argparse
 import hashlib
 import json
@@ -39,7 +39,7 @@ def pull(pid, frames=1200):
     if info["model"] != "2311DRK48I" or pid <= 0:
         raise ValueError("Unexpected POCO or PID")
     version = phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1")
-    if version.strip() != "versionName=0.20.56-pgo-train":
+    if version.strip() not in ("versionName=0.20.56-pgo-train","versionName=0.20.57-pgo-train"):
         raise ValueError("Install the signed training APK before collecting")
     log = phone("shell", f"logcat -d --pid={pid} -v threadtime -s OriNative:I OriJobs:I")
     check_write(log, pid, frames)

@@ -182,6 +182,26 @@ JNIEXPORT jlongArray JNICALL Java_com_poiopro_orinative_MainActivity_graphicsMem
 // Publish one consistent progress snapshot from the rendering thread.
 static _Atomic uint64_t progress;
 extern unsigned graphics_shaders;
+#ifdef ORI_LOGIC_TRIAL
+#include "startup_present.h"
+int ori_loading_probe(unsigned shown,unsigned sync,unsigned flags){
+    static int enabled=-1;
+    static StartupPresent loading;
+    if(enabled<0)enabled=getenv("ORI_STARTUP_PRESENT") && getenv("ORI_PGO_COMPARE")
+        && getenv("ORI_FHD_POOL8");
+    if(!enabled)return 0;
+    int scene=atomic_load_explicit(&requested_level,memory_order_relaxed);
+    unsigned color=atomic_load_explicit(&last_color,memory_order_relaxed);
+    int probe=startup_probe(&loading,scene,shown,color,graphics_shaders,
+        __atomic_load_n(&keys_consumed,__ATOMIC_RELAXED),sync,flags);
+    if(loading.done || (probe && loading.probes==1))
+        __android_log_print(ANDROID_LOG_INFO,"OriNative",
+            "StartupPresent scene=%d shown=%u shaders=%u tests=%u done=%u",
+            scene,shown,graphics_shaders,loading.probes,loading.done);
+    if(loading.done)enabled=0;
+    return probe;
+}
+#endif
 JNIEXPORT jlong JNICALL Java_com_poiopro_orinative_MainActivity_loadingProgress(JNIEnv *env,jclass cls){
     uint64_t value=atomic_load(&progress);
 #ifdef MANAGED_EH

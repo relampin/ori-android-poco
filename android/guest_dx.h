@@ -304,6 +304,15 @@ static void guest_graphics(CPU *c,uint64_t addr) {
     if(wrapped && !A2) {RET(0x80070057);return;}
     if(wrapped) wr64(A2,0);
 #ifdef ORI_LOGIC_TRIAL
+    extern int ori_loading_probe(unsigned,unsigned,unsigned);
+    if((kind==10 || kind==13) && slot==8 &&
+       ori_loading_probe(graphics_presents,(unsigned)a[1],(unsigned)a[2])){
+        // The pinned DXVK path checks the swap chain and device on TEST.
+        // Forward its HRESULT and never register a display or a PixelCopy.
+        a[2]=1; // DXGI_PRESENT_TEST
+        unsigned result=native_dx(kind,slot,obj->object,a,&out);
+        RET(result);return;
+    }
     int track=ori_track_io && (kind==10 || kind==13) && slot==8 && !(A2&1);
     uint64_t begin=track?ori_stage_start():0;
 #endif

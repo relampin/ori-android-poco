@@ -1,4 +1,4 @@
-"""Start a 720p presentation trial without replacing data."""
+"""Start a POCO presentation trial without replacing data."""
 import argparse
 import re
 from phone_test import device
@@ -6,7 +6,8 @@ from phone_test import device
 PACKAGE="com.poiopro.orinative"
 
 
-VERSIONS={f"0.20.{n}":n for n in range(33,57) if n!=36}
+VERSIONS={f"0.20.{n}":n for n in range(33,58) if n!=36}
+PGO_VERSIONS=("0.20.56","0.20.57")
 LOGIC_BATCHES={f"resources-{batch}{suffix}":(batch,unit,bool(suffix))
                for batch,unit in (("wide",2540),("wide330",2541)) for suffix in ("","-timing")}
 RESOURCE_MODES={f"resources-{mode}{suffix}":(mode,bool(suffix))
@@ -28,7 +29,8 @@ LOGIC_RELEASES={
 }
 
 
-def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,cool_title=False):
+def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,cool_title=False,
+          startup_present=False):
     phone,info=connected if connected is not None else device()
     if info["model"]!="2311DRK48I":
         raise SystemExit("Modelo diferente do POCO testado.")
@@ -38,16 +40,19 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,coo
     version=phone("shell",f"dumpsys package {PACKAGE} | grep versionName | head -1")
     version=version.strip().removeprefix("versionName=")
     release=version
-    if paired is not None and (release!="0.20.56-pgo-use" or paired not in (720,1080)
+    if startup_present and (release!="0.20.57-pgo-use" or paired!=1080 or not cool_title):
+        raise ValueError("Startup presentation requires 0.20.57-pgo-use, --paired 1080 and --cool-title")
+    if paired is not None and (release not in {v+"-pgo-use" for v in PGO_VERSIONS} or paired not in (720,1080)
                                or mode!="resources-wide" or log_big or stream_hints):
-        raise ValueError("Paired FPS requires the 0.20.56 PGO-use APK and clean resources-wide")
-    training=version=="0.20.56-pgo-train"
-    if training or version in ("0.20.56-apa","0.20.56-pgo-use"):
+        raise ValueError("Paired FPS requires a supported PGO-use APK and clean resources-wide")
+    base,_,suffix=version.partition("-")
+    training=base in PGO_VERSIONS and suffix=="pgo-train"
+    if base in PGO_VERSIONS and suffix in ("pgo-train","apa","pgo-use"):
         if mode not in ("resources-wide","resources-wide330"):
             raise SystemExit("Use resources-wide or resources-wide330 for this diagnostic APK.")
-        version="0.20.56"
+        version=base
     if version not in VERSIONS:
-        raise SystemExit("Use uma das versões 0.20.33 a 0.20.35 ou 0.20.37 a 0.20.56 com reuso.")
+        raise SystemExit("Use uma das versões 0.20.33 a 0.20.35 ou 0.20.37 a 0.20.57 com reuso.")
     if phone("shell",f"pidof {PACKAGE} || true"):
         raise SystemExit("O jogo já está rodando. A execução atual foi preservada.")
     args=["--ez","autocheck","true","--ez","inspectpasses","false","--ez","inspectactor","false"]
@@ -58,6 +63,7 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,coo
         args+=["--ez","pgoCoolTitle","true"]
     if paired is not None:
         args+=["--ez","pgoCompare","true"]
+        if startup_present:args+=["--ez","startupPresent","true"]
         if paired==1080:
             args+=["--ez","fullhd","true","--ez","pool8","true"]
     if log_big:
@@ -70,7 +76,7 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,coo
             raise SystemExit("Leitura antecipada requer a 0.20.50 ou superior e um ensaio compatível.")
         args+=["--ez","streamhints","true"]
     if mode == "logic-compare":
-        if VERSIONS[version]<55:raise SystemExit("A comparação requer a 0.20.56.")
+        if VERSIONS[version]<55:raise SystemExit("A comparação requer a 0.20.55 ou superior.")
         args+=["--es","nativejobs","logicsteady","--es","resources","base",
                "--es","logicbatch","compare","--ez","resourcetiming","true"]
     if mode in RESOURCE_MODES or mode in LOGIC_BATCHES:
@@ -89,16 +95,16 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,coo
         args+=["--ez","reusepresent","true"]
     if mode in ("workers","textures"):
         if VERSIONS[version]<37:
-            raise SystemExit("O diagnóstico de tarefas e o teste de texturas requerem as versões 0.20.37 a 0.20.56.")
+            raise SystemExit("O diagnóstico de tarefas e o teste de texturas requerem as versões 0.20.37 a 0.20.57.")
         args+=["--ez","workercost" if mode=="workers" else "parallelbc7","true"]
     if mode in ("scheduler","pooltextures"):
-        if VERSIONS[version]<41:raise SystemExit("O escalonador requer a 0.20.41 a 0.20.56.")
+        if VERSIONS[version]<41:raise SystemExit("O escalonador requer a 0.20.41 a 0.20.57.")
         args+=["--es","nativejobs","copy" if mode=="scheduler" else "textures"]
     if mode in ("split","splitcost","splitorder"):
-        if VERSIONS[version]<44:raise SystemExit("O executor de desenho por lotes requer a 0.20.44 a 0.20.56.")
+        if VERSIONS[version]<44:raise SystemExit("O executor de desenho por lotes requer a 0.20.44 a 0.20.57.")
         args+=["--es","nativejobs",mode]
     if mode=="dual":
-        if VERSIONS[version]<42:raise SystemExit("O teste das tarefas 0 e 11 requer a 0.20.42 a 0.20.56.")
+        if VERSIONS[version]<42:raise SystemExit("O teste das tarefas 0 e 11 requer a 0.20.42 a 0.20.57.")
         args+=["--es","nativejobs","dual"]
     if mode in LOGIC_RELEASES:
         if VERSIONS[version]<LOGIC_RELEASES[mode]:
@@ -107,7 +113,7 @@ def start(mode,*,connected=None,stream_hints=False,log_big=False,paired=None,coo
         if mode.endswith("cost"):args+=["--ez","workercost","true"]
     if mode=="profile":
         if VERSIONS[version]<40:
-            raise SystemExit("O perfil de funções por tarefa requer a 0.20.40 a 0.20.56.")
+            raise SystemExit("O perfil de funções por tarefa requer a 0.20.40 a 0.20.57.")
         args+=["--ez","samplecpu","true"]
     if mode=="diagnose":
         args+=["--ez","presentprobe","true"]
@@ -124,5 +130,6 @@ if __name__=="__main__":
     parser.add_argument("mode",choices=("compare","diagnose","reuse","workers","textures","profile","scheduler","pooltextures","dual","split","splitorder","splitcost","logic-compare",*LOGIC_RELEASES,*RESOURCE_MODES,*LOGIC_BATCHES))
     parser.add_argument("--paired", type=int, choices=(720,1080))
     parser.add_argument("--cool-title", action="store_true")
+    parser.add_argument("--startup-present", action="store_true")
     args=parser.parse_args()
-    start(args.mode,paired=args.paired,cool_title=args.cool_title)
+    start(args.mode,paired=args.paired,cool_title=args.cool_title,startup_present=args.startup_present)

@@ -112,9 +112,9 @@ def pause_totals(frames):
 
 
 def verify_image(staged=False, version="0.20.53", *, compact=False):
-    if version not in ("0.20.53","0.20.54","0.20.55","0.20.56"):
+    if version not in ("0.20.53","0.20.54","0.20.55","0.20.56","0.20.57"):
         raise ValueError("Unknown stage version")
-    if compact and (not staged or version not in ("0.20.55","0.20.56")):
+    if compact and (not staged or version not in ("0.20.55","0.20.56","0.20.57")):
         raise ValueError("Wrong version for compact pool")
     separate = (compact and version=="0.20.55") or (staged and version == "0.20.53")
     variant = "compact-pool" if compact else "stage-updates"
@@ -165,7 +165,7 @@ def logic_profile(frames, pcs, lost, names):
 def analyze(log, run, image):
     pid, first, last = run["pid"], run["first"], run["last"]
     details = run["resources"]
-    every = details["version"] in ("0.20.54","0.20.55","0.20.56")
+    every = details["version"] in ("0.20.54","0.20.55","0.20.56","0.20.57")
     unit = run["unit"] if every else 2471
     if ((not every and details["version"] != "0.20.53") or not details["timing"] or run["scene"] != 299
             or unit not in (2471,2540,2541) or (unit!=2471 and details["mode"]!="base")
@@ -262,12 +262,12 @@ if __name__ == "__main__":
     details = run["resources"]
     staged = details.get("staged_updates", False)
     compact = False
-    if staged and details["version"] in ("0.20.55","0.20.56"):
+    if staged and details["version"] in ("0.20.55","0.20.56","0.20.57"):
         size = pool_size(log,run["pid"])
         if details.get("pool_mib",16) != size:
             raise ValueError("Route and DXVK pool differ")
         compact = size == 8
-        if details["version"]=="0.20.56" and not compact:raise ValueError("Wrong pool")
+        if details["version"] in ("0.20.56","0.20.57") and not compact:raise ValueError("Wrong pool")
     image, sha = verify_image(staged,details["version"],compact=compact)
     result = analyze(log, run, image)
     result["apk_sha256"] = sha

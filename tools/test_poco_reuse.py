@@ -36,6 +36,28 @@ class LaunchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 poco_reuse.start(mode,connected=(phone,{"model":"2311DRK48I"}),paired=1080)
 
+    def test_057_startup_is_explicit_and_fullhd_only(self):
+        for version,height,cool,enabled in (
+                ("0.20.57-pgo-use",1080,True,True),
+                ("0.20.57-pgo-use",1080,True,False),
+                ("0.20.57-pgo-use",720,True,True),
+                ("0.20.57-pgo-use",1080,False,True),
+                ("0.20.57",1080,True,True),
+                ("0.20.56-pgo-use",1080,True,True)):
+            phone=Mock(side_effect=["showing=false","versionName="+version,"","Status: ok","2345"])
+            kwargs=dict(connected=(phone,{"model":"2311DRK48I"}),paired=height,cool_title=cool,
+                        startup_present=enabled)
+            if version!="0.20.57-pgo-use" or height!=1080 or not cool:
+                with self.assertRaises(ValueError):
+                    poco_reuse.start("resources-wide",**kwargs)
+                self.assertEqual(phone.call_count,2)
+                continue
+            poco_reuse.start("resources-wide",**kwargs)
+            flags=phone.call_args_list[3].args
+            self.assertEqual("startupPresent" in flags,enabled)
+            for key in ("fullhd","pool8","pgoCompare","pgoCoolTitle","reusepresent"):
+                self.assertIn(key,flags)
+
     def launch(self,mode,answers):
         phone=Mock(side_effect=answers)
         with patch.object(poco_reuse,"device",return_value=(phone,{"model":"2311DRK48I"})):
