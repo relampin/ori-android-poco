@@ -18,8 +18,8 @@ ORDER = (1, 0, 1, 1, 0, 1, 0, 0, 1)  # one warm-up, ABBA, BAAB
 SIZES = {720: "1280x720", 1080: "1920x1080"}
 
 
-def menu_keys(log, pid):
-    """Count four menu commands relative to a stable, pre-save title screen."""
+def menu_keys(log, pid, *, at_menu=False):
+    """Count commands relative to a stable title screen before loading a save."""
     held = None
     baseline = []
     completed = False
@@ -42,6 +42,13 @@ def menu_keys(log, pid):
     before = baseline[0] if baseline else 0
     if before and len(baseline)<3:
         raise ValueError("Insufficient title evidence for nonzero baseline")
+    if at_menu:
+        # A key already pressed before the pause may advance past the title.
+        # Require explicit confirmation of the screen, never fit the expected
+        # baseline to the key count observed later in the gameplay windows.
+        if not before or not completed:
+            raise ValueError("No prior title input for a menu start")
+        return before+3
     return before+4
 
 
@@ -154,7 +161,7 @@ def analyze(events, edges, buffers, height, pid, tid, first, keys=4):
                 percent=round(100*(pgo["fps"]/control["fps"]-1),2))
 
 
-def replay(prefix, pid, height, launch, *, first_round=False):
+def replay(prefix, pid, height, launch, *, first_round=False, at_menu=False):
     """Recover a complete, balanced round without restarting or touching the device."""
     tid, first = activation(launch, pid, height)
     history = Path(prefix+"windows.log").read_text(encoding="utf8")
@@ -165,22 +172,23 @@ def replay(prefix, pid, height, launch, *, first_round=False):
         raise ValueError("Incomplete second round. Use --first-round only for a complete ABBA block")
     events = [json.loads(s) for s in Path(prefix+"pair.jsonl").read_text(encoding="utf8").splitlines()]
     buffers = json.loads(Path(prefix+"buffers.json").read_text(encoding="utf8"))
-    keys = menu_keys(launch,pid)
+    keys = menu_keys(launch,pid,at_menu=at_menu)
     check_spawn_inputs(launch,pid,keys)
     report = analyze(events,edges,buffers,height,pid,tid,first,keys)
     report["rounds"] = (len(edges)-1)//4
+    report["start_screen"] = "menu" if at_menu else "title"
     name = "pair-first-round.json" if first_round else "pair.json"
     Path(prefix+name).write_text(json.dumps(report,indent=2),encoding="utf8")
     print(report["control"],report["pgo"],report["percent"],flush=True)
     return report
 
 
-def measure(prefix, pid, height, launch, *, check=None):
+def measure(prefix, pid, height, launch, *, check=None, at_menu=False):
     phone, info = device()
     if info["model"]!="2311DRK48I" or phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()!="versionName=0.20.56-pgo-use":
         raise ValueError("Unexpected device or APK")
     tid,first=activation(launch,pid,height)
-    check_spawn_inputs(launch,pid,menu_keys(launch,pid))
+    check_spawn_inputs(launch,pid,menu_keys(launch,pid,at_menu=at_menu))
     serial=phone("get-serialno")
     def verify():
         if check:
@@ -223,7 +231,7 @@ dumpsys window |grep -E 'mCurrentFocus|mHoldScreenWindow'"""),pid)
         finally:
             stop.set()
         active.result()
-    return replay(prefix,pid,height,launch,first_round=len(edges)<9)
+    return replay(prefix,pid,height,launch,first_round=len(edges)<9,at_menu=at_menu)
 
 
 if __name__=="__main__":
@@ -234,11 +242,12 @@ if __name__=="__main__":
     parser.add_argument("launch",type=Path)
     parser.add_argument("--replay",action="store_true",help="Analyze saved files without ADB")
     parser.add_argument("--first-round",action="store_true",help="Recover only a complete first ABBA round")
+    parser.add_argument("--at-menu",action="store_true",help="Confirmed main menu after title pause, three commands remaining")
     args=parser.parse_args()
     if args.first_round and not args.replay:
         parser.error("--first-round requires --replay")
     launch = args.launch.read_text(encoding="utf8")
     if args.replay:
-        replay(args.prefix,args.pid,args.height,launch,first_round=args.first_round)
+        replay(args.prefix,args.pid,args.height,launch,first_round=args.first_round,at_menu=args.at_menu)
     else:
-        measure(args.prefix,args.pid,args.height,launch)
+        measure(args.prefix,args.pid,args.height,launch,at_menu=args.at_menu)

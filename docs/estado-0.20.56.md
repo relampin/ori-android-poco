@@ -119,7 +119,18 @@ Use uma sessão independente por resolução. Com o APK de uso instalado, inicie
 
 O [medidor](../tools/poco_pgo_bench.py) confere as dimensões solicitadas e os buffers do SurfaceFlinger. Descarta a primeira janela de aquecimento. Alterna janelas de 120 quadros na ordem controle, PGO, PGO, controle e depois na ordem inversa. A camada de exibição, a cena, o PID, a thread e o contador de entrada precisam permanecer constantes. O cálculo usa os instantes de apresentação e retira quatro buffers em cada extremidade para reduzir a influência da fila de apresentação na troca. O relatório separa as janelas, as médias e os percentis. Comparações com o personagem parado não estimam os FPS em movimento ou durante uma transição.
 
-O contador de entradas é cumulativo desde a abertura. Caso já tenha valor positivo ao entrar na pausa do título, o medidor exige pelo menos três registros estáveis nesse quadro da cena 8. A entrada na cena 299 deve refletir exatamente os quatro comandos de menu adicionais. Toda a comparação em repouso exige que o contador permaneça constante, inclusive na reanálise local.
+O contador de entradas é cumulativo desde a abertura. Caso já tenha valor positivo ao entrar na pausa do título, o medidor exige pelo menos três registros estáveis nesse quadro da cena 8. A partir do título são necessários quatro comandos. Se um comando anterior à pausa já tiver aberto o menu principal, confirme a tela e use `--at-menu` para contar os três restantes. Toda a comparação em repouso exige que o contador permaneça constante, inclusive na reanálise local.
+
+### POCO X6 Pro em 02/01/2027 · Ori parado no Pântano Tinteiro
+
+| Resolução e variante | Intervalos | Tempo útil | FPS | Média por quadro | P95 | Pior quadro |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1280 × 720 sem PGO | 447 | 20,51 s | 21,791 | 45,890 ms | 49,913 ms | 107,844 ms |
+| 1280 × 720 com PGO | 443 | 20,51 s | 21,596 | 46,304 ms | 49,903 ms | 141,114 ms |
+
+Em 720p a diferença foi de −0,195 FPS (−0,89%). Na primeira rodada o controle marcou 22,580 FPS e o PGO 21,446 FPS. Na segunda, os resultados foram 21,053 e 21,750 FPS. A direção se inverteu e as duas rodadas não demonstram ganho consistente. O limite de 16,67 ms foi ultrapassado em todos os intervalos. Os dois grupos ficaram abaixo das 500 amostras exigidas pelo medidor para o 1% low.
+
+Foram verificados os buffers reais de 1280 × 720, o mesmo processo e a mesma thread em nove marcadores consecutivos, incluindo aquecimento. A bateria informada por `dumpsys battery` variou de 41,9 a 42,7 °C durante a coleta. Dois comandos foram registrados antes da pausa no título. A imagem do menu principal foi reconhecida antes dos três comandos restantes. O contador manteve o valor cinco em todas as amostras da cena 299. A reanálise com `--replay --at-menu` confirmou os resultados. O teste não mede movimento, outros mapas nem travamentos durante o carregamento.
 
 ### Recuperação da medição no PC
 

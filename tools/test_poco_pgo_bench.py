@@ -50,6 +50,9 @@ class PairTests(unittest.TestCase):
         paused=prefix+"Live 4858 47874 2505750 8 5255927 2 576\n"
         end=prefix+"PgoRest end frame=4859 ticks=2880 battery=-1\n"
         self.assertEqual(menu_keys(begin+paused*3+end,10),6)
+        self.assertEqual(menu_keys(begin+paused*3+end,10,at_menu=True),5)
+        with self.assertRaises(ValueError):
+            menu_keys(begin+end,10,at_menu=True)
         self.assertEqual(menu_keys(begin+end,10),4)
         self.assertEqual(menu_keys(start_log("1280x720"),10),4)
         for bad in (begin+paused+end,begin+paused*3,begin+paused*3+paused.replace("2 576","3 576")+end,

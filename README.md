@@ -2,6 +2,8 @@
 
 **0.20.56 · [Proteção dos saves, LLVM PGO e Android Performance Analyzer](docs/estado-0.20.56.md)** · Os 14 testes isolados de recuperação passaram no PC e no POCO. Em 02/01/2027 o LLVM gravou o primeiro perfil completo de 1.200 quadros no Pântano Tinteiro. A versão recompilada com esse perfil foi instalada e reabriu a geração 5.127 do jogador. A comparação com e sem PGO usa a mesma cena em cada resolução. A meta é sustentar 60 FPS, de preferência em 1920 × 1080, com 16,67 ms por quadro.
 
+**Resultado do PGO em 720p.** Com Ori parado na cena 299, a média foi de 21,79 FPS sem PGO e 21,60 FPS com PGO. As duas rodadas deram resultados em direções opostas. [Medições de 02/01/2027](docs/estado-0.20.56.md).
+
 **Quanto do port é nativo?** O [inventário do APK de comparação](tools/poco_code_inventory.py) encontrou código ARM64 para todas as 219.799 entradas mapeadas pelos cabeçalhos do projeto. São 158.504 de GameAssembly, 60.964 de UnityPlayer e 331 do inicializador. A contagem não garante a equivalência de cada função, nem mede a porcentagem da campanha jogável. O port ainda usa a camada Win64 e o DXVK para traduzir Direct3D 11 para Vulkan. O áudio Wwise está desativado. A otimização com o perfil do LLVM abrange um subconjunto de 594 funções.
 
 **29/12/2026 · [Estado do port e revisão da auditoria de Clovis e Muse](docs/estado-0.20.55.md)** · O jogo abre e aceita comandos no Pântano Tinteiro. A meta de 30 FPS estáveis em 720p segue aberta. O teste com perfis fictícios confirmou um risco de perda de dados após falha de gravação. A [issue #2](https://github.com/relampin/ori-android-poco/issues/2) acompanha o plano de correções.
