@@ -89,6 +89,20 @@ O Android registrou 648.144 páginas entrando na RAM e 717.276 saindo para swap 
 
 O [coletor de paginação](../tools/poco_paging.py) distingue os contadores do PID dos contadores do Android. Chame `record(shell, pid, caminho)` durante o carregamento e suspenda a amostragem antes das janelas de FPS. Para comparar os extremos de uma coleta, use `& $python -B tools/poco_paging.py AMOSTRAS.jsonl`. A análise rejeita mudança de processo, reinício de contador ou relógio fora de ordem.
 
+### Primeiro treino completo no POCO em 02/01/2027
+
+O APK assinado `359d11c3` iniciou em 1280 × 720 com a bateria a 33,6 °C. O perfil abriu na geração 5.088, sem recuperação, e registrou 39 gravações até 5.127. A bateria estava a 37,9 °C ao sair da pausa no título. A transição entrou na cena 299 e uma captura confirmou o personagem visível. A paginação do sistema continuou alta mesmo nesta execução bem-sucedida. Em 79,9 s de carregamento, as amostras registraram 3.504 MiB de entrada, 3.678 MiB de saída e 106.145 faltas maiores do processo. O intervalo observado é diferente do ensaio de dezembro.
+
+O histórico da abertura contém uma lacuna de 6,794 s anterior à ativação. Após a retomada no mesmo processo, o registro mostra `PlayStart` no quadro 7.080 e os dez `PlayActive` consecutivos até o quadro 8.280, na mesma thread. O LLVM confirmou as três gravações intermediárias e `PGO write=0`. Apenas o arquivo final de 347.224 bytes entrou no perfil. O SHA-256 do arquivo transferido coincidiu com o do aparelho. O perfil convertido tem SHA-256 `b185db3202f6269c410c8167ab109e3fbeaf60ecff2ea24340c4d7e77ccd11d2`.
+
+| Módulo | Com contagem positiva | Compiladas |
+| --- | ---: | ---: |
+| Unity | 435 | 495 |
+| GameAssembly | 99 | 99 |
+| Total | 534 | 594 |
+
+O treino ocorreu principalmente em repouso. A verificação visual inicial interrompeu os comandos, e a nova captura após inspeção manual permitiu retomá-los no final da janela. Só o primeiro deslocamento foi confirmado pelo contador de entrada antes da gravação final. A cobertura mostra quais funções executaram, sem indicar a porcentagem do tempo gasto nelas. Não usar este APK instrumentado para estimar o ganho de FPS.
+
 ## Comparação de FPS com e sem PGO
 
 A compilação `pgo-use` inclui as 594 funções recompiladas e uma cópia das funções da versão de controle, com nomes de entrada distintos. A medição alterna somente o código de lógica do lote 2540. A tarefa de renderização, as cópias 426 e 610, a transferência intermediária e o alocador de 8 MiB ficam iguais nos dois casos. As 538 funções de lógica podem ser chamadas conforme o trecho do jogo.
