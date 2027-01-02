@@ -138,6 +138,10 @@ O primeiro teste com o APK `fbb48738` iniciou a 39,4 °C. O registro confirmou a
 
 O APK `060d79fbc3543fb84b011508dc87c1cdbfed4c8b15be78e246125bbda741950f` mantém o perfil do LLVM e permite até 5.760 intervalos somente no ensaio pareado em Full HD. O limite de saída antecipada continua em 38,9 °C. Quando a espera expira, o monitor local exige três amostras recentes com os sensores de bateria até 40,2 °C e estado térmico zero para carregar o save. Durante a execução, o monitor interrompe o teste a partir de 44,5 °C ou de estado térmico 2. No PC, passaram 64 casos ARM64 de pausa e as verificações dos 9.504 caminhos do lote.
 
+No POCO, a segunda tentativa começou com o APK `060d79fb` a 40,0 °C. O perfil reabriu na geração 5.242 sem recuperação. O jogo solicitou 1920 × 1080 com blocos de 8 MiB. A pausa no quadro 5.231 durou 5.760 ciclos. As maiores leituras dos sensores de bateria nas três últimas amostras foram 42,3, 42,3 e 42,2 °C. O pico da sessão foi 43,9 °C. Não houve entrada na cena 299 nem comparação de FPS. As duas tentativas começaram em temperaturas diferentes, o que impede atribuir a diferença de temperatura final ao tempo de pausa.
+
+Nesta segunda tentativa o log de gravações pulou da geração 5.261 para 5.266. O último estado observado em execução foi 5.280, sem indicador explícito de falha. A validação da sequência completa falhou e interrompeu a rotina automática de encerramento. O processo foi fechado pelo ADB após conferir que continuava no título, sem mudança no contador de entradas nem gravação recente. A confirmação de persistência exige uma nova abertura do perfil.
+
 ### Recuperação da medição no PC
 
 O campo `by_round` do relatório separa os blocos ABBA e BAAB na ordem em que foram medidos. Cada bloco contém os FPS, os tempos de quadro e a diferença entre as variantes. Para o total e para cada rodada, o medidor divide o número de intervalos pelo tempo útil das respectivas janelas. Isso preserva o peso dos quadros lentos e exclui os intervalos entre janelas.
