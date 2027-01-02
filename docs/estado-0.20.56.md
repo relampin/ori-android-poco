@@ -103,6 +103,12 @@ O histórico da abertura contém uma lacuna de 6,794 s anterior à ativação. A
 
 O treino ocorreu principalmente em repouso. A verificação visual inicial interrompeu os comandos, e a nova captura após inspeção manual permitiu retomá-los no final da janela. Só o primeiro deslocamento foi confirmado pelo contador de entrada antes da gravação final. A cobertura mostra quais funções executaram, sem indicar a porcentagem do tempo gasto nelas. Não usar este APK instrumentado para estimar o ganho de FPS.
 
+### Recompilação para a comparação de 02/01
+
+O primeiro exame dos objetos interrompeu a compilação ao procurar uma função somente em `.text`. A busca por símbolo mostrou que o LLVM havia colocado a função em `.text.hot`. O verificador agora exige correspondência do nome, tamanho, posição e alinhamento da função com a seção de código, incluindo as seções de uso frequente e raro. O teste do binário vinculado também lê as entradas `ori_control_F_*` na tabela dinâmica.
+
+O controle e a versão PGO recompilaram o mesmo conjunto de 594 funções. O LLVM agrupou 283 em `.text.hot`, 251 em `.text` e 60 em `.text.unlikely`. O código das funções totalizou 1.641.412 bytes no controle e 1.615.048 com PGO, redução de 1,61%. Esse tamanho não mede desempenho. A verificação do APK assinado confirmou 594 entradas, 9.504 caminhos ARM64 e 19.521 instruções de leitura RCpc na variante PGO. A atualização do Poco preservou os dados do aplicativo. O SHA-256 do APK instalado é `fbb487384fbdabb9525e12ad8381f683e116593f12ee658996620201f160c3b4`.
+
 ## Comparação de FPS com e sem PGO
 
 A compilação `pgo-use` inclui as 594 funções recompiladas e uma cópia das funções da versão de controle, com nomes de entrada distintos. A medição alterna somente o código de lógica do lote 2540. A tarefa de renderização, as cópias 426 e 610, a transferência intermediária e o alocador de 8 MiB ficam iguais nos dois casos. As 538 funções de lógica podem ser chamadas conforme o trecho do jogo.

@@ -125,8 +125,15 @@ def compile_piece(arg):
     image=lief.parse(str(obj))
     results={}
     for name,_ in part:
-        section=image.get_section(".text.ori_wide_"+name)
-        if section is None:raise ValueError("Missing compiled function "+name)
+        # LLVM may place individual functions in hot/cold sections under PGO.
+        # Require the function symbol to cover exactly its own ARM64 section.
+        entry="ori_wide_"+name
+        symbol=image.get_symbol(entry)
+        section=symbol.section if symbol is not None else None
+        if (section is None or section.name not in
+                {prefix+entry for prefix in (".text.",".text.hot.",".text.unlikely.")}
+                or symbol.value!=0 or symbol.size!=section.size or not symbol.size or symbol.size%4):
+            raise ValueError("Missing or inconsistent compiled function "+name)
         words=struct.iter_unpack("<I",bytes(section.content))
         count=sum(1 for word, in words if word & 0x3ffffc00==0x38bfc000)
         results[name]=(count,section.size)
