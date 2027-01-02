@@ -128,11 +128,13 @@ O contador de entradas é cumulativo desde a abertura. Caso já tenha valor posi
 | 1280 × 720 sem PGO | 447 | 20,51 s | 21,791 | 45,890 ms | 49,913 ms | 107,844 ms |
 | 1280 × 720 com PGO | 443 | 20,51 s | 21,596 | 46,304 ms | 49,903 ms | 141,114 ms |
 
-Em 720p a diferença foi de −0,195 FPS (−0,89%). Na primeira rodada o controle marcou 22,580 FPS e o PGO 21,446 FPS. Na segunda, os resultados foram 21,053 e 21,750 FPS. A direção se inverteu e as duas rodadas não demonstram ganho consistente. O limite de 16,67 ms foi ultrapassado em todos os intervalos. Os dois grupos ficaram abaixo das 500 amostras exigidas pelo medidor para o 1% low.
+Em 720p a diferença foi de −0,195 FPS (−0,89%). Na primeira rodada o controle marcou 22,580 FPS e o PGO 21,446 FPS (−5,02%). Na segunda, os resultados foram 21,053 e 21,750 FPS (+3,31%). A direção se inverteu e as duas rodadas não demonstram ganho consistente. O limite de 16,67 ms foi ultrapassado em todos os intervalos. Os dois grupos ficaram abaixo das 500 amostras exigidas pelo medidor para o 1% low.
 
 Foram verificados os buffers reais de 1280 × 720, o mesmo processo e a mesma thread em nove marcadores consecutivos, incluindo aquecimento. A bateria informada por `dumpsys battery` variou de 41,9 a 42,7 °C durante a coleta. Dois comandos foram registrados antes da pausa no título. A imagem do menu principal foi reconhecida antes dos três comandos restantes. O contador manteve o valor cinco em todas as amostras da cena 299. A reanálise com `--replay --at-menu` confirmou os resultados. O teste não mede movimento, outros mapas nem travamentos durante o carregamento.
 
 ### Recuperação da medição no PC
+
+O campo `by_round` do relatório separa os blocos ABBA e BAAB na ordem em que foram medidos. Cada bloco contém os FPS, os tempos de quadro e a diferença entre as variantes. Para o total e para cada rodada, o medidor divide o número de intervalos pelo tempo útil das respectivas janelas. Isso preserva o peso dos quadros lentos e exclui os intervalos entre janelas.
 
 Com os arquivos locais `windows.log`, `buffers.json`, `pair.jsonl` e o histórico de abertura da mesma execução, repita o comando do medidor com `--replay`. Ele não acessa o celular. A análise completa exige os dois blocos de comparação e gera `pair.json`. Se a coleta parar durante o segundo bloco, use `--replay --first-round` para verificar o primeiro bloco completo, conservando o resultado separado em `pair-first-round.json`. Uma única rodada tem menos amostras. A faixa de temperatura corresponde a toda a coleta disponível. Não há estimativa de FPS para janelas sem cobertura de apresentação.
 

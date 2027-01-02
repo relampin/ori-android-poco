@@ -9,10 +9,12 @@ from unittest.mock import patch
 from poco_pgo_bench import ORDER, activation, analyze, boundaries, replay, menu_keys
 
 
-def fixtures():
+def fixtures(*, reverse_second=False):
     ticks = [-1000000]
     edges = [0]
     for i,trained in enumerate(ORDER[1:],1):
+        if reverse_second and i > 4:
+            trained = not trained
         delta = 50000000 if trained else 62500000
         ticks.extend(edges[-1]+delta//2+j*delta for j in range(120))
         edges.append(edges[-1]+120*delta)
@@ -86,6 +88,8 @@ class PairTests(unittest.TestCase):
                 replay(prefix,10,720,launch)
             report=replay(prefix,10,720,launch,first_round=True)
             self.assertEqual((report["rounds"],report["control"]["intervals"]),(1,222))
+            self.assertEqual(len(report["by_round"]),1)
+            self.assertEqual(report["by_round"][0]["control"],report["control"])
             self.assertTrue(Path(prefix+"pair-first-round.json").exists())
             self.assertFalse(Path(prefix+"pair.json").exists())
             data.write_text("\n".join(map(json.dumps,events[:4])))
@@ -95,6 +99,19 @@ class PairTests(unittest.TestCase):
             data.write_text("\n".join(map(json.dumps,events)))
             self.assertEqual(replay(prefix,10,720,launch)["rounds"],2)
             self.assertTrue(Path(prefix+"pair.json").exists())
+
+    def test_opposite_rounds(self):
+        events,edges,buffers=fixtures(reverse_second=True)
+        result=analyze(events,edges,buffers,720,10,20,7200)
+        # A balanced pooled result can hide effects in opposite directions.
+        self.assertEqual(result["percent"],0)
+        self.assertEqual(result["control"]["fps"],17.778)
+        first,second=result["by_round"]
+        self.assertEqual((first["delta_fps"],first["percent"]),(4,25))
+        self.assertEqual((second["delta_fps"],second["percent"]),(-4,-20))
+        for key in ("control","pgo"):
+            self.assertEqual(first[key]["intervals"]+second[key]["intervals"],
+                             result[key]["intervals"])
 
     def test_checked_timestamps(self):
         events,edges,buffers=fixtures()

@@ -108,6 +108,14 @@ def boundaries(log, pid, tid, first):
     return found
 
 
+def comparison(samples):
+    """Pool intervals, never average rounded window rates."""
+    control,pgo = map(interval_stats,samples)
+    return dict(control=control,pgo=pgo,
+                delta_fps=round(pgo["fps"]-control["fps"],3),
+                percent=round(100*(pgo["fps"]/control["fps"]-1),2))
+
+
 def analyze(events, edges, buffers, height, pid, tid, first, keys=4):
     if len(edges) not in (5,9):
         raise ValueError("Need at least one complete balanced comparison")
@@ -142,6 +150,8 @@ def analyze(events, edges, buffers, height, pid, tid, first, keys=4):
     if not stamps or min(stamps)>edges[0] or max(stamps)<edges[-1]:
         raise ValueError("Incomplete presentation coverage")
     samples = [[],[]]
+    by_round = []
+    block = [[],[]]
     windows = []
     for index,(left,right) in enumerate(zip(edges,edges[1:]),1):
         shown = sorted(t for t in stamps if left<=t<right)
@@ -152,13 +162,14 @@ def analyze(events, edges, buffers, height, pid, tid, first, keys=4):
         inside = shown[4:-4]
         deltas = [b-a for a,b in zip(inside,inside[1:])]
         samples[ORDER[index]].extend(deltas)
+        block[ORDER[index]].extend(deltas)
+        if index % 4 == 0:
+            by_round.append(comparison(block))
+            block = [[],[]]
         windows.append(dict(index=index,trained=bool(ORDER[index]),presentations=len(shown),
                             **interval_stats(deltas)))
-    control,pgo = map(interval_stats,samples)
     return dict(pid=pid,tid=tid,scene=299,keys=keys,size=SIZES[height],windows=windows,
-                battery_c=[min(thermals),max(thermals)],control=control,pgo=pgo,
-                delta_fps=round(pgo["fps"]-control["fps"],3),
-                percent=round(100*(pgo["fps"]/control["fps"]-1),2))
+                battery_c=[min(thermals),max(thermals)],by_round=by_round,**comparison(samples))
 
 
 def replay(prefix, pid, height, launch, *, first_round=False, at_menu=False):
@@ -175,7 +186,7 @@ def replay(prefix, pid, height, launch, *, first_round=False, at_menu=False):
     keys = menu_keys(launch,pid,at_menu=at_menu)
     check_spawn_inputs(launch,pid,keys)
     report = analyze(events,edges,buffers,height,pid,tid,first,keys)
-    report["rounds"] = (len(edges)-1)//4
+    report["rounds"] = len(report["by_round"])
     report["start_screen"] = "menu" if at_menu else "title"
     name = "pair-first-round.json" if first_round else "pair.json"
     Path(prefix+name).write_text(json.dumps(report,indent=2),encoding="utf8")
