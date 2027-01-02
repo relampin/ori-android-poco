@@ -4,6 +4,8 @@
 
 **Resultado do PGO em 720p.** Com Ori parado na cena 299, a média foi de 21,79 FPS sem PGO e 21,60 FPS com PGO. As duas rodadas deram resultados em direções opostas. [Medições de 02/01/2027](docs/estado-0.20.56.md).
 
+**1080p aguarda medição.** Nas [três tentativas de 02/01/2027](docs/estado-0.20.56.md#preparação-do-teste-em-1080p), o monitor encerrou o teste no título. A bateria ficou acima do limite preventivo de 40,2 °C para abrir a partida, mesmo após 24 minutos de pausa. Nenhuma tentativa gerou amostras de FPS com ou sem PGO em 1080p.
+
 **Quanto do port é nativo?** O [inventário do APK de comparação](tools/poco_code_inventory.py) encontrou código ARM64 para todas as 219.799 entradas mapeadas pelos cabeçalhos do projeto. São 158.504 de GameAssembly, 60.964 de UnityPlayer e 331 do inicializador. A contagem não garante a equivalência de cada função, nem mede a porcentagem da campanha jogável. O port ainda usa a camada Win64 e o DXVK para traduzir Direct3D 11 para Vulkan. O áudio Wwise está desativado. A otimização com o perfil do LLVM abrange um subconjunto de 594 funções.
 
 **29/12/2026 · [Estado do port e revisão da auditoria de Clovis e Muse](docs/estado-0.20.55.md)** · O jogo abre e aceita comandos no Pântano Tinteiro. A meta de 30 FPS estáveis em 720p segue aberta. O teste com perfis fictícios confirmou um risco de perda de dados após falha de gravação. A [issue #2](https://github.com/relampin/ori-android-poco/issues/2) acompanha o plano de correções.

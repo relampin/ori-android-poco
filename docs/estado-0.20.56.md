@@ -140,7 +140,17 @@ O APK `060d79fbc3543fb84b011508dc87c1cdbfed4c8b15be78e246125bbda741950f` mantém
 
 No POCO, a segunda tentativa começou com o APK `060d79fb` a 40,0 °C. O perfil reabriu na geração 5.242 sem recuperação. O jogo solicitou 1920 × 1080 com blocos de 8 MiB. A pausa no quadro 5.231 durou 5.760 ciclos. As maiores leituras dos sensores de bateria nas três últimas amostras foram 42,3, 42,3 e 42,2 °C. O pico da sessão foi 43,9 °C. Não houve entrada na cena 299 nem comparação de FPS. As duas tentativas começaram em temperaturas diferentes, o que impede atribuir a diferença de temperatura final ao tempo de pausa.
 
-Nesta segunda tentativa o log de gravações pulou da geração 5.261 para 5.266. O último estado observado em execução foi 5.280, sem indicador explícito de falha. A validação da sequência completa falhou e interrompeu a rotina automática de encerramento. O processo foi fechado pelo ADB após conferir que continuava no título, sem mudança no contador de entradas nem gravação recente. A confirmação de persistência exige uma nova abertura do perfil.
+Nesta segunda tentativa o log de gravações pulou da geração 5.261 para 5.266. O último estado observado em execução foi 5.280, sem indicador explícito de falha. A validação da sequência completa falhou e interrompeu a rotina automática de encerramento. O processo foi fechado pelo ADB após conferir que continuava no título, sem mudança no contador de entradas nem gravação recente.
+
+A terceira tentativa abriu a geração 5.280 com `recovered=0`, confirmando a persistência do estado final, e registrou 38 gravações consecutivas até 5.318. A reabertura não recupera os quatro registros faltantes nem comprova avanço da campanha. Durante a espera, pedidos de 30 e 60 Hz não alteraram o modo ativo de 120 Hz. O limite de 120 Hz e a seleção automática de modo foram restaurados.
+
+| Ensaio Full HD | APK | Bateria inicial | Pausa no título | Pico dos sensores | Última leitura para decidir sobre a partida |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | `fbb48738` | 39,4 °C | 12 min | 42,8 °C | 41,1 °C |
+| 2 | `060d79fb` | 40,0 °C | 24 min | 43,9 °C | 42,2 °C |
+| 3 | `060d79fb` | 37,2 °C | 24 min | 41,2 °C | 41,2 °C |
+
+O estado térmico informado pelo Android permaneceu em zero. O limite preventivo do monitor local impediu o carregamento da partida nos três ensaios. Nenhum chegou ao Pântano Tinteiro ou ativou as janelas de comparação. Os logs confirmam a resolução solicitada, sem verificação dos buffers de gameplay pelo SurfaceFlinger. **Os FPS em 1080p e a diferença com PGO continuam sem medição.** Começar a 37,2 °C e dobrar a pausa não foram suficientes nas condições testadas.
 
 ### Recuperação da medição no PC
 
