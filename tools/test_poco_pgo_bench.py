@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from poco_pgo_bench import ORDER, activation, analyze, boundaries, replay
+from poco_pgo_bench import ORDER, activation, analyze, boundaries, replay, menu_keys
 
 
 def fixtures():
@@ -38,11 +38,25 @@ def start_log(size):
             +msg("OriNative","CopyTrial frame=6901 rcpc=1")
             +msg("OriNative","StagedUpdates enabled=1 limit=4096")
             +msg("OriTextures","Pool chunkMiB=8")
+            +msg("OriNative","Live 6930 12 23 299 33 4 576")
             +msg("OriJobs","PlayStart frame=7200 unit=2540")
             +msg("OriNative","ResourcesOn frame=7200 mode=0 reader=0 lanes=0 timing=0"))
 
 
 class PairTests(unittest.TestCase):
+    def test_title_input_baseline(self):
+        prefix="01-02 01:21:39.345 10 20 I OriNative: "
+        begin=prefix+"PgoRest begin frame=4859\n"
+        paused=prefix+"Live 4858 47874 2505750 8 5255927 2 576\n"
+        end=prefix+"PgoRest end frame=4859 ticks=2880 battery=-1\n"
+        self.assertEqual(menu_keys(begin+paused*3+end,10),6)
+        self.assertEqual(menu_keys(begin+end,10),4)
+        self.assertEqual(menu_keys(start_log("1280x720"),10),4)
+        for bad in (begin+paused+end,begin+paused*3,begin+paused*3+paused.replace("2 576","3 576")+end,
+                    begin+paused.replace(" 8 "," 299 ")*3+end,begin+paused*3+end.replace("4859","4860")):
+            with self.assertRaises(ValueError):
+                menu_keys(bad,10)
+
     @patch("poco_pgo_bench.device", side_effect=AssertionError("offline replay used ADB"))
     def test_replay_after_interruption(self, _):
         events,edges,buffers=fixtures()

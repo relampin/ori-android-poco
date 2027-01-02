@@ -109,6 +109,8 @@ O primeiro exame dos objetos interrompeu a compilação ao procurar uma função
 
 O controle e a versão PGO recompilaram o mesmo conjunto de 594 funções. O LLVM agrupou 283 em `.text.hot`, 251 em `.text` e 60 em `.text.unlikely`. O código das funções totalizou 1.641.412 bytes no controle e 1.615.048 com PGO, redução de 1,61%. Esse tamanho não mede desempenho. A verificação do APK assinado confirmou 594 entradas, 9.504 caminhos ARM64 e 19.521 instruções de leitura RCpc na variante PGO. A atualização do Poco preservou os dados do aplicativo. O SHA-256 do APK instalado é `fbb487384fbdabb9525e12ad8381f683e116593f12ee658996620201f160c3b4`.
 
+Para conferir a presença de código ARM64 para as entradas mapeadas, execute `& $python -B tools/poco_code_inventory.py` no ambiente de compilação. A ferramenta compara a biblioteca local com a cópia dentro do APK pelo SHA-256, lê os símbolos de código e gera `build/managed/coverage-0.20.56-pgo-use.json`. O relatório do APK `fbb48738` encontrou as 219.799 entradas declaradas. Essa verificação não exercita a campanha nem atesta independência da camada de compatibilidade.
+
 ## Comparação de FPS com e sem PGO
 
 A compilação `pgo-use` inclui as 594 funções recompiladas e uma cópia das funções da versão de controle, com nomes de entrada distintos. A medição alterna somente o código de lógica do lote 2540. A tarefa de renderização, as cópias 426 e 610, a transferência intermediária e o alocador de 8 MiB ficam iguais nos dois casos. As 538 funções de lógica podem ser chamadas conforme o trecho do jogo.
@@ -116,6 +118,8 @@ A compilação `pgo-use` inclui as 594 funções recompiladas e uma cópia das f
 Use uma sessão independente por resolução. Com o APK de uso instalado, inicie `& $python -B tools/poco_reuse.py resources-wide --paired 720` ou troque o último argumento por `1080`. O modo Full HD exige esse caminho explícito no APK de uso. A opção pelo ícone permanece em 720p. Deixe o personagem parado na cena 299. Colete o histórico desde a abertura, em formato logcat threadtime, com as etiquetas OriNative, OriJobs, OriTextures e OriPerf. Assim que aparecerem PlayStart e ResourcesOn, invoque `& $python -B tools/poco_pgo_bench.py PREFIXO PID ALTURA HISTORICO`.
 
 O [medidor](../tools/poco_pgo_bench.py) confere as dimensões solicitadas e os buffers do SurfaceFlinger. Descarta a primeira janela de aquecimento. Alterna janelas de 120 quadros na ordem controle, PGO, PGO, controle e depois na ordem inversa. A camada de exibição, a cena, o PID, a thread e o contador de entrada precisam permanecer constantes. O cálculo usa os instantes de apresentação e retira quatro buffers em cada extremidade para reduzir a influência da fila de apresentação na troca. O relatório separa as janelas, as médias e os percentis. Comparações com o personagem parado não estimam os FPS em movimento ou durante uma transição.
+
+O contador de entradas é cumulativo desde a abertura. Caso já tenha valor positivo ao entrar na pausa do título, o medidor exige pelo menos três registros estáveis nesse quadro da cena 8. A entrada na cena 299 deve refletir exatamente os quatro comandos de menu adicionais. Toda a comparação em repouso exige que o contador permaneça constante, inclusive na reanálise local.
 
 ### Recuperação da medição no PC
 

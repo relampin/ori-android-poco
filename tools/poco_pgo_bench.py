@@ -10,12 +10,39 @@ import time
 from phone_test import device
 from poco_buffers import capture
 from poco_frames import collect, interval_stats, PACKAGE, PENDING
-from poco_resources import pool_size, validate
+from poco_resources import pool_size, validate, check_spawn_inputs
 from poco_route import guard
 from poco_workers import rows
 
 ORDER = (1, 0, 1, 1, 0, 1, 0, 0, 1)  # one warm-up, ABBA, BAAB
 SIZES = {720: "1280x720", 1080: "1920x1080"}
+
+
+def menu_keys(log, pid):
+    """Count four menu commands relative to a stable, pre-save title screen."""
+    held = None
+    baseline = []
+    completed = False
+    for _, msg in rows(log,pid,"OriNative"):
+        if msg.startswith("PgoRest begin "):
+            if held is not None or completed:
+                raise ValueError("Repeated title pause")
+            held = int(msg.split("frame=")[1])
+        elif msg.startswith("PgoRest end "):
+            if held is None or not msg.startswith(f"PgoRest end frame={held} "):
+                raise ValueError("Unmatched title pause")
+            held,completed = None,True
+        elif held is not None and msg.startswith("Live "):
+            match = re.fullmatch(r"Live (\d+) \d+ \d+ 8 \d+ (\d+) \d+",msg)
+            if not match or int(match[1]) != held-1:
+                raise ValueError("Unexpected state while paused at title")
+            baseline.append(int(match[2]))
+    if held is not None or len(set(baseline))>1:
+        raise ValueError("Inputs changed during title pause")
+    before = baseline[0] if baseline else 0
+    if before and len(baseline)<3:
+        raise ValueError("Insufficient title evidence for nonzero baseline")
+    return before+4
 
 
 def activation(log, pid, height):
@@ -138,7 +165,9 @@ def replay(prefix, pid, height, launch, *, first_round=False):
         raise ValueError("Incomplete second round. Use --first-round only for a complete ABBA block")
     events = [json.loads(s) for s in Path(prefix+"pair.jsonl").read_text(encoding="utf8").splitlines()]
     buffers = json.loads(Path(prefix+"buffers.json").read_text(encoding="utf8"))
-    report = analyze(events,edges,buffers,height,pid,tid,first)
+    keys = menu_keys(launch,pid)
+    check_spawn_inputs(launch,pid,keys)
+    report = analyze(events,edges,buffers,height,pid,tid,first,keys)
     report["rounds"] = (len(edges)-1)//4
     name = "pair-first-round.json" if first_round else "pair.json"
     Path(prefix+name).write_text(json.dumps(report,indent=2),encoding="utf8")
@@ -151,6 +180,7 @@ def measure(prefix, pid, height, launch, *, check=None):
     if info["model"]!="2311DRK48I" or phone("shell", f"dumpsys package {PACKAGE} | grep versionName | head -1").strip()!="versionName=0.20.56-pgo-use":
         raise ValueError("Unexpected device or APK")
     tid,first=activation(launch,pid,height)
+    check_spawn_inputs(launch,pid,menu_keys(launch,pid))
     serial=phone("get-serialno")
     def verify():
         if check:
